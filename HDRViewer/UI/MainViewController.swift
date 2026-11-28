@@ -5,8 +5,10 @@ final class MainViewController: NSViewController {
     private let imageViewController = ImageViewController()
     private let scanner = FolderScanner()
     private let loader = ImageLoader()
+    private let recentFolders = RecentFoldersStore()
 
     private let openButton = NSButton(title: "打开文件夹", target: nil, action: nil)
+    private let recentButton = NSPopUpButton(frame: .zero, pullsDown: true)
     private let refreshButton = NSButton(title: "刷新", target: nil, action: nil)
     private let scopeControl = NSSegmentedControl(
         labels: ["当前文件夹", "包含子目录"],
@@ -45,6 +47,12 @@ final class MainViewController: NSViewController {
         refreshButton.bezelStyle = .rounded
         refreshButton.isEnabled = false
 
+        recentButton.bezelStyle = .rounded
+        recentButton.controlSize = .regular
+        recentButton.setContentHuggingPriority(.required, for: .horizontal)
+        recentButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 96).isActive = true
+        rebuildRecentMenu()
+
         scopeControl.selectedSegment = 0
         scopeControl.target = self
         scopeControl.action = #selector(scopeChanged(_:))
@@ -61,7 +69,7 @@ final class MainViewController: NSViewController {
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let stack = NSStackView(views: [openButton, refreshButton, scopeControl, pathLabel, spacer, statusLabel])
+        let stack = NSStackView(views: [openButton, recentButton, refreshButton, scopeControl, pathLabel, spacer, statusLabel])
         stack.orientation = .horizontal
         stack.alignment = .centerY
         stack.spacing = 10
@@ -104,6 +112,10 @@ final class MainViewController: NSViewController {
         browserViewController.onSelect = { [weak self] item in
             self?.loadImage(item)
         }
+        // 键盘导航统一交给文件列表；点击图像时把焦点还回列表。
+        imageViewController.onActivate = { [weak self] in
+            self?.browserViewController.focus()
+        }
         imageViewController.clear()
     }
 
@@ -133,6 +145,8 @@ final class MainViewController: NSViewController {
               isDirectory.boolValue
         else {
             NSLog("[HDRViewer] not a directory: \(url.path)")
+            recentFolders.remove(url)
+            rebuildRecentMenu()
             return
         }
 
@@ -140,7 +154,42 @@ final class MainViewController: NSViewController {
         pathLabel.stringValue = url.path
         view.window?.title = "HDR Viewer — \(url.lastPathComponent)"
         refreshButton.isEnabled = true
+        recentFolders.add(url)
+        rebuildRecentMenu()
         startScan()
+    }
+
+    @objc private func openRecent(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        openFolder(at: url)
+    }
+
+    private func rebuildRecentMenu() {
+        if recentButton.menu == nil {
+            recentButton.menu = NSMenu()
+        }
+        recentButton.removeAllItems()
+        recentButton.addItem(withTitle: "最近")
+
+        let urls = recentFolders.urls
+        guard !urls.isEmpty else {
+            let empty = NSMenuItem(title: "暂无最近文件夹", action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+            recentButton.menu?.addItem(empty)
+            return
+        }
+
+        for url in urls {
+            let item = NSMenuItem(
+                title: url.lastPathComponent,
+                action: #selector(openRecent(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.representedObject = url
+            item.toolTip = url.path
+            recentButton.menu?.addItem(item)
+        }
     }
 
     @objc private func refreshClicked(_ sender: Any?) {
@@ -199,6 +248,8 @@ final class MainViewController: NSViewController {
                 self.imageViewController.showMessage("这个文件夹里没有可显示的图像")
             }
         }
+
+        browserViewController.focus()
     }
 
     private func loadImage(_ item: ImageItem) {

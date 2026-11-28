@@ -166,6 +166,21 @@
 - 沙盒下用 security-scoped bookmark 保存根文件夹；根文件夹内的子目录随根授权可读。
 - 首版用“手动刷新”；文件系统监听（FSEvents）作为后续增强。
 
+### 3.3 键盘与鼠标约定
+
+| 操作 | 行为 |
+|---|---|
+| ← / → | 上一张 / 下一张，列表选中同步移动 |
+| ↑ / ↓ | 不切换图像；列表用鼠标/触控板滚动 |
+| 点击图像 | 焦点交回文件列表，方向键继续导航 |
+| `Cmd+[` / `Cmd+]` | 上一张 / 下一张（菜单等价） |
+| `Cmd+R` | 重新扫描当前文件夹 |
+| 鼠标滚轮 / 捏合 | 缩放 |
+| 拖拽 | 平移 |
+| 双击 | 复位缩放和平移 |
+
+设计原则：**只有左右键切换图像**。上下键不再参与图像切换，避免“列表选中移动 = 图像切换”带来的额外心智负担；图像视图只处理鼠标缩放/平移，点击图像时把焦点交回列表。
+
 ---
 
 ## 4. 色彩管线
@@ -1288,7 +1303,8 @@ LIBRARY_SEARCH_PATHS = /opt/homebrew/lib
 | EDR 输出 | 完成 | `CAMetalLayer`、`extendedLinearITUR_2020`、`rgba16Float` |
 | Tone mapping | 完成 | 亮度域 shoulder；SDR 内容直接输出；HDR 内容按显示 headroom 压缩 |
 | 缩略图 | 完成 | 异步生成 + `NSCache`，缩略图带 EXIF 方向 |
-| 刷新 / 键盘 | 完成 | 刷新按钮、`Cmd+R`；`Cmd+[` / `Cmd+]` 上一张/下一张 |
+| 最近文件夹 | 完成 | `UserDefaults` 持久化，顶部“最近”下拉 |
+| 刷新 / 键盘 | 完成 | 刷新按钮、`Cmd+R`；←/→ 上一张/下一张；↑/↓ 不切换图像；点击图像焦点回列表 |
 | 缩放/平移 | 完成 | 鼠标滚轮/触控板/拖拽；双击复位 |
 | HUD | 完成 | 内容/显示/潜在 headroom、色彩空间、位深等 |
 
@@ -1298,7 +1314,9 @@ LIBRARY_SEARCH_PATHS = /opt/homebrew/lib
 - Apple gain map JPEG：解码为 10-bit、content headroom 8.0；Core Image 输出最大线性值 4.07，确认 HDR 未被截断。
 - 4096×2731 JPEG：Metal 纹理回读 `max = 1.0, mean = 0.46`，确认纹理有实际像素。
 - JPEG EXIF orientation 1–8、HEIF orientation 8、ARW orientation 8：与 `CIImage(contentsOf:options:[.applyOrientationProperty: true])` 参考结果比对，方向一致。
-- 缩略图、刷新按钮、`Cmd+R`、`Cmd+[` / `Cmd+]` 已接入；Debug 构建和运行通过。
+- 缩略图、刷新按钮、`Cmd+R`、`Cmd+[` / `Cmd+]` 已接入；←/→ 切换，↑/↓ 不参与图像切换；点击图像后焦点回到列表。
+- 最近文件夹已写入 `UserDefaults`；Debug 启动后可用“最近”下拉重新打开。
+- Debug 构建和运行通过。
 - Debug/Release 均可构建；Debug 支持命令行参数：
 
 ```bash
@@ -1317,7 +1335,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 
 - **格式覆盖**：只列出 ImageIO 能解码的格式；JXL、EXR、DPX、PFM、Ultra HDR 专项尚未接入。RAW 目前走 ImageIO 默认路径，`CIRAWFilter` 路径尚未接入。
 - **增益图**：Apple Adaptive HDR / Ultra HDR 当前依赖 ImageIO 的 decode-to-HDR；ISO 21496-1 自融合尚未实现。
-- **浏览体验**：还没有 FSEvents 文件监听、最近文件夹和空状态；缩略图缓存上限/清理策略还需要打磨。
+- **浏览体验**：还没有 FSEvents 文件监听和空状态；缩略图缓存上限/清理策略还需要打磨。
 - **沙盒**：M0 关闭 App Sandbox；发布前需要 security-scoped bookmark。
 - **Metal Toolchain**：当前命令行 `xcrun metal` 仍报缺失，shader 使用 `device.makeLibrary(source:)` 运行时编译；工程不依赖 `.metal` 编译阶段。
 - **扫描**：一次性扫描完成后刷新列表，尚未做增量更新和进度 UI；`ScanTask` 已支持取消。
@@ -1326,7 +1344,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 ### 15.5 下一步
 
 1. 接入 `libjxl`、`libultrahdr`、`CIRAWFilter`，补齐 JXL / Ultra HDR / RAW。
-2. 增加 FSEvents 文件监听、最近文件夹和空状态，完善缩略图缓存策略。
+2. 增加 FSEvents 文件监听和空状态，完善缩略图缓存策略。
 3. 实现 ISO 21496-1 gain map 自融合，加入 headroom 调试面板和 golden tests。
 4. 开启 App Sandbox，处理文件夹书签、签名、公证和打包。
 
@@ -1344,7 +1362,7 @@ open build/Build/Products/Debug/HDRViewer.app
 
 - 已在 `hdviewer_mac` 初始化 git 仓库，默认分支 `main`。
 - `.gitignore` 忽略 `build/`、`DerivedData/`、`xcuserdata/`、`.DS_Store`、`*.xcresult`、`*.log`。
-- 首次提交可在确认基线后创建。
+- 首次提交已完成；后续按功能增量提交。
 
 ---
 

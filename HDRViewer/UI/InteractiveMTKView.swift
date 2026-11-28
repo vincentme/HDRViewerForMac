@@ -5,11 +5,13 @@ final class InteractiveMTKView: MTKView {
     var onZoom: ((CGFloat) -> Void)?
     var onPan: ((CGSize) -> Void)?
     var onReset: (() -> Void)?
+    var onMouseDown: (() -> Void)?
 
     private var lastDragPoint: CGPoint?
 
+    // 键盘导航统一交给文件列表，图像视图不参与 first responder。
     override var acceptsFirstResponder: Bool {
-        true
+        false
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -27,7 +29,8 @@ final class InteractiveMTKView: MTKView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        window?.makeFirstResponder(self)
+        // 键盘导航统一交给文件列表；点击图像只把焦点交回列表。
+        onMouseDown?()
 
         if event.clickCount == 2 {
             onReset?()

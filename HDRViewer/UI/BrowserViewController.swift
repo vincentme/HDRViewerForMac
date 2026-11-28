@@ -4,7 +4,7 @@ final class BrowserViewController: NSViewController, NSTableViewDataSource, NSTa
     var onSelect: ((ImageItem) -> Void)?
 
     private(set) var items: [ImageItem] = []
-    let tableView = NSTableView()
+    let tableView = ImageTableView()
     private let scrollView = NSScrollView()
     private let thumbnailProvider = ThumbnailProvider()
 
@@ -21,6 +21,12 @@ final class BrowserViewController: NSViewController, NSTableViewDataSource, NSTa
         tableView.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         tableView.delegate = self
         tableView.dataSource = self
+        tableView.onPrevious = { [weak self] in
+            self?.selectRelative(offset: -1)
+        }
+        tableView.onNext = { [weak self] in
+            self?.selectRelative(offset: 1)
+        }
 
         scrollView.documentView = tableView
         scrollView.hasVerticalScroller = true

@@ -2,6 +2,8 @@ import AppKit
 import MetalKit
 
 final class ImageViewController: NSViewController {
+    var onActivate: (() -> Void)?
+
     private let metalView = InteractiveMTKView()
     private let hud = MetadataHUDView()
     private let messageLabel = NSTextField(labelWithString: "")
@@ -82,6 +84,9 @@ final class ImageViewController: NSViewController {
             guard let self else { return }
             self.renderer?.resetTransform()
             self.metalView.setNeedsDisplay(self.metalView.bounds)
+        }
+        metalView.onMouseDown = { [weak self] in
+            self?.onActivate?()
         }
 
         if let layer = metalView.layer as? CAMetalLayer {
