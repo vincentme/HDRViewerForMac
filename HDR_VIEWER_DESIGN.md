@@ -1,0 +1,1475 @@
+# HDR Viewer for macOS 技术方案
+
+> 版本：0.1（Draft）
+>
+> 日期：2026-11-28
+>
+> 目标平台：macOS 15+（最低 macOS 14，HDR 解码路径建议 15+）
+>
+> 核心输出色彩空间：`extendedLinearITUR_2020`
+
+## 0. 摘要
+
+本文档描述一个 macOS 原生 HDR 图像浏览器的完整技术方案。
+
+核心决策只有一句话：**所有图像在内部统一转换到线性 BT.2020（`extendedLinearITUR_2020`）浮点工作空间，完成增益图融合和 tone mapping 后，以 `rgba16Float` 写入 `CAMetalLayer`，交给 macOS EDR 合成器输出。**
+
+这样做的直接收益：
+
+- BT.2020 是 PQ（BT.2100）和 HLG（BT.2100）的原生原色空间，HDR 内容不需要先缩到 P3。
+- P3、sRGB、Adobe RGB 内容都能转换进来，不会被工作空间裁色域。
+- `extendedLinearITUR_2020` 允许分量小于 0、大于 1，天然适合 EDR 的扩展范围。
+- 输出层始终是线性 BT.2020，不需要在 PQ/HLG/线性之间反复编码。
+
+代价是：在只覆盖 P3 的 Mac 面板上，系统会把 BT.2020 映射到面板色域，超出部分由 ColorSync 处理。对浏览器类应用这是可接受的；如果要做色彩关键型比对，再在输出前自己做一次到显示器色彩空间的转换。
+
+---
+
+## 1. 目标与非目标
+
+### 1.1 目标
+
+- 支持静态图像格式：HEIC/HEIF、AVIF、JPEG XL、WebP、JPEG（含 Ultra HDR）、PNG、TIFF（含 float TIFF）、JPEG 2000、OpenEXR、Radiance HDR、PFM。
+- 支持 alpha/透明通道：AVIF、HEIC/HEIF、JPEG XL、PNG、WebP；HDR 内容同样保留 alpha。
+- 支持多帧/动画：GIF、APNG、animated WebP、animated AVIF、animated JXL、HEICS、multi-page TIFF、MPO。
+- 支持 RAW：DNG（含 Apple ProRAW）、CR2/CR3、NEF、ARW、RAF、ORF、RW2、PEF、SRW 等（取决于解码器覆盖）。
+- 可选专业/领域格式：DPX/Cineon、PSD（合成图）、JPEG XR、DICOM、FITS；不阻塞主流程。
+- 本地文件夹浏览：只支持用户选择的本地文件夹，提供“仅当前文件夹”和“包含所有子目录”两种范围模式。
+- 支持 HDR：
+  - PQ（SMPTE ST 2084 / BT.2100）
+  - HLG（BT.2100）
+  - 基于增益图的方案：ISO 21496-1、Apple Adaptive HDR、Google Ultra HDR
+  - 场景线性浮点：OpenEXR
+- 正确感知显示器 EDR headroom，在 SDR 屏、HDR 屏、HDR 关闭时都能正确显示。
+- 浏览体验：缩放、平移、适应窗口、100% 像素检视、上一张/下一张、元数据面板。
+- 可扩展的解码器抽象：后续可以替换 ImageIO、增加 libavif/libheif 的精确路径。
+
+### 1.2 非目标
+
+- 图像编辑（调色、修复、导出）。
+- 视频播放。
+- 跨平台。Windows/Linux 版本不在本文档范围内。
+- 完整的色彩管理 SDK。ICC 解析、LUT 转换优先交给 ColorSync/Core Image。
+- 矢量/文档格式（SVG、PDF）不做完整支持；如需只做栅格化预览。
+- 系统照片库（Photos.app/PhotoKit）集成与云相册同步；首版只浏览本地文件夹。
+- 应用内相册/收藏夹管理；不建立自己的图库数据库。
+
+---
+
+## 2. 关键决策
+
+| 决策 | 选择 | 理由 |
+|---|---|---|
+| 工作色彩空间 | 线性 BT.2020（float32） | PQ/HLG 原生原色；P3/sRGB 是子集；扩展范围 |
+| 输出色彩空间 | `extendedLinearITUR_2020` | 与工作空间一致，避免输出前再转换 |
+| 渲染后端 | Metal + `CAMetalLayer` / `MTKView` | 16-bit float、EDR、可控 tone mapping |
+| 像素格式 | `.rgba16Float` | 支持 >1.0，避免 8/10-bit 中间量化 |
+| UI | Swift + AppKit，`MTKView` 承载画布 | 原生 EDR API 全部可用，依赖少 |
+| 浏览范围 | 仅本地文件夹；当前文件夹 / 递归子目录两种模式 | 不接入 Photos.app，不做应用内图库 |
+| 解码（MVP） | ImageIO + libjxl + libultrahdr + CIRAWFilter | 最快覆盖主流格式与 HDR/RAW |
+| 解码（增强） | libavif + libheif | 需要原始位深、gain map 精确控制时替换 |
+| 增益图 | 自研融合（Metal），参考 ISO 21496-1 | 需要按显示器 headroom 实时变化 |
+| Tone mapping | 自研 Metal，BT.2390 EETF 为参考 | `CAMetalLayer` 不会自动 tone map |
+| 色彩管理 | ICC 走 ColorSync/Core Image，简单矩阵走 shader | 兼顾准确性与性能 |
+| 最低系统 | macOS 15 | `kCGImageSourceDecodeToHDR`、ISO gain map 等 API |
+
+---
+
+## 3. 总体架构
+
+```text
+┌──────────────────────────────────────────────────────────────┐
+│                         App Shell                            │
+│  AppKit 窗口 / 工具栏 / 文件浏览器 / 元数据面板 / 状态栏      │
+└───────────────────────────────┬──────────────────────────────┘
+                                │ URL / 选择事件
+                                ▼
+┌──────────────────────────────────────────────────────────────┐
+│                     DecodeService（后台队列）                 │
+│  格式探测 → 选择解码器 → 解码 → 统一到线性 BT.2020           │
+│                                                              │
+│  ImageIO       HEIC/AVIF/JPEG/PNG/WebP/...                  │
+│  libjxl        JPEG XL                                      │
+│  libultrahdr   Ultra HDR JPEG                               │
+│  CIRAWFilter   RAW（默认）                                   │
+│  LibRaw        RAW（可选，跨平台/更多控制）                   │
+│  libavif       AVIF（精确路径，可选）                        │
+│  libheif       HEIC/HEIF（精确路径，可选）                   │
+└───────────────────────────────┬──────────────────────────────┘
+                                │ DecodedImage
+                                ▼
+┌──────────────────────────────────────────────────────────────┐
+│                      Image Model / Cache                     │
+│  base: MTLTexture(rgba16Float, linear BT.2020)              │
+│  gainMap: MTLTexture?(r8/r16, log2 gain)                    │
+│  metadata: primaries/transfer/headroom/mDCv/cLLi/orientation │
+└───────────────────────────────┬──────────────────────────────┘
+                                │
+                                ▼
+┌──────────────────────────────────────────────────────────────┐
+│                     Renderer（Metal）                        │
+│  1. 采样 base + gain map                                     │
+│  2. 增益图融合（按 display headroom 加权）                    │
+│  3. tone mapping（内容 headroom → 显示 headroom）            │
+│  4. 输出线性 BT.2020 到 drawable                             │
+└───────────────────────────────┬──────────────────────────────┘
+                                │
+                                ▼
+┌──────────────────────────────────────────────────────────────┐
+│  CAMetalLayer                                                │
+│  wantsExtendedDynamicRangeContent = true                     │
+│  pixelFormat = .rgba16Float                                  │
+│  colorspace = extendedLinearITUR_2020                        │
+└───────────────────────────────┬──────────────────────────────┘
+                                │
+                                ▼
+                    macOS EDR compositor
+                                │
+                                ▼
+                          Display / Panel
+```
+
+### 3.1 模块职责
+
+| 模块 | 职责 |
+|---|---|
+| `AppShell` | 窗口、菜单、打开文件、拖放、键盘快捷键 |
+| `Browser` | 本地文件夹导航（当前文件夹/递归子目录）、缩略图、预取 |
+| `DecodeService` | 格式探测、解码、色彩空间归一化、取消与错误处理 |
+| `ImageModel` | 像素、元数据、gain map、方向、内容 headroom |
+| `ColorPipeline` | 传递函数、色域矩阵、增益图、tone mapping |
+| `Renderer` | Metal 管线、纹理上传、缩放/平移、EDR 输出 |
+| `Cache` | 解码结果 LRU、缩略图缓存、内存预算 |
+| `MetadataInspector` | 位深、原色、传递函数、headroom、gain map 参数 |
+
+### 3.2 浏览范围：两种模式
+
+只浏览本地文件夹，不接入 Photos.app。用户通过 `NSOpenPanel` 选择一个根文件夹后，可在两种范围之间切换：
+
+| 模式 | 包含内容 | 实现 |
+|---|---|---|
+| **当前文件夹** | 只包含根文件夹的直接子项中的图像；子文件夹仍可作为导航入口，但不把其中的图像混入列表 | `FileManager.contentsOfDirectory(at:includingPropertiesForKeys:options:)`，或枚举时加 `.skipsSubdirectoryDescendants` |
+| **包含子目录** | 包含根文件夹及所有子目录中的图像 | `FileManager.enumerator(at:includingPropertiesForKeys:options:errorHandler:)` |
+
+> 这里的“模式”是浏览范围，不是网格/列表视图；网格/列表是独立的显示样式。
+
+统一规则：
+
+- 默认跳过隐藏文件（`.skipsHiddenFiles`）。
+- 默认跳过 package 目录（`.skipsPackageDescendants`），避免进入 `.app`、`.photoslibrary`、`.rtfd` 等。
+- 默认不跟随符号链接；如需跟随，用 inode/URL 去重，避免循环。
+- 只列出可解码的图像；用支持的 UTI/扩展名白名单过滤，不依赖 `UTType.image` 单一判断。
+- 递归模式下，列表项显示相对于根目录的路径，避免同名文件无法区分。
+- 枚举在后台进行，结果增量返回，可取消；不要在主线程遍历大目录。
+- 无权限的子目录跳过并计数，不中断整个枚举。
+- 排序默认按文件名自然排序；可切换修改时间/拍摄时间。
+- 沙盒下用 security-scoped bookmark 保存根文件夹；根文件夹内的子目录随根授权可读。
+- 首版用“手动刷新”；文件系统监听（FSEvents）作为后续增强。
+
+---
+
+## 4. 色彩管线
+
+### 4.1 色彩空间定义
+
+`extendedLinearITUR_2020` 的定义：
+
+- 原色：BT.2020
+  - R: $(0.708, 0.292)$
+  - G: $(0.170, 0.797)$
+  - B: $(0.131, 0.046)$
+- 白点：D65 $(0.3127, 0.3290)$
+- 传递函数：线性（gamma = 1.0）
+- 范围：扩展，允许分量 $<0$ 或 $>1$
+
+约定：
+
+- **1.0 = 内容的 SDR 参考白**。HDR 内容按 BT.2408 的参考白 203 nits 归一化：
+  $$
+  L_{\text{rel}} = \frac{L_{\text{abs}}}{203}
+  $$
+- `contentHeadroom` 表示内容峰值相对 SDR 白的倍数，例如 4.0 表示 4 倍 SDR 白。
+- `displayHeadroom` 来自系统 API，表示当前显示器可用的 EDR 余量。
+- 所有计算在线性光空间完成；只有最终输出到非浮点目标时才做编码。
+
+> 注意：实际 SDR 白的绝对亮度由系统/显示器决定，203 nits 是内容归一化约定，不是显示器定标。最终亮度仍由 EDR headroom 控制。
+
+### 4.2 处理顺序
+
+```text
+解码
+  → 读取 CICP/ICC、gain map、mDCv/cLLi、orientation
+  → 归一化到 [0,1]（整数码值除以最大值）
+  → 传递函数解码到线性光
+  → 原色矩阵转换到 BT.2020
+  → 增益图融合（在 BT.2020 线性光中）
+  → tone mapping（内容 headroom → 显示 headroom）
+  → 输出线性 BT.2020（可 >1.0）
+```
+
+顺序约束：
+
+1. **先线性化，再做色域转换**。矩阵只对线性 RGB 有效。
+2. **先色域转换，再做增益图融合**。base 和 gain map 必须在同一色彩空间中运算。
+3. **tone mapping 必须最后做**。在 tone mapping 之前做 clamp 会永久丢失高光。
+4. **不要重复做色彩管理**。如果 ImageIO/Core Image 已经输出到 BT.2020，就不要再手动乘一次矩阵。
+
+### 4.3 传递函数
+
+#### PQ（SMPTE ST 2084）
+
+PQ 是绝对亮度编码，$N \in [0,1]$ 对应 $0 \sim 10000$ cd/m²。
+
+EOTF：
+
+$$
+L = 10000 \left( \frac{\max\left(N^{1/m_2} - c_1,\, 0\right)}{c_2 - c_3 N^{1/m_2}} \right)^{1/m_1}
+$$
+
+常数：
+
+$$
+m_1 = \frac{2610}{16384},\quad
+m_2 = \frac{2523}{32},\quad
+c_1 = \frac{3424}{4096},\quad
+c_2 = \frac{2413}{128},\quad
+c_3 = \frac{2392}{128}
+$$
+
+逆 EOTF：
+
+$$
+N = \left( \frac{c_1 + c_2 (L/10000)^{m_1}}{1 + c_3 (L/10000)^{m_1}} \right)^{m_2}
+$$
+
+实现建议：
+
+- 用 `half`/`float` 计算，避免 `pow` 在极端值处溢出。
+- 输入 $N$ 先 clamp 到 $[0,1]$，但不要 clamp 线性输出。
+- PQ 内容通常使用 BT.2020 原色；转换到线性 BT.2020 后，按 203 nits 归一化。
+
+#### HLG（BT.2100）
+
+HLG 的 OETF：
+
+$$
+E' =
+\begin{cases}
+\sqrt{3E}, & 0 \le E \le \frac{1}{12} \\
+a \ln(12E - b) + c, & \frac{1}{12} < E \le 1
+\end{cases}
+$$
+
+常数：
+
+$$
+a = 0.17883277,\quad
+b = 0.28466892,\quad
+c = 0.55991073
+$$
+
+逆 OETF：
+
+$$
+E =
+\begin{cases}
+\dfrac{E'^2}{3}, & 0 \le E' \le 0.5 \\
+\dfrac{1}{12}\left(e^{(E'-c)/a} + b\right), & 0.5 < E' \le 1
+\end{cases}
+$$
+
+HLG 还需要 OOTF：
+
+$$
+F_D = \alpha \, Y_S^{\gamma-1} E_S
+$$
+
+其中系统 gamma 与显示峰值有关：
+
+$$
+\gamma = 1.2 + 0.42 \log_{10}\left(\frac{L_W}{1000}\right)
+$$
+
+实现建议：
+
+- **优先使用 ColorSync 的 `CGColorSpace.itur_2100_HLG` 做转换**，不要自己手写 OOTF。HLG 的显示亮度依赖系统峰值和参考白，自己实现容易偏暗或偏亮。
+- 如果必须自己实现，固定参考白 203 nits、峰值 1000 nits，$\gamma=1.2$，并把结果归一化到 SDR 白。
+- HLG 内容通常也是 BT.2020 原色。
+
+#### sRGB / Display P3 / 线性
+
+- sRGB 传递函数：分段函数，低段线性、高段 2.4 指数。
+- Display P3 使用 sRGB 传递函数，原色为 P3。
+- 线性空间：直接使用码值，不做幂运算。
+- ICC 描述的文件优先走 ColorSync，不要假设它一定是矩阵+曲线。
+
+### 4.4 色域转换
+
+#### 优先方案：ColorSync / Core Image
+
+- ICC 可能是 LUT、矩阵、曲线组合，手写矩阵无法覆盖。
+- 用 `CIContext` 的 `workingColorSpace` 设为 `extendedLinearITUR_2020`，让 Core Image 完成输入色彩空间到工作空间的转换。
+- 用 `CIContext.render(_:to:commandBuffer:bounds:colorSpace:)` 直接渲染到 `rgba16Float` 的 `MTLTexture`，目标色彩空间也设为 `extendedLinearITUR_2020`。
+- 这样 ICC、P3、BT.2020、PQ、HLG 都由系统处理，且保留扩展范围。
+
+#### 快速方案：3×3 矩阵
+
+当输入是已知的 BT.2020 / Display P3 / sRGB，且没有复杂 ICC 时，可以用矩阵。矩阵见附录 B。
+
+注意：
+
+- 矩阵只对**线性 RGB** 有效。
+- 矩阵通常假设 D65 白点；如果输入是其他白点，需要先做色适应。
+- Adobe RGB、ProPhoto RGB 等非 BT.2020 原色空间不要直接套 BT.2020 矩阵，走 ColorSync；尤其 ProPhoto 是 D50，需要色适应。
+
+#### 双重转换
+
+以下情况容易发生双重转换：
+
+- ImageIO 返回的 `CGImage` 已经带有 BT.2020 色彩空间，却又被当作 sRGB 再转一次。
+- 先用 Core Image 转到 BT.2020，又在 shader 里乘了一次 BT.2020 矩阵。
+- 把 PQ 码值当成线性值，再做矩阵。
+
+规则：**每一层只做一次转换，并显式记录当前数据所在的色彩空间。**
+
+### 4.5 增益图（Gain Map）
+
+增益图解决的是“一份基础图 + 一张局部增益图 = 可适配不同显示能力的 HDR”。基础图通常是 SDR，增益图记录每个像素可以提亮多少。
+
+#### ISO 21496-1
+
+元数据关键字段：
+
+- `base_hdr_headroom`：基础图 headroom（通常是 1.0）
+- `alt_hdr_headroom`：目标 HDR 图 headroom（例如 4.0）
+- `gain_map_min`、`gain_map_max`：log2 增益范围
+- `gamma`：增益图编码 gamma
+- `base_offset`、`alternate_offset`：对数域零值保护（实现时按规范处理）
+
+概念公式（省略 offset）：
+
+$$
+g = 2^{\,g_{\min} + (g_{\max}-g_{\min}) \cdot v^{\gamma}}
+$$
+
+其中 $v \in [0,1]$ 是增益图像素归一化值。
+
+按显示 headroom 加权：
+
+$$
+w = \mathrm{clamp}\left(
+\frac{\log_2 H_{\text{disp}} - \log_2 H_{\text{base}}}
+     {\log_2 H_{\text{alt}} - \log_2 H_{\text{base}}},
+0,\,1
+\right)
+$$
+
+$$
+L_{\text{out}} = L_{\text{base}} \cdot g^{w}
+$$
+
+含义：
+
+- 显示器只有 SDR 能力（$H_{\text{disp}}=1$）时，$w=0$，输出基础图。
+- 显示器达到目标 HDR 能力时，$w=1$，输出完整增益。
+- 介于两者之间时，按 log2 headroom 线性插值。
+
+实现要点：
+
+- 在**线性 BT.2020**中做乘性融合。
+- 先把 base 从它的原色空间转到 BT.2020，再应用增益。
+- 增益图本身可能是单通道或三通道；三通道分别乘到 RGB。
+- 增益图分辨率通常低于基础图，采样时用线性过滤，避免块状边界。
+- 元数据里的 headroom 如果给的是倍数，先取 $\log_2$；如果已经是 log2（stops），直接使用。
+
+#### Apple Adaptive HDR
+
+- Apple 的旧版 gain map 使用 `kCGImageAuxiliaryDataTypeHDRGainMap`。
+- 元数据字段与 ISO 21496-1 不完全相同，**不要混用两套公式**。
+- 首选做法：用 ImageIO 的 `kCGImageSourceDecodeToHDR` 让系统直接合成 HDR `CGImage`。
+- 需要自己控制 headroom 时，读取 auxiliary data，按 Apple 的元数据单独实现；没有把握时不要手写。
+
+#### Google Ultra HDR
+
+- 基础图是 8-bit JPEG，增益图放在 MPF/XMP 中。
+- 用 `libultrahdr` 解码最稳；它可以直接输出 HDR（线性/PQ/HLG）。
+- 如果自己融合，公式与 ISO 21496-1 类似，但元数据位置和编码不同。
+
+#### Adobe / DNG gain map
+
+- Adobe Camera Raw 的 gain map 走 ISO 21496-1 体系。
+- DNG 中可借助 Adobe DNG SDK；JPEG 中可借助 libultrahdr 或自行解析。
+- 不要在 Apple/ISO 两套元数据之间做字段猜测，按文件实际标记的格式选择解析器。
+
+#### 融合顺序
+
+```text
+base(SDR) ──线性化──→ BT.2020 线性 ─┐
+                                      ├─→ × g^w ─→ HDR 线性 BT.2020
+gain map ──解码──→ log2 gain ────────┘
+```
+
+### 4.6 Tone Mapping
+
+Tone mapping 的目标：**在有限显示 headroom 下，尽量保留中间调，把高光压缩进去。**
+
+#### 判定
+
+- 若 $H_{\text{content}} \le H_{\text{disp}}$：不需要压缩，可以直接显示。
+- 若 $H_{\text{content}} > H_{\text{disp}}$：需要压缩高光。
+- 若显示器是 SDR（$H_{\text{disp}}=1$）：必须完整 tone map 到 SDR。
+
+#### 参考算法
+
+- **BT.2390 EETF**：广播/HDR 领域的参考曲线，适合“内容峰值 → 显示峰值”的映射。
+- **Reinhard**：实现简单，但会压暗中间调。
+- **分段 shoulder**：中间调保持 1:1，高光用 tanh 或指数滚降。
+
+一个可用的简单 shoulder（亮度域）：
+
+```text
+knee = 0.75 * displayHeadroom
+if Y <= knee:
+    Y' = Y
+else:
+    Y' = knee + (displayHeadroom - knee) * tanh((Y - knee) / (displayHeadroom - knee))
+```
+
+然后按亮度比例缩放 RGB，保持色相：
+
+$$
+RGB' = RGB \cdot \frac{Y'}{Y}
+$$
+
+注意：
+
+- 不要对 R/G/B 分别做 shoulder，否则高光会偏色。
+- tone mapping 前不要 clamp；tone mapping 后再 clamp 到 $[0, H_{\text{disp}}]$。
+- SDR 输出时，把参考白映射到 1.0，保留中间调，再压缩高光。
+
+#### 内容 headroom 的来源
+
+- ImageIO：`CGImageGetContentHeadroom`。
+- libavif/libheif：从 HDR 元数据或 nclx/PQ 峰值推算。
+- gain map：`alt_hdr_headroom`。
+- EXR：按场景线性最大值估算，或使用文件中的白点信息。
+- RAW：由 `CIRAWFilter.extendedDynamicRangeAmount` 或自建管线决定。
+
+### 4.7 输出
+
+```swift
+let layer = CAMetalLayer()
+layer.wantsExtendedDynamicRangeContent = true
+layer.pixelFormat = .rgba16Float
+layer.colorspace = CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020)
+layer.isOpaque = true
+layer.framebufferOnly = true
+layer.maximumDrawableCount = 3
+layer.displaySyncEnabled = true
+```
+
+输出约定：
+
+- shader 写出的值就是**线性 BT.2020**，允许大于 1.0。
+- `CAMetalLayer` 不会自动 tone map；tone mapping 必须在 shader 里完成。
+- 不要把 `colorspace` 设成 `itur_2100_PQ` 却写线性值；也不要设成 `extendedLinearDisplayP3` 却写 BT.2020 值。
+- 系统会把 BT.2020 映射到实际面板色域。若面板是 P3，超出 P3 的颜色由 ColorSync 处理。
+- 如果以后需要严格匹配显示器，可在输出前用 `CGDisplayCopyColorSpace` 取得显示器色彩空间，自己做 gamut mapping，再把 layer 设为该空间。
+
+#### 为什么不是 P3
+
+- P3 只是色域，不是 HDR 的必要条件；但 P3 比 BT.2020 小。
+- 用 P3 作为工作空间会在进入显示前裁掉 BT.2020 内容的部分颜色。
+- 用 BT.2020 作为唯一工作空间，格式覆盖更统一，未来换宽色域显示器也不用改管线。
+- 代价是多一次系统 gamut mapping；对浏览器可接受。
+
+#### 为什么不是 PQ 输出
+
+- 写 PQ 码值意味着 tone mapping 必须在 PQ 域完成，且和其他图层的合成更复杂。
+- 线性 BT.2020 + EDR 是 Apple 推荐的静态图像路径，`CAMetalLayer` 直接支持扩展范围。
+- 只有需要“严格 PQ 参考输出”时，才考虑 `itur_2100_PQ`。
+
+### 4.8 精度
+
+- 工作空间：`float32`（CPU/GPU compute）。
+- 输出：`rgba16Float`。16-bit float 有 10 位显式尾数（11 位有效精度），足以覆盖 EDR 范围，避免 8/10-bit 量化。
+- 不要用 `rgba16Unorm`：它会 clamp 到 $[0,1]$，HDR 直接丢失。
+- 8-bit SDR 输出时加轻微 dithering，避免渐变带。
+- 中间计算不要反复在 `half` 和 `float` 之间转换；增益图和 tone mapping 用 `float`。
+
+---
+
+## 5. 显示与 EDR
+
+### 5.1 Headroom API
+
+| API | 用途 |
+|---|---|
+| `NSScreen.maximumPotentialExtendedDynamicRangeColorComponentValue` | 显示器最大潜在 EDR 余量 |
+| `NSScreen.maximumExtendedDynamicRangeColorComponentValue` | 当前可用 EDR 余量 |
+| `CGImageGetContentHeadroom(_:)` | 图像内容 headroom |
+| `CGDisplayCopyColorSpace(_:)` | 显示器色彩空间 |
+| `NSWindow.didChangeScreenNotification` | 窗口移动到另一块屏 |
+| `NSApplication.didChangeScreenParametersNotification` | 显示器配置变化 |
+
+约定：
+
+- SDR 屏或 HDR 关闭时，headroom 为 1.0。
+- `displayHeadroom` 取当前屏幕的 `maximumExtendedDynamicRangeColorComponentValue`；做上限保护时再参考 `maximumPotential...`。
+- 窗口跨屏时重新计算 headroom，并触发重绘。
+- 系统 HDR 开关变化不一定有专门通知，可在窗口激活/屏幕参数变化时刷新。
+
+### 5.2 `CAMetalLayer` 与 `CALayer` 的差异
+
+- `CAMetalLayer.wantsExtendedDynamicRangeContent = true`：**不会**自动 tone map，内容原样进入合成器。
+- `CALayer.wantsExtendedDynamicRangeContent = true`：系统会对 layer 内容做 tone mapping。
+- 本方案自己控制 tone mapping，因此使用 `CAMetalLayer` / `MTKView`，不要依赖 `CALayer` 的自动行为。
+
+### 5.3 参考白与亮度
+
+- 内容归一化：BT.2408 参考白 203 nits。
+- 显示端：1.0 对应系统 SDR 白，具体亮度由系统和显示器决定。
+- 因此“绝对亮度”只在内容侧有意义；显示侧以 headroom 为准。
+- 元数据面板可以同时显示：内容峰值 nits、参考白 nits、当前显示 headroom。
+
+### 5.4 HDR 状态 UI
+
+状态栏建议显示：
+
+- 当前屏幕：SDR / HDR，headroom 数值
+- 图像：位深、原色、传递函数、内容 headroom
+- 增益图：有/无、base/alt headroom、gain 范围
+- 当前 tone mapping：关闭 / shoulder / BT.2390
+
+这些信息对调试和用户理解都很重要。
+
+---
+
+## 6. 格式与解码器
+
+### 6.1 支持矩阵
+
+| 格式 | 首选解码器 | HDR | 增益图 | 备注 |
+|---|---|---|---|---|
+| HEIC/HEIF | ImageIO；libheif 备用 | 10-bit PQ/HLG | ImageIO auxiliary | HEVC 专利；系统解码最省事 |
+| AVIF | ImageIO（macOS 14+）；libavif 精确路径 | 10/12-bit PQ/HLG | libavif / ImageIO ISO gain map | libavif 控制力最强 |
+| JPEG XL | libjxl | 10/12-bit PQ/HLG | libjxl `jhgm` | ImageIO 不支持 |
+| WebP | ImageIO / libwebp | 否 | 否 | 8-bit，不纳入 HDR 路径 |
+| Ultra HDR JPEG | libultrahdr | 是 | 是 | 基础 JPEG + gain map |
+| PNG | ImageIO | 16-bit，cICP 少见 | 否 | 按 SDR 处理，检测到 cICP 再走 HDR |
+| TIFF | ImageIO / libtiff | 16-bit；float TIFF 可 32-bit | 否 | float TIFF 直接进 HDR 管线 |
+| JPEG 2000 / JP2 | ImageIO（按系统版本实测）/ OpenJPEG | 16-bit；HDR 取决于 ICC | 否 | 专业/医疗/电影；必要时用 OpenJPEG |
+| DPX / Cineon | OpenImageIO | 10-bit log | 否 | 电影；需要 log→linear |
+| PFM | 自研解析 / OpenImageIO | 32-bit float | 否 | 渲染/科研；线性浮点 |
+| OpenEXR | OpenEXR | 场景线性浮点 | 否 | 需要 tone mapping |
+| RAW/DNG（含 ProRAW） | CIRAWFilter；LibRaw 备用 | 是（EDR） | DNG gain map 需 DNG SDK | RAW 是场景线性，需要相机 profile |
+| 动画/多帧 | ImageIO / libavif / libwebp / libjxl | 视格式 | 否 | AVIF/WebP/JXL 动画、HEICS、多页 TIFF、MPO |
+| GIF/APNG | ImageIO | 否 | 否 | 动图按帧处理 |
+
+> 上表中 JPEG 2000、DPX/Cineon、PFM/float TIFF、动画/多帧、MPO 是建议补齐项；PSD、JPEG XR、DICOM、FITS 等可选格式见 6.9/6.10。
+>
+> AVIF、HEIC/HEIF、JPEG XL、PNG、WebP 可带 alpha；HDR + alpha 时先在线性空间合成，再 tone map，避免透明边缘发黑。
+
+### 6.2 ImageIO HDR 路径
+
+macOS 15+ 用显式 HDR 解码选项：
+
+```swift
+import ImageIO
+import CoreGraphics
+
+func decodeHDR(url: URL) throws -> (CGImage, Float) {
+    let options: [CFString: Any] = [
+        kCGImageSourceDecodeRequest: kCGImageSourceDecodeToHDR,
+        kCGImageSourceDecodeRequestOptions: [
+            kCGComputeHDRStats: true
+        ]
+    ]
+
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+          let image = CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary)
+    else {
+        throw DecodeError.imageIO
+    }
+
+    let headroom = CGImageGetContentHeadroom(image)
+    return (image, headroom)
+}
+```
+
+注意：
+
+- 不加 `kCGImageSourceDecodeToHDR` 时，很多文件会返回 SDR/8-bit 结果。
+- `kCGComputeHDRStats` 用于让系统计算 content headroom / average light level。
+- `CGImage` 的位深和像素格式要检查；不要假设一定是 16-bit float。
+- ImageIO 是“面向显示”的接口，不保证暴露原始 10/12-bit 码值和全部 HDR 元数据。
+- JXL 不支持；AVIF 的原生支持从较新 macOS 开始，HDR 行为建议实测。
+
+### 6.3 读取 Gain Map auxiliary data
+
+```swift
+func loadGainMapPayload(from source: CGImageSource) -> GainMapPayload? {
+    let keys: [(CFString, GainMapKind)] = [
+        (kCGImageAuxiliaryDataTypeISOGainMap, .iso21496),
+        (kCGImageAuxiliaryDataTypeHDRGainMap, .appleLegacy)
+    ]
+
+    for (key, kind) in keys {
+        guard let info = CGImageSourceCopyAuxiliaryDataInfoAtIndex(
+            source, 0, key
+        ) as? [CFString: Any] else { continue }
+
+        let data = info[kCGImageAuxiliaryDataInfoData] as? Data
+        let description = info[kCGImageAuxiliaryDataInfoDataDescription] as? [CFString: Any]
+        let metadata = info[kCGImageAuxiliaryDataInfoMetadata] as? Data
+
+        if let data {
+            return GainMapPayload(
+                kind: kind,
+                data: data,
+                description: description,
+                metadata: metadata
+            )
+        }
+    }
+    return nil
+}
+```
+
+实现建议：
+
+- 优先 `kCGImageAuxiliaryDataTypeISOGainMap`，它对应 ISO 21496-1。
+- `kCGImageAuxiliaryDataTypeHDRGainMap` 是 Apple 旧版，元数据不同。
+- 读取后先校验尺寸、位深、通道数，再上传 GPU。
+- 如果 gain map 损坏，忽略它并显示 base，不要整张图失败。
+
+### 6.4 libavif
+
+用途：AVIF 的精确解码、10/12-bit 原码、gain map 控制。
+
+关键点：
+
+- `avifDecoderCreate` → `avifDecoderSetIOFile` → `avifDecoderParse` → `avifDecoderNextImage`。
+- `avifImage` 包含 `depth`、`yuvFormat`、`colorPrimaries`、`transferCharacteristics`、`matrixCoefficients`、`iccProfile`。
+- 用 `avifImageYUVToRGB` 转成 16-bit RGB，再在 CPU/GPU 转线性 BT.2020。
+- 较新版本的 gain map API 已默认开启，`avifImage` 上有 `gainMap` 字段。
+- AV1 解码用 dav1d 性能最好。
+
+集成建议：
+
+- 第一版可以作为 ImageIO 的 fallback。
+- 需要检查 `avifDecoder` 的 gain map 解析结果与 Apple 旧格式的差异。
+- 不要假设所有 AVIF 都是 BT.2020；按文件 CICP 处理。
+
+### 6.5 libheif
+
+用途：HEIC/HEIF 的精确解码、10-bit 原码、nclx 元数据。
+
+关键点：
+
+- `heif_context_read_from_file` → `heif_context_get_primary_image_handle` → `heif_decode_image`。
+- 输出 `heif_colorspace_RGB` + 16-bit interleaved，或 planar。
+- 读取 `heif_image_handle_get_color_profile_type`、`heif_image_handle_get_nclx_color_profile`。
+- 需要编译 decoder 插件（libde265、dav1d 等）。
+- gain map 支持随版本变化；没有把握时用 ImageIO 的 auxiliary API。
+
+注意：
+
+- libheif 是 LGPL-3.0，静态链接上架 App Store 需要评估。
+- x265 是 GPL，编码路径不要随手打进产品。
+- HEVC 解码本身还有专利授权问题；系统 ImageIO 可以绕开一部分。
+
+### 6.6 libjxl
+
+用途：JPEG XL 唯一可靠路径。
+
+关键点：
+
+- `JxlDecoderCreate` → `JxlDecoderSubscribeEvents` → `JxlDecoderSetInput` → `JxlDecoderProcessInput`。
+- 用 `JxlDecoderSetImageOutBuffer` 输出 `JXL_TYPE_FLOAT`。
+- 用 `JxlDecoderSetPreferredColorProfile` 把输出设为线性 BT.2020，省去一次转换：
+  - `color_space = JXL_COLOR_SPACE_RGB`
+  - `white_point = JXL_WHITE_POINT_D65`
+  - `primaries = JXL_PRIMARIES_2100`
+  - `transfer_function = JXL_TRANSFER_FUNCTION_LINEAR`
+- 增益图通过 `jhgm` box / gain map bundle API 读取（较新版本提供）。
+- JXL 本身支持 PQ/HLG，但输出到线性 BT.2020 后统一走同一条管线。
+
+### 6.7 libultrahdr
+
+用途：Ultra HDR JPEG（基础 JPEG + gain map）。
+
+关键点：
+
+- 直接解码并融合，输出 HDR 的线性/PQ/HLG 数据。
+- 如果只想拿 gain map 自己融合，也可以只解码增益图；但要按 MPF/XMP 定位，容易出错。
+- 建议第一版直接用库的融合结果，减少元数据解析风险。
+
+### 6.8 RAW
+
+RAW 是场景线性数据，不是“另一个 8-bit 格式”。需要 demosaic、白平衡、相机矩阵、tone curve。
+
+#### CIRAWFilter（首选）
+
+```swift
+guard let filter = CIRAWFilter(imageURL: url) else {
+    throw DecodeError.raw
+}
+
+// 快速预览
+filter.isDraftModeEnabled = true
+let preview = filter.previewImage
+
+// 完整解码 + HDR
+filter.isDraftModeEnabled = false
+filter.extendedDynamicRangeAmount = 1.0
+let full = filter.outputImage
+```
+
+优点：
+
+- 系统自带，无需额外依赖。
+- 自带相机 profile、镜头校正、默认影调。
+- 直接输出 `CIImage`，可以进同一条 Core Image → Metal 管线。
+- `extendedDynamicRangeAmount` 可以控制 HDR 提亮程度。
+- Apple ProRAW 也是 DNG，优先走这条路径。
+
+缺点：
+
+- 新相机支持依赖 macOS 版本。
+- 可调参数不如 LibRaw 细。
+- 不同系统的默认渲染可能有差异。
+
+#### LibRaw（可选）
+
+- `libraw_open_file` → `libraw_unpack` → `libraw_dcraw_process`。
+- 输出 16-bit；设 `output_bps = 16`，并把 gamma 设为线性，避免默认 sRGB 曲线。
+- 需要自己做相机矩阵、白平衡、tone curve。
+- 适合跨平台或需要完全控制的场景。
+- 覆盖厂商比 CIRAWFilter 更广：RW2、PEF、SRW、IIQ、X3F 等；新机型支持取决于 LibRaw 版本。
+- DNG 的 HDR gain map 不在 LibRaw 的标准处理范围内，需要 Adobe DNG SDK。
+
+#### 浏览体验
+
+- 先用内嵌预览图（`CIRAWFilter.previewImage` 或 LibRaw thumb）快速出图。
+- 后台解码全尺寸，完成后替换。
+- RAW 解码慢，必须有取消和缓存。
+
+### 6.9 其他格式与多帧
+
+- **WebP**：8-bit，ICC 可以携带，但不具备真正的 HDR 动态范围；按 SDR 处理。
+- **PNG**：16-bit 可保留精度；PNG 3.0 的 cICP 可以携带 HDR 元数据，但生态支持有限。检测到 cICP 再走 HDR，否则按 sRGB。
+- **TIFF**：16-bit SDR 居多；32-bit float TIFF 可直接进 HDR 管线，按 ICC/白点处理。
+- **OpenEXR**：场景线性浮点，直接映射到线性 BT.2020，然后 tone map。注意 EXR 可能是 ACEScg/AP0，需要先转换。
+- **JPEG 2000 / JP2**：ImageIO 通常支持 `public.jpeg-2000`，可解 16-bit；不同 macOS 版本可能有差异，必要时用 OpenJPEG 兜底。HDR 取决于位深和 ICC/颜色标记。它不是主流 HDR 容器，但在医疗、电影和归档里仍常见。
+- **DPX / Cineon**：电影扫描/数字中间片，常见 10-bit log；用 OpenImageIO 解码，先做 log→linear，再进 BT.2020 管线。不要当 SDR 直接显示。
+- **PFM**：简单的线性浮点格式，适合渲染/科研；解析成本很低，可自研。
+- **动画/多帧**：GIF/APNG 之外，animated WebP 用 libwebpdemux，animated AVIF 用 libavif 的 sequence API，animated JXL 用 libjxl；HEICS 和多页 TIFF 用 ImageIO 的 `CGImageSourceGetCount` 逐帧。首帧优先，播放按需。
+- **MPO / 多图 JPEG**：3D/VR 和 Ultra HDR 的容器基础；ImageIO 可能只返回主图，Ultra HDR 交给 libultrahdr。
+- **PSD**：ImageIO 可读合成图（多图层 PSD 的 `CGImageSourceGetCount` 返回 1）；图层/调整层不在范围。
+- **BMP / TGA / ICO**：传统格式；ImageIO 覆盖 BMP/ICO，TGA 可用 OpenImageIO；不涉及 HDR。
+- **SVG**：矢量；用 WebKit/NSImage 栅格化，不属于 HDR 管线。
+- **Live Photo / Spatial Photo**：静态帧仍是 HEIC，可正常显示；动态/双目播放需要视频/空间管线，不在首版范围。
+- **辅助图像（depth/disparity/matte）**：HEIF/AVIF 的 auxiliary image；首版可忽略，元数据面板标记存在即可。
+
+### 6.10 可选/领域格式
+
+| 格式 | 解码 | 说明 | 优先级 |
+|---|---|---|---|
+| JPEG XR | libjxr / 系统能力需实测 | 32-bit float/scRGB，HDR 能力有，但生态小 | P2 |
+| DICOM | DCMTK / GDCM | 16-bit 灰度，医用；不是消费级 HDR | P2 |
+| FITS | CFITSIO | 16/32-bit，天文/科研 | P2 |
+| WebP2 / JPEG AI | 实验性 | 编码/生态未稳定，不建议现在投入 | P3 |
+
+> 如果愿意引入 **OpenImageIO**，可以一次获得 DPX、Cineon、PSD、FITS、TGA、JPEG 2000、BMP、HDR、EXR 等多种格式，代价是二进制体积和依赖复杂度上升。建议把它作为“专业格式可选后端”，而不是主解码路径。
+
+---
+
+## 7. 渲染器设计
+
+### 7.1 MTKView / CAMetalLayer 配置
+
+```swift
+let view = MTKView(frame: .zero, device: device)
+view.colorPixelFormat = .rgba16Float
+view.framebufferOnly = true
+view.enableSetNeedsDisplay = true
+view.isPaused = true
+
+if let layer = view.layer as? CAMetalLayer {
+    layer.wantsExtendedDynamicRangeContent = true
+    layer.colorspace = CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020)
+    layer.maximumDrawableCount = 3
+    layer.displaySyncEnabled = true
+}
+```
+
+静态图像用“按需绘制”：
+
+- `isPaused = true`，在缩放/平移/换图/屏幕变化时 `setNeedsDisplay`。
+- 不要持续 60fps 空转，省电。
+- 动画/过渡时才临时打开连续绘制。
+
+### 7.2 渲染通道
+
+```text
+Pass 1：采样 base（线性 BT.2020）
+Pass 2：采样 gain map，按 headroom 融合
+Pass 3：tone mapping（亮度域）
+Pass 4：输出到 drawable（线性 BT.2020）
+```
+
+如果图像带 alpha，先在线性 BT.2020 中合成到背景（预乘 alpha），再 tone map；不要把透明边缘直接当黑色。
+
+如果图像已经由 CPU 预融合（例如 ImageIO 的 decode-to-HDR），可以跳过 Pass 2，只做 tone mapping。
+
+### 7.3 Shader 伪代码
+
+```metal
+struct GainParams {
+    float gainMinLog2;
+    float gainMaxLog2;
+    float gamma;
+    float baseHeadroom;
+    float altHeadroom;
+    float displayHeadroom;
+};
+
+float3 applyGain(float3 baseLinearBT2020,
+                 float gainSample,
+                 constant GainParams& p) {
+    float g = exp2(p.gainMinLog2 +
+                   (p.gainMaxLog2 - p.gainMinLog2) * pow(gainSample, p.gamma));
+
+    float w = clamp(
+        (log2(p.displayHeadroom) - log2(p.baseHeadroom)) /
+        (log2(p.altHeadroom) - log2(p.baseHeadroom)),
+        0.0, 1.0
+    );
+
+    return baseLinearBT2020 * pow(g, w);
+}
+
+float3 toneMap(float3 rgb, float headroom) {
+    // BT.2020 亮度权重
+    float y = dot(rgb, float3(0.2627, 0.6780, 0.0593));
+
+    float knee = 0.75 * headroom;
+    float yMapped;
+    if (y <= knee) {
+        yMapped = y;
+    } else {
+        yMapped = knee + (headroom - knee) *
+                  tanh((y - knee) / (headroom - knee));
+    }
+
+    return rgb * (yMapped / max(y, 1e-6));
+}
+```
+
+注意：
+
+- `pow(g, w)` 中 `g` 是线性增益。
+- `toneMap` 用亮度域，不要逐通道做 shoulder。
+- `headroom` 为 1.0 时就是 SDR 路径。
+- 最终 clamp 到 `[0, displayHeadroom]`，但不要在中间步骤 clamp。
+
+### 7.4 缩放与平移
+
+- 用顶点着色器的变换矩阵做缩放/平移，不要每次重建纹理。
+- 缩小时开 mipmap + 线性过滤；放大到 100% 以上时用最近邻，方便像素检视。
+- 大图（超过 16384 像素）需要切 tile，或先降采样到屏幕尺寸。
+- 用 `CAMetalLayer.drawableSize` 和 `contentScaleFactor` 处理 Retina。
+
+### 7.5 大图与纹理上限
+
+- Metal 纹理最大尺寸通常 16384×16384；超过要分块。
+- 50MP 的 RGBA16F 纹理约 400 MB；100MP 约 800 MB。不要同时保留多张全尺寸纹理。
+- 浏览时保留屏幕分辨率纹理；100% 检视时按 tile 加载原始分辨率。
+- 纹理用 `.private` 存储，通过 staging buffer 上传。
+
+---
+
+## 8. 数据模型
+
+```swift
+enum ColorPrimaries {
+    case bt709
+    case displayP3
+    case bt2020
+    case unknown
+}
+
+enum TransferFunction {
+    case srgb
+    case linear
+    case pq
+    case hlg
+    case unknown
+}
+
+struct MasteringDisplay {
+    var red: SIMD2<Float>
+    var green: SIMD2<Float>
+    var blue: SIMD2<Float>
+    var whitePoint: SIMD2<Float>
+    var minLuminance: Float
+    var maxLuminance: Float
+}
+
+struct ContentLightLevel {
+    var maxContentLightLevel: Float
+    var maxFrameAverageLightLevel: Float
+}
+
+enum GainMapKind {
+    case iso21496
+    case appleLegacy
+    case ultraHDR
+}
+
+struct GainMapPayload {
+    var kind: GainMapKind
+    var data: Data
+    var description: [CFString: Any]?
+    var metadata: Data?
+}
+
+struct GainMapMetadata {
+    var kind: GainMapKind
+    var baseHeadroom: Float
+    var altHeadroom: Float
+    var minLog2: Float
+    var maxLog2: Float
+    var gamma: Float
+}
+
+struct ImageMetadata {
+    var width: Int
+    var height: Int
+    var bitDepth: Int
+    var hasAlpha: Bool
+    var frameCount: Int
+    var primaries: ColorPrimaries
+    var transfer: TransferFunction
+    var contentHeadroom: Float
+    var averageLightLevel: Float?
+    var masteringDisplay: MasteringDisplay?
+    var contentLightLevel: ContentLightLevel?
+    var orientation: CGImagePropertyOrientation
+    var gainMap: GainMapMetadata?
+}
+
+struct DecodedImage {
+    var base: MTLTexture          // rgba16Float, linear BT.2020
+    var gainMap: MTLTexture?      // r8/r16, log2 gain
+    var metadata: ImageMetadata
+}
+
+enum FolderScope {
+    case currentFolder   // 只包含根文件夹的直接子项
+    case recursive       // 包含根文件夹及所有子目录
+}
+
+enum BrowserSortOrder {
+    case name
+    case modificationDate
+    case captureDate
+}
+
+struct BrowserState {
+    var rootURL: URL
+    var scope: FolderScope
+    var sortOrder: BrowserSortOrder
+}
+```
+
+原则：
+
+- 颜色空间、传递函数、headroom 必须显式建模，不能靠“约定”。
+- `DecodedImage` 一旦创建就代表“线性 BT.2020”，不要再猜。
+- `BrowserState` 只描述本地文件夹范围，不建模相册/图库。
+- 元数据面板直接读这些字段。
+
+---
+
+## 9. 缓存与性能
+
+### 9.1 内存预算
+
+- RGBA16F：每像素 8 字节。
+- 50MP：$50 \times 10^6 \times 8 = 400$ MB。
+- 100MP：约 800 MB。
+- 增益图通常 1/4 分辨率、单通道，成本较小。
+
+策略：
+
+- 全尺寸纹理只保留当前图 + 上一张/下一张预取。
+- 屏幕尺寸纹理用于浏览，原始分辨率按需 tile。
+- LRU 按字节计，不按张数计。
+- 内存压力时优先释放 gain map 和缩略图，再释放全尺寸。
+
+### 9.2 解码流水线
+
+- 解码在后台队列，带取消令牌和 generation ID。
+- 快速滚动时，旧请求直接取消，不要排队。
+- 目录枚举也在后台，结果增量返回；先显示首屏，再继续扫描。
+- 递归模式只预取当前可见范围及前后 N 张，不要预取整棵树。
+- 目录浏览先用缩略图；停下来后再解码当前图。
+- RAW：先预览图，再全尺寸。
+- 大图：先降采样解码，再按需 tile。
+
+### 9.3 性能目标
+
+- 首次显示：缩略图/预览图即时；全尺寸在可接受时间内完成。
+- 缩放/平移：60fps 或按需绘制不卡顿。
+- 4K/8K 图像：不爆内存。
+- 切换图片：无闪烁、无旧图残留。
+
+（具体耗时取决于机器和格式，不在此设固定数字。）
+
+---
+
+## 10. 错误处理
+
+| 情况 | 处理 |
+|---|---|
+| 格式不支持 | 显示占位图 + 元数据面板提示 |
+| 解码失败 | 错误面板，可重试；不要崩溃 |
+| 缺少 ICC/CICP | 按 sRGB 处理，并在元数据面板标记“假定 sRGB” |
+| gain map 损坏 | 忽略 gain map，显示 base |
+| 增益图尺寸不匹配 | 缩放或忽略，记录警告 |
+| 显示器 SDR | headroom=1，走 SDR tone mapping |
+| 系统 HDR 关闭 | 同 SDR |
+| 窗口跨屏 | 重新计算 headroom，重绘 |
+| 内存不足 | 清缓存；必要时降采样 |
+| 文件损坏 | 沙盒内安全失败，显示错误 |
+| RAW 解码失败 | 回退到内嵌预览图 |
+| 动画格式 | 第一帧优先；播放时按帧解码 |
+| 子目录无读取权限 | 跳过该目录，状态栏显示跳过数量 |
+| package 目录（.app/.photoslibrary 等） | 递归模式默认跳过 |
+| 符号链接循环 | 默认不跟随；如跟随则按 inode/URL 去重 |
+| 空文件夹 | 显示空状态，不报错 |
+
+---
+
+## 11. 测试与验证
+
+### 11.1 色彩数学单元测试
+
+- PQ EOTF / 逆 EOTF 往返误差（目标 $<10^{-4}$）。
+- HLG OETF / 逆 OETF 往返。
+- BT.2020 / P3 / sRGB 矩阵：白点映射后仍为白。
+- 增益图：$w=0$、$w=1$、中间值的期望输出。
+- tone mapping：单调性、无负值、无溢出。
+
+### 11.2 合成测试图
+
+- 18% 灰 + 增益图渐变，验证 headroom 插值。
+- PQ 灰阶（0–1000 nits），验证 SDR/HDR 两条路径。
+- HLG 灰阶，验证 OOTF。
+- 色域边界图：BT.2020 原色在 P3 屏上的映射。
+
+### 11.3 真实素材
+
+- HEIC 10-bit HLG。
+- AVIF 10-bit PQ（含 gain map）。
+- JPEG XL HDR。
+- Ultra HDR JPEG。
+- Apple Adaptive HDR HEIC。
+- DNG/CR3/NEF RAW、Apple ProRAW DNG。
+- 16-bit PNG/TIFF、float TIFF、EXR。
+- JPEG 2000 16-bit、DPX/Cineon 10-bit log、PFM。
+- animated AVIF/WebP/JXL、HEICS、multi-page TIFF、MPO。
+- PSD 合成图（可选）。
+
+### 11.4 交叉验证工具
+
+- `avifdec --info`：AVIF 元数据。
+- `heif-info` / `heif-dec`：HEIF 元数据。
+- `djxl --print_info`：JXL 元数据。
+- `ultrahdr_app`：Ultra HDR 解码参考。
+- `exrheader`：EXR 通道。
+- `raw-identify` / `dcraw_emu`：RAW 信息。
+- `oiiotool --info`：DPX/Cineon/PSD/JP2 等专业格式信息。
+- `opj_decompress`：JPEG 2000 参考解码。
+
+### 11.5 显示测试
+
+- 内建 XDR/mini-LED 屏（headroom > 1）。
+- 外接 SDR 屏（headroom = 1）。
+- 系统 HDR 开关切换。
+- 窗口跨屏拖动。
+- 全屏/退出全屏。
+
+### 11.6 性能测试
+
+- 50MP / 100MP 图像解码与显示。
+- 连续快速切换 100 张图。
+- 缩放/平移帧率。
+- 内存峰值。
+
+### 11.7 文件夹浏览测试
+
+- 当前文件夹模式：只出现直接子项图像，子目录图像不出现。
+- 递归模式：所有子目录图像出现，相对路径正确。
+- 隐藏文件、package、符号链接、无权限目录的跳过行为。
+- 同名文件在递归模式下可区分。
+- 10k+ 文件目录的首屏时间、枚举取消、滚动流畅度。
+- 切换模式后列表与当前选中图的状态。
+
+---
+
+## 12. 构建与依赖
+
+### 12.1 开发环境
+
+- Xcode（完整版）：Swift、AppKit、Metal、SwiftUI、打包工具。
+- Command Line Tools 只能满足部分构建；`.app` 打包和 Metal 工具建议完整 Xcode。
+- macOS 15+ 部署目标；最低可设 macOS 14，但 HDR 路径需要运行时判断。
+
+### 12.2 依赖
+
+开发期用 Homebrew：
+
+```bash
+brew install jpeg-xl libavif libheif webp libraw openexr libtiff libultrahdr
+brew install cmake   # 如需自建 XCFramework
+```
+
+当前机器已确认以上 Homebrew formula 均可用；`cmake` 和 `vcpkg` 尚未安装。
+
+发布期：
+
+- 用 CMake 把库编成静态库，再 `xcodebuild -create-xcframework`。
+- 或使用 vcpkg 统一管理静态依赖。`git clone` 时如需代理：
+
+```bash
+export http_proxy=http://127.0.0.1:7890
+export https_proxy=http://127.0.0.1:7890
+export all_proxy=http://127.0.0.1:7890
+```
+
+- 不要让发布包依赖 `/opt/homebrew` 下的 dylib。
+
+### 12.3 SwiftPM 集成
+
+方式 A：system library target
+
+```swift
+.systemLibrary(
+    name: "CJXL",
+    pkgConfig: "libjxl",
+    providers: [.brew(["jpeg-xl"])]
+)
+```
+
+需要提供 `module.modulemap`，并在 Xcode 里设置：
+
+```text
+HEADER_SEARCH_PATHS = /opt/homebrew/include
+LIBRARY_SEARCH_PATHS = /opt/homebrew/lib
+```
+
+方式 B：XCFramework binary target（推荐发布）
+
+```swift
+.binaryTarget(name: "libjxl", path: "Frameworks/libjxl.xcframework")
+```
+
+### 12.4 沙盒与权限
+
+- 开启 App Sandbox。
+- 文件访问用 `com.apple.security.files.user-selected.read-only`。
+- 文件夹浏览用 security-scoped bookmark。
+- 不需要网络权限。
+
+### 12.5 许可证
+
+| 库 | 许可证 | 备注 |
+|---|---|---|
+| libavif | BSD-2-Clause | 可静态链接 |
+| libheif | LGPL-3.0 | 静态链接上架需评估 |
+| libde265 | LGPL-3.0 | HEVC 解码 |
+| x265 | GPL-2.0 | 编码用，避免带入 |
+| libjxl | BSD-3-Clause | 可静态链接 |
+| libwebp | BSD-3-Clause | 可静态链接 |
+| libultrahdr | Apache-2.0 | 可静态链接 |
+| LibRaw | LGPL-2.1 / CDDL-1.0 | 注意静态链接 |
+| OpenEXR | BSD-3-Clause | 可静态链接 |
+
+以各仓库最新 LICENSE 为准；上架前做一次法务核对。
+
+---
+
+## 13. 里程碑
+
+### M0：骨架
+
+- AppKit 窗口 + `MTKView`。
+- `extendedLinearITUR_2020` + `rgba16Float` + EDR。
+- 棋盘格/测试图，headroom HUD。
+- 验证内建屏和 SDR 屏的 headroom 差异。
+
+### M1：SDR 浏览
+
+- ImageIO 解码 JPEG/PNG/HEIC/WebP。
+- 缩放、平移、适应窗口、100%。
+- 元数据面板：尺寸、位深、色彩空间。
+- 缩略图与缓存。
+
+### M2：HDR PQ/HLG
+
+- ImageIO `kCGImageSourceDecodeToHDR`。
+- Core Image 转线性 BT.2020。
+- PQ/HLG 线性化。
+- tone mapping + SDR fallback。
+- 内容 headroom 显示。
+
+### M3：增益图
+
+- libavif AVIF gain map。
+- libultrahdr Ultra HDR。
+- ImageIO ISO/Apple auxiliary 读取。
+- headroom 模拟/调试滑杆。
+- 增益图元数据面板。
+
+### M4：JXL 与 RAW
+
+- libjxl 解码 + 线性 BT.2020 输出。
+- `CIRAWFilter` RAW 支持。
+- 预览图优先、全尺寸后台。
+- RAW 元数据与 HDR 提亮。
+
+### M5：打磨
+
+- 大图 tile、性能优化。
+- 错误处理与格式矩阵测试。
+- 打包、签名、公证。
+- 许可证核对。
+
+---
+
+## 14. 风险与对策
+
+| 风险 | 影响 | 对策 |
+|---|---|---|
+| ImageIO HDR 行为随系统版本变化 | 显示不一致 | 解码器抽象；golden tests；关键格式用原生库 |
+| gain map 格式碎片化 | 融合错误 | 按 ISO/Apple/Ultra HDR 分开实现；优先系统合成 |
+| HEVC 专利与许可 | 分发风险 | 优先 ImageIO；必要时法务评估 |
+| LGPL 静态链接 | App Store 风险 | 动态链接或替换实现；法务核对 |
+| 面板只有 P3 | BT.2020 被映射 | 接受系统映射；需要时先转显示器空间 |
+| 大图内存 | OOM | tile、降采样、字节级 LRU |
+| 双重色彩管理 | 颜色错误 | 显式状态机；每层只转一次 |
+| RAW 默认渲染差异 | 观感不一致 | 固定 CIRAWFilter 参数；提供“中性”开关 |
+| tone mapping 偏色 | 高光异常 | 亮度域映射，按比例缩放 RGB |
+| HDR 关闭/跨屏 | 过曝或发灰 | 监听屏幕变化，重算 headroom |
+
+---
+
+## 15. 实现进展（M0）
+
+> 更新时间：2026-11-28
+>
+> 代码位置：`hdviewer_mac/HDRViewer/`
+>
+> 工程：`hdviewer_mac/HDRViewer.xcodeproj`（由 `project.yml` 生成）
+
+### 15.1 已完成
+
+| 模块 | 状态 | 说明 |
+|---|---|---|
+| Xcode 工程 | 完成 | Swift 5、AppKit 纯代码 UI、macOS 15+ |
+| 本地文件夹浏览 | 完成 | 当前文件夹 / 递归子目录两种范围 |
+| 扫描规则 | 完成 | 跳过隐藏文件、package、符号链接；递归模式显示相对路径；自然排序 |
+| ImageIO 解码 | 完成 | `kCGImageSourceDecodeToHDR`；macOS 26+ 开启 `kCGComputeHDRStats` |
+| 元数据 | 完成 | 尺寸、位深、色彩空间、content headroom、帧数、alpha、方向 |
+| 线性 BT.2020 | 完成 | Core Image → `rgba16Float` 纹理 |
+| EDR 输出 | 完成 | `CAMetalLayer`、`extendedLinearITUR_2020`、`rgba16Float` |
+| Tone mapping | 完成 | 亮度域 shoulder；SDR 内容直接输出；HDR 内容按显示 headroom 压缩 |
+| 缩略图 | 完成 | 异步生成 + `NSCache`，缩略图带 EXIF 方向 |
+| 刷新 / 键盘 | 完成 | 刷新按钮、`Cmd+R`；`Cmd+[` / `Cmd+]` 上一张/下一张 |
+| 缩放/平移 | 完成 | 鼠标滚轮/触控板/拖拽；双击复位 |
+| HUD | 完成 | 内容/显示/潜在 headroom、色彩空间、位深等 |
+
+### 15.2 已验证
+
+- 递归扫描 `/tmp/hdrviewer-test`：当前文件夹模式 3 张，递归模式 5 张。
+- Apple gain map JPEG：解码为 10-bit、content headroom 8.0；Core Image 输出最大线性值 4.07，确认 HDR 未被截断。
+- 4096×2731 JPEG：Metal 纹理回读 `max = 1.0, mean = 0.46`，确认纹理有实际像素。
+- JPEG EXIF orientation 1–8、HEIF orientation 8、ARW orientation 8：与 `CIImage(contentsOf:options:[.applyOrientationProperty: true])` 参考结果比对，方向一致。
+- 缩略图、刷新按钮、`Cmd+R`、`Cmd+[` / `Cmd+]` 已接入；Debug 构建和运行通过。
+- Debug/Release 均可构建；Debug 支持命令行参数：
+
+```bash
+HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
+```
+
+### 15.3 已修复问题
+
+| 问题 | 根因 | 修复 |
+|---|---|---|
+| 选图后黑屏 | `CIContext.render` 使用 `CIRenderDestination`，目标纹理 usage 缺少 `.shaderWrite`，渲染目标为 nil | 纹理 usage 改为 `[.shaderRead, .shaderWrite, .renderTarget]` |
+| 图像上下方向不对（部分图片更明显） | `CIContext.render` 写入 Metal 纹理时相对 `CGImage` 上下翻转；shader 的 V 方向按未翻转处理 | 顶点 UV 的 V 翻转，屏幕顶部采样纹理底部行 |
+| 大量 headroom 日志 | 每次屏幕参数变化都打印 | 移除调试日志 |
+
+### 15.4 当前限制
+
+- **格式覆盖**：只列出 ImageIO 能解码的格式；JXL、EXR、DPX、PFM、Ultra HDR 专项尚未接入。RAW 目前走 ImageIO 默认路径，`CIRAWFilter` 路径尚未接入。
+- **增益图**：Apple Adaptive HDR / Ultra HDR 当前依赖 ImageIO 的 decode-to-HDR；ISO 21496-1 自融合尚未实现。
+- **浏览体验**：还没有 FSEvents 文件监听、最近文件夹和空状态；缩略图缓存上限/清理策略还需要打磨。
+- **沙盒**：M0 关闭 App Sandbox；发布前需要 security-scoped bookmark。
+- **Metal Toolchain**：当前命令行 `xcrun metal` 仍报缺失，shader 使用 `device.makeLibrary(source:)` 运行时编译；工程不依赖 `.metal` 编译阶段。
+- **扫描**：一次性扫描完成后刷新列表，尚未做增量更新和进度 UI；`ScanTask` 已支持取消。
+- **测试**：还没有 XCTest / golden image 测试。
+
+### 15.5 下一步
+
+1. 接入 `libjxl`、`libultrahdr`、`CIRAWFilter`，补齐 JXL / Ultra HDR / RAW。
+2. 增加 FSEvents 文件监听、最近文件夹和空状态，完善缩略图缓存策略。
+3. 实现 ISO 21496-1 gain map 自融合，加入 headroom 调试面板和 golden tests。
+4. 开启 App Sandbox，处理文件夹书签、签名、公证和打包。
+
+### 15.6 复现构建
+
+```bash
+cd hdviewer_mac
+xcodegen generate
+xcodebuild -project HDRViewer.xcodeproj -scheme HDRViewer \
+  -configuration Debug -derivedDataPath build build CODE_SIGNING_ALLOWED=NO
+open build/Build/Products/Debug/HDRViewer.app
+```
+
+### 15.7 版本管理
+
+- 已在 `hdviewer_mac` 初始化 git 仓库，默认分支 `main`。
+- `.gitignore` 忽略 `build/`、`DerivedData/`、`xcuserdata/`、`.DS_Store`、`*.xcresult`、`*.log`。
+- 首次提交可在确认基线后创建。
+
+---
+
+## 附录 A：API 速查
+
+| API | 说明 |
+|---|---|
+| `kCGImageSourceDecodeRequest` | 解码请求 key |
+| `kCGImageSourceDecodeToHDR` | 请求 HDR 解码（macOS 15+） |
+| `kCGImageSourceDecodeRequestOptions` | 解码选项 |
+| `kCGComputeHDRStats` | 计算 content headroom / 平均亮度 |
+| `CGImageGetContentHeadroom` | 读取内容 headroom |
+| `kCGImageAuxiliaryDataTypeISOGainMap` | ISO 21496-1 gain map |
+| `kCGImageAuxiliaryDataTypeHDRGainMap` | Apple 旧版 gain map |
+| `CGImageSourceCopyAuxiliaryDataInfoAtIndex` | 读取 auxiliary data |
+| `CGColorSpace.extendedLinearITUR_2020` | 线性 BT.2020 扩展范围 |
+| `CGColorSpace.itur_2100_PQ` | PQ 编码 BT.2020 |
+| `CGColorSpace.itur_2100_HLG` | HLG 编码 BT.2020 |
+| `CAMetalLayer.wantsExtendedDynamicRangeContent` | 开启 EDR |
+| `CAMetalLayer.colorspace` | 声明 drawable 的色彩空间 |
+| `NSScreen.maximumExtendedDynamicRangeColorComponentValue` | 当前 EDR headroom |
+| `CGDisplayCopyColorSpace` | 显示器色彩空间 |
+| `CIRAWFilter` | 系统 RAW 解码 |
+| `CIRAWFilter.extendedDynamicRangeAmount` | RAW HDR 提亮 |
+| `CIToneMapHeadroom` | Core Image 的 headroom tone mapping（可选） |
+
+---
+
+## 附录 B：线性 RGB 转换矩阵
+
+以下矩阵均为 D65 白点、线性 RGB、行向量左乘列向量：
+
+$$
+\begin{bmatrix} R' \\ G' \\ B' \end{bmatrix}
+=
+M
+\begin{bmatrix} R \\ G \\ B \end{bmatrix}
+$$
+
+### BT.2020 → Display P3
+
+$$
+M =
+\begin{bmatrix}
+0.8224621 & 0.1775380 & 0.0000000 \\
+0.0331941 & 0.9668058 & 0.0000000 \\
+0.0170827 & 0.0723974 & 0.9105199
+\end{bmatrix}
+$$
+
+### Display P3 → BT.2020
+
+$$
+M =
+\begin{bmatrix}
+1.2249401 & -0.2249404 & 0.0000000 \\
+-0.0420569 & 1.0420571 & 0.0000000 \\
+-0.0196376 & -0.0786361 & 1.0982735
+\end{bmatrix}
+$$
+
+### sRGB → BT.2020
+
+$$
+M =
+\begin{bmatrix}
+0.6274040 & 0.3292820 & 0.0433136 \\
+0.0690970 & 0.9195400 & 0.0113612 \\
+0.0163916 & 0.0880132 & 0.8955950
+\end{bmatrix}
+$$
+
+### BT.2020 → sRGB
+
+$$
+M =
+\begin{bmatrix}
+1.6604910 & -0.5876411 & -0.0728499 \\
+-0.1245505 & 1.1328999 & -0.0083494 \\
+-0.0181508 & -0.1005789 & 1.1187297
+\end{bmatrix}
+$$
+
+使用注意：
+
+- 只对线性 RGB 使用。
+- 只适用于 D65 白点。
+- 有 ICC/LUT 时优先 ColorSync。
+- 矩阵结果可能略小于 0 或大于 1，这是正常的扩展范围，不要提前 clamp。
+
+---
+
+## 附录 C：参考资料
+
+- Apple: Using color spaces to display HDR content
+  https://developer.apple.com/documentation/metal/using-color-spaces-to-display-hdr-content
+- Apple: Using system tone mapping on video content
+  https://developer.apple.com/documentation/metal/using-system-tone-mapping-on-video-content
+- Apple: Adopting advancements in HDR image rendering
+  https://developer.apple.com/documentation/coregraphics/adopting-advancements-in-hdr-image-rendering
+- WWDC21: Explore HDR rendering with EDR
+  https://developer.apple.com/videos/play/wwdc2021/10161/
+- WWDC22: Display EDR content with Core Image, Metal, and SwiftUI
+  https://developer.apple.com/videos/play/wwdc2022/10114/
+- WWDC23: Support HDR images in your app
+  https://developer.apple.com/videos/play/wwdc2023/10181/
+- WWDC24: Use HDR for dynamic image experiences in your app
+  https://developer.apple.com/videos/play/wwdc2024/10177/
+- ISO 21496-1:2025, Gain map metadata for image conversion
+  https://www.iso.org/standard/86775.html
+- Android: Ultra HDR Image Format v1.1
+  https://developer.android.google.cn/media/platform/hdr-image-format
+- libavif
+  https://github.com/AOMediaCodec/libavif
+- libheif
+  https://github.com/strukturag/libheif
+- libjxl
+  https://github.com/libjxl/libjxl
+- libultrahdr
+  https://github.com/google/libultrahdr
+- LibRaw
+  https://github.com/LibRaw/LibRaw
+- ITU-R BT.2100
+  https://www.itu.int/rec/R-REC-BT.2100
+- ITU-R BT.2390
+  https://www.itu.int/rec/R-REC-BT.2390
+- ITU-R BT.2408
+  https://www.itu.int/rec/R-REC-BT.2408

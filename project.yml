@@ -1,0 +1,48 @@
+name: HDRViewer
+options:
+  bundleIdPrefix: com.yunlu
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+    ENABLE_DEBUG_DYLIB: NO
+    ENABLE_PREVIEWS: NO
+    GENERATE_INFOPLIST_FILE: YES
+    INFOPLIST_KEY_NSPrincipalClass: NSApplication
+    INFOPLIST_KEY_CFBundleDisplayName: HDR Viewer
+    INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.graphics-design
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  HDRViewer:
+    type: application
+    platform: macOS
+    sources:
+      - path: HDRViewer
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yunlu.HDRViewer
+        PRODUCT_NAME: HDRViewer
+        INFOPLIST_KEY_NSHighResolutionCapable: YES
+        ENABLE_APP_SANDBOX: NO
+
+schemes:
+  HDRViewer:
+    build:
+      targets:
+        HDRViewer: all
+    run:
+      config: Debug
+    archive:
+      config: Release
