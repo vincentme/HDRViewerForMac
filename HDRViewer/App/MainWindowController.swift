@@ -41,6 +41,11 @@ final class MainWindowController: NSWindowController {
         mainViewController.setScope(scope)
     }
 
+    @objc func setDecodeDimension(_ sender: NSMenuItem) {
+        let value = (sender.representedObject as? NSNumber)?.intValue ?? 0
+        mainViewController.setDecodeDimension(value)
+    }
+
     @objc func togglePlayback(_ sender: Any?) {
         mainViewController.togglePlayback(sender)
     }

@@ -580,6 +580,48 @@ final class DecodePipelineTests: XCTestCase {
         }
     }
 
+    // MARK: - 大图代理解码
+
+    func testProxyFactorComputation() {
+        XCTAssertEqual(JXLImageDecoder.proxyFactor(width: 4000, height: 3000, maxDimension: 8192), 1)
+        XCTAssertEqual(JXLImageDecoder.proxyFactor(width: 10000, height: 7500, maxDimension: 8192), 2)
+        XCTAssertEqual(JXLImageDecoder.proxyFactor(width: 20000, height: 100, maxDimension: 8192), 3)
+        XCTAssertEqual(JXLImageDecoder.proxyFactor(width: 10000, height: 7500, maxDimension: 0), 1, "0 表示全尺寸")
+    }
+
+    func testJXLProxyDecodeKeepsColorAndReportsSourceSize() throws {
+        let width = 1200
+        let height = 800
+        let url = directory.appendingPathComponent("large.jxl")
+        try TestAssetFactory.writeJXL(sRGBColors: [.red, .white], to: url, width: width, height: height)
+
+        let full = try DecodePipeline.decode(url: url, maxDimension: 0)
+        XCTAssertEqual(full.metadata.proxyFactor, 1)
+        XCTAssertEqual(full.image.extent.width, CGFloat(width))
+
+        let proxied = try DecodePipeline.decode(url: url, maxDimension: 600)
+        XCTAssertEqual(proxied.metadata.width, width, "HUD 仍报告源尺寸")
+        XCTAssertEqual(proxied.metadata.height, height)
+        XCTAssertEqual(proxied.metadata.proxyFactor, 2)
+        XCTAssertEqual(proxied.image.extent.width, 600, "像素按 1/2 降采样")
+        XCTAssertEqual(proxied.image.extent.height, 400)
+
+        // 格点采样后两条色带的颜色不变
+        let red = TransferMath.linearSRGBToBT2020((1, 0, 0))
+        assertColor(
+            probe.sampleBand(proxied.image, band: 0, bandCount: 2, width: 600, height: 400),
+            red,
+            accuracy: 5e-3,
+            "代理图左带"
+        )
+        assertColor(
+            probe.sampleBand(proxied.image, band: 1, bandCount: 2, width: 600, height: 400),
+            (1, 1, 1),
+            accuracy: 5e-3,
+            "代理图右带"
+        )
+    }
+
     // MARK: - 真实素材回归（可选）
 
     /// 真实相机文件不做成仓库素材；设置 `HDRVIEWER_TEST_SAMPLES` 指向样本目录即可运行。

@@ -58,6 +58,32 @@ final class AnimationDecodeTests: XCTestCase {
         try assertAnimation(url: url, expectedColors: colors, expectedDelay: 0.2)
     }
 
+    /// 动画与代理解码叠加：帧数不变、每帧都是代理尺寸。
+    func testAnimatedJXLProxyKeepsAllFrames() throws {
+        let colors: [RGB8] = [.red, RGB8(r: 0, g: 255, b: 0), .white]
+        let width = 400
+        let height = 400
+        let url = directory.appendingPathComponent("anim-proxy.jxl")
+        try TestAssetFactory.writeJXLAnimation(
+            sRGBColors: colors,
+            frameDelay: 0.1,
+            to: url,
+            width: width,
+            height: height
+        )
+
+        let loaded = try DecodePipeline.decode(url: url, maxDimension: 200)
+        XCTAssertEqual(loaded.metadata.proxyFactor, 2)
+        XCTAssertEqual(loaded.metadata.frameCount, 3)
+        XCTAssertEqual(loaded.image.extent.width, 200)
+
+        let provider = try XCTUnwrap(loaded.frames)
+        for index in 0..<3 {
+            let frame = try provider.frame(at: index)
+            XCTAssertEqual(frame.extent.width, 200, "第 \(index) 帧也应是代理尺寸")
+        }
+    }
+
     // MARK: - 公共断言
 
     private func assertAnimation(url: URL, expectedColors: [RGB8], expectedDelay: Double) throws {

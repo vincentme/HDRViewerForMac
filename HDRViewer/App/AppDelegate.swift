@@ -155,6 +155,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         memoryItem.submenu = memoryMenu
         settingsMenu.addItem(memoryItem)
+
+        let decodeItem = NSMenuItem(title: "大图解码", action: nil, keyEquivalent: "")
+        let decodeMenu = NSMenu(title: "大图解码")
+        for (title, value) in [
+            ("自动代理（长边 ≤ 8192）", JXLImageDecoder.defaultProxyMaxDimension),
+            ("全尺寸（更慢、更占内存）", 0)
+        ] {
+            let item = NSMenuItem(
+                title: title,
+                action: #selector(MainWindowController.setDecodeDimension(_:)),
+                keyEquivalent: ""
+            )
+            item.target = openFolderTarget
+            item.representedObject = NSNumber(value: value)
+            decodeMenu.addItem(item)
+        }
+        decodeItem.submenu = decodeMenu
+        settingsMenu.addItem(decodeItem)
         settingsMenuItem.submenu = settingsMenu
 
         let debugMenuItem = NSMenuItem(title: "调试", action: nil, keyEquivalent: "")

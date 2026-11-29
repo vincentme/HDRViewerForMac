@@ -31,10 +31,27 @@ struct LoadedImage {
 
 enum DecodePreferences {
     static let selfFusionKey = "HDRViewer.useSelfFusion"
+    static let maxDecodeDimensionKey = "HDRViewer.maxDecodeDimension"
 
     /// 默认使用自研的 ISO 21496-1 融合；失败时自动回退到 ImageIO。
     static var useSelfFusion: Bool {
         UserDefaults.standard.object(forKey: selfFusionKey) as? Bool ?? true
+    }
+
+    /// 大图解码的长边上限，0 表示全尺寸；默认按渲染器纹理上限 8192 做代理解码。
+    static var maxDecodeDimension: Int {
+        guard UserDefaults.standard.object(forKey: maxDecodeDimensionKey) != nil else {
+            return JXLImageDecoder.defaultProxyMaxDimension
+        }
+        return max(0, UserDefaults.standard.integer(forKey: maxDecodeDimensionKey))
+    }
+
+    static func setMaxDecodeDimension(_ value: Int) {
+        if value > 0 {
+            UserDefaults.standard.set(value, forKey: maxDecodeDimensionKey)
+        } else {
+            UserDefaults.standard.set(0, forKey: maxDecodeDimensionKey)
+        }
     }
 }
 
@@ -44,13 +61,18 @@ enum DecodePipeline {
     static func decode(
         url: URL,
         isCancelled: @escaping () -> Bool = { false },
-        preferSelfFusion: Bool = DecodePreferences.useSelfFusion
+        preferSelfFusion: Bool = DecodePreferences.useSelfFusion,
+        maxDimension: Int = DecodePreferences.maxDecodeDimension
     ) throws -> LoadedImage {
         let ext = url.pathExtension.lowercased()
 
         if ext == "jxl" {
             do {
-                return try JXLImageDecoder.decode(url: url, isCancelled: isCancelled)
+                return try JXLImageDecoder.decode(
+                    url: url,
+                    isCancelled: isCancelled,
+                    maxDimension: maxDimension
+                )
             } catch JXLDecodeError.cancelled {
                 throw ImageLoadError.cancelled
             }

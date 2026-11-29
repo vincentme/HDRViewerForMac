@@ -261,6 +261,20 @@ final class MainViewController: NSViewController {
         showTransientStatus("内存缓存上限 \(text)")
     }
 
+    /// 菜单入口：大图解码尺寸（0 表示全尺寸）。
+    func setDecodeDimension(_ value: Int) {
+        DecodePreferences.setMaxDecodeDimension(value)
+        // 尺寸变了，旧缓存里的图不能再用；清掉后按新设置重新解码当前图。
+        loader.applyMemoryBudget()
+
+        let text = value > 0 ? "长边 ≤ \(value)" : "全尺寸"
+        showTransientStatus("大图解码 \(text)")
+
+        if let item = browserViewController.selectedItem {
+            loadImage(item)
+        }
+    }
+
     /// 菜单入口：清理缩略图磁盘缓存。
     func clearThumbnailCache() {
         guard let window = view.window else { return }

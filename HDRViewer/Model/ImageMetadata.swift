@@ -17,10 +17,17 @@ struct ImageMetadata {
     var frameDelays: [Double] = []
     /// 0 表示无限循环。
     var loopCount: Int = 0
+    /// 大图代理解码的缩小倍数（1 表示全尺寸）。
+    var proxyFactor: Int = 1
     var colorSpaceName: String
     var contentHeadroom: Float
     var orientation: CGImagePropertyOrientation
     var gainMap: GainMapSummary? = nil
+
+    var proxyNote: String? {
+        guard proxyFactor > 1 else { return nil }
+        return "\(width / proxyFactor) × \(height / proxyFactor)（代理 1/\(proxyFactor)）"
+    }
 
     /// 多帧内容的时序信息；单帧返回 nil。
     var animation: FrameAnimation? {

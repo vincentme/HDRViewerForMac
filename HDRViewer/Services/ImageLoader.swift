@@ -292,6 +292,10 @@ final class ImageLoader {
             if !largeEntries.contains(where: { $0.key == key }) {
                 currentLargeKey = nil
             }
+            #if DEBUG
+            let extent = loaded.image.extent
+            NSLog("[HDRViewer] memory footprint=\(Self.footprintMB())MB image=\(Int(extent.width))x\(Int(extent.height))")
+            #endif
             if job.isPrefetch {
                 NSLog("[HDRViewer] prefetched \(item.displayPath)")
             } else {
@@ -319,7 +323,9 @@ final class ImageLoader {
     }
 
     private func store(_ loaded: LoadedImage, key: String) {
-        let cost = loaded.metadata.width * loaded.metadata.height * 8
+        // 大图走代理解码时，实际驻留的是代理尺寸，缓存成本要按它算。
+        let extent = loaded.image.extent
+        let cost = Int(max(extent.width, 1) * max(extent.height, 1)) * 8
         if cost <= maxSmallItemCost {
             cache.setObject(CachedImage(loaded), forKey: key as NSString, cost: cost)
             largeEntries.removeAll { $0.key == key }
@@ -356,7 +362,12 @@ final class ImageLoader {
     private static func estimatedDecodedBytes(for url: URL) -> Int? {
         if url.pathExtension.lowercased() == "jxl" {
             guard let size = JXLImageDecoder.imageSize(url: url) else { return nil }
-            return size.width * size.height * 8
+            let factor = JXLImageDecoder.proxyFactor(
+                width: size.width,
+                height: size.height,
+                maxDimension: DecodePreferences.maxDecodeDimension
+            )
+            return (size.width / factor) * (size.height / factor) * 8
         }
 
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
@@ -366,6 +377,21 @@ final class ImageLoader {
         else { return nil }
         return width * height * 8
     }
+
+    #if DEBUG
+    /// 当前进程的物理占用（MB），用于大图内存回归。
+    static func footprintMB() -> Int {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return -1 }
+        return Int(info.phys_footprint / 1024 / 1024)
+    }
+    #endif
 
     private static func isCancellation(_ error: Error) -> Bool {
         if case ImageLoadError.cancelled = error { return true }
