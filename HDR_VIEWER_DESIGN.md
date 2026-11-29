@@ -1489,7 +1489,8 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 7. 大图内存专项：libjxl 0.13 的 C API 没有输出缩放接口，先验证 `JxlDecoderSetImageOutCallback` 降采样输出能否省掉全尺寸缓冲；否则采用「代理图 + 空闲时全解码」，把三张大图槽位的约 1.8GB 降下来。
 8. universal 二进制（按需求触发）：`scripts/build-deps.sh` 增加 `x86_64-osx-min15` triplet，对 libjxl / brotli / highway / lcms / libjpeg-turbo / libultrahdr 逐个 `lipo -create`，工程加 `ARCHS = arm64 x86_64`。等有 Intel 用户反馈再做，属于「覆盖谁」而不是「能不能用」。
 9. 签名与公证（可选）：Developer ID 证书 + hardened runtime（所有内嵌 dylib 用同一身份重签并带 `--options runtime`）+ `notarytool submit --wait` + `stapler staple`。只在介意首次打开被拦时才做。
-10. PFM / DPX：PFM 解析成本低（`PF\n` + 行序标记 + 32-bit float），自研即可直达线性管线；DPX/Cineon 是 10-bit log，需要 OpenImageIO 或自建 log→linear，放在专业格式可选后端里做。
+10. 确定并补上仓库的 LICENSE（MIT 或 Apache-2.0；README 的「许可」段落目前写的是「尚未声明」），同时决定是否在 README 里加截图与 demo。
+11. PFM / DPX：PFM 解析成本低（`PF\n` + 行序标记 + 32-bit float），自研即可直达线性管线；DPX/Cineon 是 10-bit log，需要 OpenImageIO 或自建 log→linear，放在专业格式可选后端里做。
 
 ### 15.6 复现构建
 
