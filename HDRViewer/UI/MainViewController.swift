@@ -339,6 +339,15 @@ final class MainViewController: NSViewController {
     }
 
     #if DEBUG
+    /// 调试用：信息面板滚到底部。
+    func debugCopyMetadata() {
+        metadataPanel.debugCopyAll()
+    }
+
+    func debugScrollMetadataToBottom() {
+        metadataPanel.debugScrollToBottom()
+    }
+
     /// 调试用：按标题选中目录。
     func debugSelectFolder(titled title: String) {
         NSLog("[HDRViewer] uiScript folder \(title)")

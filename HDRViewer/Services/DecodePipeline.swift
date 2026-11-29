@@ -181,7 +181,8 @@ enum DecodePipeline {
             colorSpaceName: colorSpaceName(for: cgImage),
             contentHeadroom: resolvedHeadroom,
             orientation: orientation,
-            gainMap: gainMapSummary
+            gainMap: gainMapSummary,
+            exif: ExifSummary.parse(properties)
         )
 
         NSLog("[HDRViewer] decoded \(url.lastPathComponent) \(width)x\(height) depth=\(cgImage.bitsPerComponent) headroom=\(resolvedHeadroom) space=\(metadata.colorSpaceName)")
@@ -276,7 +277,8 @@ enum DecodePipeline {
             colorSpaceName: colorSpaceName(for: baseCG),
             contentHeadroom: headroom,
             orientation: orientation,
-            gainMap: GainMapSummary(source: "ISO 21496-1 自融合", metadata: gainMapMetadata)
+            gainMap: GainMapSummary(source: "ISO 21496-1 自融合", metadata: gainMapMetadata),
+            exif: ExifSummary.parse(properties)
         )
 
         NSLog("[HDRViewer] gain map fusion \(url.lastPathComponent) base=\(gainMapMetadata.baseHeadroom) alt=\(gainMapMetadata.alternateHeadroom) min=\(gainMapMetadata.gainMapMin) max=\(gainMapMetadata.gainMapMax) gamma=\(gainMapMetadata.gamma) headroom=\(headroom)")

@@ -23,6 +23,8 @@ struct ImageMetadata {
     var contentHeadroom: Float
     var orientation: CGImagePropertyOrientation
     var gainMap: GainMapSummary? = nil
+    /// EXIF 拍摄参数；没有 EXIF 的格式为 nil。
+    var exif: ExifSummary? = nil
 
     var proxyNote: String? {
         guard proxyFactor > 1 else { return nil }

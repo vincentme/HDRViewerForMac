@@ -49,6 +49,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         controller.selectImage(named: String(step.dropFirst("image:".count)))
                     } else if step.hasPrefix("click:") {
                         controller.clickFolder(titled: String(step.dropFirst("click:".count)))
+                    } else if step == "copyall" {
+                        controller.copyMetadata()
+                    } else if step == "scrollmeta" {
+                        controller.scrollMetadataToBottom()
                     } else if step == "right" {
                         controller.sendArrowKey(forward: true)
                     } else if step == "left" {

@@ -45,6 +45,15 @@ final class MainWindowController: NSWindowController {
         window?.center()
     }
 
+    /// 调试用：信息面板滚到底部。
+    func copyMetadata() {
+        mainViewController.debugCopyMetadata()
+    }
+
+    func scrollMetadataToBottom() {
+        mainViewController.debugScrollMetadataToBottom()
+    }
+
     /// 调试用：按标题选中目录。
     func selectFolder(titled title: String) {
         mainViewController.debugSelectFolder(titled: title)

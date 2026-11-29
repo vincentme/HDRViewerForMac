@@ -47,6 +47,21 @@ enum MetadataSummary {
         }
 
         sections.append(MetadataSection(title: "图像", rows: imageRows))
+
+        if let exif = metadata.exif, !exif.isEmpty {
+            var captureRows: [MetadataRow] = []
+            if let camera = exif.camera { captureRows.append(MetadataRow(label: "机身", value: camera)) }
+            if let lens = exif.lens { captureRows.append(MetadataRow(label: "镜头", value: lens)) }
+            if let focal = exif.focalLength { captureRows.append(MetadataRow(label: "焦段", value: focal)) }
+            if let aperture = exif.aperture { captureRows.append(MetadataRow(label: "光圈", value: aperture)) }
+            if let shutter = exif.shutter { captureRows.append(MetadataRow(label: "快门", value: shutter)) }
+            if let iso = exif.iso { captureRows.append(MetadataRow(label: "ISO", value: iso)) }
+            if let date = exif.capturedAt { captureRows.append(MetadataRow(label: "拍摄时间", value: date)) }
+            if !captureRows.isEmpty {
+                sections.append(MetadataSection(title: "拍摄", rows: captureRows))
+            }
+        }
+
         return sections
     }
 }

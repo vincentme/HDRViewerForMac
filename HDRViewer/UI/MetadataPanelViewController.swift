@@ -7,6 +7,15 @@ import AppKit
 final class MetadataPanelViewController: NSViewController {
     private let backgroundView = NSVisualEffectView()
     private let headerLabel = NSTextField(labelWithString: "信息")
+    private lazy var copyButton: NSButton = {
+        let button = NSButton(title: "复制", target: self, action: #selector(copyAll))
+        button.bezelStyle = .rounded
+        button.controlSize = .small
+        button.font = .systemFont(ofSize: 10.5)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.toolTip = "复制全部信息"
+        return button
+    }()
     private let scrollView = NSScrollView()
     private let documentView = FlippedView()
     private let contentStack = NSStackView()
@@ -28,6 +37,7 @@ final class MetadataPanelViewController: NSViewController {
         headerLabel.textColor = .labelColor
         headerLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(headerLabel)
+        view.addSubview(copyButton)
 
         contentStack.orientation = .vertical
         contentStack.alignment = .leading
@@ -60,6 +70,8 @@ final class MetadataPanelViewController: NSViewController {
 
             headerLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
             headerLabel.topAnchor.constraint(equalTo: view.topAnchor, constant: 10),
+            copyButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+            copyButton.topAnchor.constraint(equalTo: view.topAnchor, constant: 4),
 
             scrollView.topAnchor.constraint(equalTo: headerLabel.bottomAnchor, constant: 6),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -102,6 +114,36 @@ final class MetadataPanelViewController: NSViewController {
         lastFileName = nil
         lastMetadata = nil
         rebuild()
+    }
+
+    #if DEBUG
+    /// 调试用：把信息面板滚到底部，检查新增的拍摄行是否可达。
+    func debugCopyAll() {
+        copyAll()
+    }
+
+    func debugScrollToBottom() {
+        let clip = scrollView.contentView
+        let maxY = max(0, documentView.frame.height - clip.bounds.height)
+        clip.scroll(to: NSPoint(x: 0, y: maxY))
+        scrollView.reflectScrolledClipView(clip)
+    }
+    #endif
+
+    // MARK: - 复制
+
+    @objc private func copyAll() {
+        let sections = MetadataSummary.sections(fileName: lastFileName, metadata: lastMetadata)
+        guard !sections.isEmpty else { return }
+        var lines: [String] = []
+        for section in sections {
+            lines.append(section.title)
+            lines.append(contentsOf: section.rows.map { "\($0.label): \($0.value)" })
+            lines.append("")
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines),
+                                       forType: .string)
     }
 
     // MARK: - 渲染
@@ -148,9 +190,22 @@ private final class FlippedView: NSView {
 /// 一行「标签 + 值」；值过长时中间截断，悬停看全文，可选中复制。
 private final class MetadataRowView: NSView {
     private static let labelWidth: CGFloat = 58
+    private let label: String
+    private let value: String
 
     init(label: String, value: String) {
+        self.label = label
+        self.value = value
         super.init(frame: .zero)
+
+        let menu = NSMenu()
+        let copyValue = NSMenuItem(title: "复制值", action: #selector(copyValue), keyEquivalent: "")
+        copyValue.target = self
+        menu.addItem(copyValue)
+        let copyLine = NSMenuItem(title: "复制整行", action: #selector(copyLine), keyEquivalent: "")
+        copyLine.target = self
+        menu.addItem(copyLine)
+        self.menu = menu
 
         let labelField = NSTextField(labelWithString: label)
         labelField.font = .systemFont(ofSize: 11.5)
@@ -165,6 +220,7 @@ private final class MetadataRowView: NSView {
         valueField.lineBreakMode = .byTruncatingMiddle
         valueField.usesSingleLineMode = true
         valueField.isSelectable = true
+        valueField.menu = menu
         valueField.toolTip = value
         valueField.setContentHuggingPriority(.defaultLow, for: .horizontal)
         valueField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -183,6 +239,16 @@ private final class MetadataRowView: NSView {
             valueField.topAnchor.constraint(equalTo: topAnchor),
             valueField.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
+    }
+
+    @objc private func copyValue() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(value, forType: .string)
+    }
+
+    @objc private func copyLine() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("\(label): \(value)", forType: .string)
     }
 
     @available(*, unavailable)

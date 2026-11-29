@@ -11,19 +11,6 @@ final class ImageOutlineView: NSOutlineView {
     /// 单击了某一行（不是展开三角），用于把键盘焦点交给胶片条。
     var onRowClicked: (() -> Void)?
 
-    #if DEBUG
-    override func resignFirstResponder() -> Bool {
-        let result = super.resignFirstResponder()
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.selectedRow >= 0,
-                  let rowView = self.rowView(atRow: self.selectedRow, makeIfNecessary: false)
-            else { return }
-            NSLog("[HDRViewer] row bg=\(String(describing: rowView.backgroundColor)) emphasized=\(rowView.isEmphasized) selected=\(rowView.isSelected) appearance=\(rowView.effectiveAppearance.name.rawValue) app=\(NSApp.effectiveAppearance.name.rawValue)")
-        }
-        return result
-    }
-    #endif
-
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         let clickedRow = row(at: point)

@@ -71,6 +71,36 @@ final class MetadataSummaryTests: XCTestCase {
         XCTAssertEqual(imageRows["headroom"], "4.24×")
     }
 
+    func testCaptureSection() {
+        var base = metadata()
+        base.exif = ExifSummary(
+            camera: "Canon EOS R5",
+            lens: "RF50mm F1.2 L USM",
+            aperture: "f/1.2",
+            shutter: "1/250 s",
+            iso: "800",
+            focalLength: "50 mm",
+            capturedAt: "2026-11-29 20:14:05"
+        )
+        let sections = MetadataSummary.sections(fileName: "a.jpg", metadata: base)
+
+        XCTAssertEqual(sections.map(\.title), ["文件", "图像", "拍摄"])
+        XCTAssertEqual(rows(sections, at: 2), [
+            "机身": "Canon EOS R5",
+            "镜头": "RF50mm F1.2 L USM",
+            "焦段": "50 mm",
+            "光圈": "f/1.2",
+            "快门": "1/250 s",
+            "ISO": "800",
+            "拍摄时间": "2026-11-29 20:14:05"
+        ])
+    }
+
+    func testNoCaptureSectionWithoutExif() {
+        let sections = MetadataSummary.sections(fileName: "a.png", metadata: metadata())
+        XCTAssertEqual(sections.map(\.title), ["文件", "图像"])
+    }
+
     func testMissingMetadataProducesNoSections() {
         XCTAssertTrue(MetadataSummary.sections(fileName: "a.png", metadata: nil).isEmpty)
     }
