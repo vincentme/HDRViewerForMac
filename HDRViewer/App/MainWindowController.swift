@@ -90,6 +90,11 @@ final class MainWindowController: NSWindowController {
         window.sendEvent(event)
     }
 
+    #if DEBUG
+    func dragDivider(left delta: CGFloat) { mainViewController.debugDragDivider(left: delta) }
+    func dragDivider(right delta: CGFloat) { mainViewController.debugDragDivider(right: delta) }
+    #endif
+
     /// 把窗口内容渲染成 PNG（Metal 视图会是黑底，其余界面正常）。
     func captureSnapshot(to path: String) {
         guard let window, let content = window.contentView else { return }
@@ -134,6 +139,14 @@ final class MainWindowController: NSWindowController {
         mainViewController.selectNextImage()
     }
 
+    @objc func toggleMetadata(_ sender: Any?) {
+        mainViewController.toggleMetadata()
+    }
+
+    @objc func toggleFilmstripVisibility(_ sender: Any?) {
+        mainViewController.toggleFilmstripVisibility()
+    }
+
     @objc func clearThumbnailCache(_ sender: Any?) {
         mainViewController.clearThumbnailCache()
     }
@@ -162,9 +175,10 @@ extension MainWindowController: NSMenuItemValidation {
         case #selector(setMemoryCacheLimit(_:)):
             let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
             menuItem.state = value == MemoryCachePreferences.storedValue ? .on : .off
-        case #selector(setDecodeDimension(_:)):
-            let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
-            menuItem.state = value == DecodePreferences.maxDecodeDimension ? .on : .off
+        case #selector(toggleMetadata(_:)):
+            menuItem.title = mainViewController.isMetadataHidden ? "显示信息面板" : "隐藏信息面板"
+        case #selector(toggleFilmstripVisibility(_:)):
+            menuItem.title = mainViewController.isFilmstripHidden ? "显示胶片条" : "隐藏胶片条"
         case #selector(setDecodeDimension(_:)):
             let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
             menuItem.state = value == DecodePreferences.maxDecodeDimension ? .on : .off

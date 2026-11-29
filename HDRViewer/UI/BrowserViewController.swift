@@ -7,11 +7,11 @@ import AppKit
 final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate {
     /// 选中目录时回调：目录 URL、该目录的直接图片（按文件名排序）、含子目录的图片总数。
     var onSelectFolder: ((URL, [ImageItem], Int) -> Void)?
-    /// 鼠标单击目录行：外层可把焦点交给胶片条，便于直接用 ←/→ 切图。
-    var onActivateFolder: (() -> Void)?
     var onTogglePlayback: (() -> Void)?
     var onPreviousFrame: (() -> Void)?
     var onNextFrame: (() -> Void)?
+    /// 当前目录有图片时，←/→ 切图；返回是否处理了该按键。
+    var onNavigateImage: ((Int) -> Bool)?
 
     let outlineView = ImageOutlineView()
 
@@ -87,12 +87,6 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         outlineView.autoresizesOutlineColumn = true
         outlineView.dataSource = self
         outlineView.delegate = self
-        outlineView.onRowClicked = { [weak self] in
-            // AppKit 会在 mouseDown 返回后再把焦点还给列表，延后一拍再交给胶片条
-            DispatchQueue.main.async {
-                self?.onActivateFolder?()
-            }
-        }
         outlineView.onTogglePlayback = { [weak self] in
             self?.onTogglePlayback?()
         }
@@ -101,6 +95,12 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         }
         outlineView.onNextFrame = { [weak self] in
             self?.onNextFrame?()
+        }
+        outlineView.onNavigateImage = { [weak self] offset in
+            self?.onNavigateImage?(offset) ?? false
+        }
+        outlineView.onNavigateImage = { [weak self] offset in
+            self?.onNavigateImage?(offset) ?? false
         }
 
         scrollView.documentView = outlineView
@@ -208,6 +208,12 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
     }
 
     // MARK: - 选中
+
+    /// 当前选中目录是否有直接图片，决定 ←/→ 是切图还是折叠/展开。
+    var selectedFolderHasImages: Bool {
+        guard let url = selectedFolderURL else { return false }
+        return !(folderTree?.directImages[url]?.isEmpty ?? true)
+    }
 
     var selectedFolderURL: URL? {
         guard let selectedFolderPath, let node = nodeByPath[selectedFolderPath] else { return rootURL }

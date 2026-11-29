@@ -137,11 +137,18 @@ final class MainViewController: NSViewController {
         browserViewController.onSelectFolder = { [weak self] url, images, total in
             self?.folderDidChange(url, images: images, descendantCount: total)
         }
-        browserViewController.onActivateFolder = { [weak self] in
-            self?.filmstripViewController.focus()
-        }
         filmstripViewController.onSelectImage = { [weak self] item in
             self?.showImage(item)
+            // 点击缩略图后 AppKit 会把焦点给 NSCollectionView；延后一帧交回目录树，
+            // 让 ←/→ 继续按树的规则切图。
+            DispatchQueue.main.async { [weak self] in
+                self?.browserViewController.focus()
+            }
+        }
+        browserViewController.onNavigateImage = { [weak self] offset in
+            guard let self, self.browserViewController.selectedFolderHasImages else { return false }
+            self.filmstripViewController.selectRelative(offset: offset)
+            return true
         }
         filmstripViewController.onTogglePlayback = { [weak self] in
             self?.imageViewController.togglePlayback()
@@ -339,6 +346,14 @@ final class MainViewController: NSViewController {
     }
 
     #if DEBUG
+    /// 调试用：拖动左栏/右栏分隔线（delta 向上为正）。
+    func debugDragDivider(left delta: CGFloat) {
+        sidebarContainer.debugDragMetadata(by: delta)
+    }
+    func debugDragDivider(right delta: CGFloat) {
+        contentContainer.debugDragFilmstrip(by: delta)
+    }
+
     /// 调试用：信息面板滚到底部。
     func debugCopyMetadata() {
         metadataPanel.debugCopyAll()
@@ -371,6 +386,17 @@ final class MainViewController: NSViewController {
     /// 折叠/展开胶片条（供菜单与调试使用）。
     func toggleFilmstrip() {
         contentContainer.toggleFilmstrip()
+    }
+
+    var isMetadataHidden: Bool { sidebarContainer.isMetadataHidden }
+    var isFilmstripHidden: Bool { contentContainer.isFilmstripHidden }
+
+    func toggleMetadata() {
+        sidebarContainer.setMetadataHidden(!sidebarContainer.isMetadataHidden)
+    }
+
+    func toggleFilmstripVisibility() {
+        contentContainer.setFilmstripHidden(!contentContainer.isFilmstripHidden)
     }
 
     func selectPreviousImage() {

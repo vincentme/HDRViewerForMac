@@ -51,6 +51,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         controller.clickFolder(titled: String(step.dropFirst("click:".count)))
                     } else if step == "copyall" {
                         controller.copyMetadata()
+                    } else if step == "togglemeta" {
+                        controller.toggleMetadata(nil)
                     } else if step == "scrollmeta" {
                         controller.scrollMetadataToBottom()
                     } else if step == "right" {
@@ -61,6 +63,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+
+        #if DEBUG
+        if arguments.contains("--hide-meta") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { controller.toggleMetadata(nil) }
+        }
+        if arguments.contains("--hide-strip") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { controller.toggleFilmstripVisibility(nil) }
+        }
+        if let index = arguments.firstIndex(of: "--drag"), arguments.count > index + 1 {
+            let parts = arguments[index + 1].split(separator: ",")
+            for part in parts {
+                let kv = part.split(separator: ":")
+                guard kv.count == 2, let delta = Double(kv[1]) else { continue }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    if String(kv[0]) == "left" { controller.dragDivider(left: CGFloat(delta)) }
+                    else if String(kv[0]) == "right" { controller.dragDivider(right: CGFloat(delta)) }
+                }
+            }
+        }
+        #endif
 
         // 调试用：折叠胶片条，便于检查收起后的布局。
         if arguments.contains("--collapse-strip") {
@@ -176,9 +198,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         nextFrameItem.target = openFolderTarget
 
+        let toggleMetadataItem = NSMenuItem(
+            title: "隐藏信息面板",
+            action: #selector(MainWindowController.toggleMetadata(_:)),
+            keyEquivalent: ""
+        )
+        toggleMetadataItem.target = openFolderTarget
+
+        let toggleFilmstripItem = NSMenuItem(
+            title: "隐藏胶片条",
+            action: #selector(MainWindowController.toggleFilmstripVisibility(_:)),
+            keyEquivalent: ""
+        )
+        toggleFilmstripItem.target = openFolderTarget
+
         viewMenu.addItem(previousItem)
         viewMenu.addItem(nextItem)
         viewMenu.addItem(.separator())
+        viewMenu.addItem(toggleMetadataItem)
+        viewMenu.addItem(toggleFilmstripItem)
         viewMenu.addItem(playItem)
         viewMenu.addItem(previousFrameItem)
         viewMenu.addItem(nextFrameItem)

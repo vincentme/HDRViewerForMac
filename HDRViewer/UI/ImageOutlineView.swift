@@ -2,29 +2,21 @@ import AppKit
 
 /// 侧边栏目录树的键盘处理。
 ///
-/// 树里只有文件夹，`←` / `→` 的折叠与展开沿用 `NSOutlineView` 的原生行为；
-/// 这里只接管播放控制与 `Return` 切换展开。
+/// 焦点始终留在这棵树上：↑/↓ 选目录、Return 展开/折叠、←/→ 在当前目录有图时
+/// 直接切图；当前目录没有图片时 ←/→ 回到 `NSOutlineView` 原生的折叠/展开。
 final class ImageOutlineView: NSOutlineView {
     var onTogglePlayback: (() -> Void)?
     var onPreviousFrame: (() -> Void)?
     var onNextFrame: (() -> Void)?
-    /// 单击了某一行（不是展开三角），用于把键盘焦点交给胶片条。
-    var onRowClicked: (() -> Void)?
-
-    override func mouseDown(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        let clickedRow = row(at: point)
-        let outlineCell = clickedRow >= 0 ? frameOfOutlineCell(atRow: clickedRow) : .zero
-        let inDisclosure = outlineCell.contains(point)
-
-        super.mouseDown(with: event)
-
-        guard clickedRow >= 0, !inDisclosure, selectedRow == clickedRow else { return }
-        onRowClicked?()
-    }
+    /// 当前目录有图片时，←/→ 切图；返回是否处理了该按键。
+    var onNavigateImage: ((Int) -> Bool)?
 
     override func keyDown(with event: NSEvent) {
         switch event.keyCode {
+        case 123, 124: // ← / →
+            let offset = event.keyCode == 124 ? 1 : -1
+            if onNavigateImage?(offset) == true { return }
+            super.keyDown(with: event)
         case 49: // 空格
             onTogglePlayback?()
         case 43: // ,
