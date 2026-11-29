@@ -186,7 +186,20 @@
 | `Cmd+R` | 重新扫描当前文件夹 |
 | 鼠标滚轮 / 捏合 | 缩放 |
 
-### 3.4 窗口布局
+### 3.4 查看菜单
+
+「查看」菜单集中可见性与显示模式；「浏览」菜单只保留导航与播放。
+
+| 分组 | 选项 |
+|---|---|
+| 可见性 | 显示/隐藏信息面板、显示/隐藏胶片条、调试信息 |
+| 缩放适配 | 适应窗口（默认）/ 实际像素 1:1 / 填充窗口（裁切） |
+| 背景样式 | 深色（默认）/ 浅色 / 跟随系统 |
+| 缩略图尺寸 | 小 / 中（跟随条高，默认）/ 大 |
+
+四项显示偏好写入 `ViewPreferences`（UserDefaults），启动时应用到视图。
+
+### 3.5 窗口布局
 
 三段式：左栏「目录树 + 信息」，右栏「预览 + 胶片条」。两条内部边界都可以拖动改高度，
 高度与隐藏状态持久化；菜单「浏览」里可分别隐藏信息面板与胶片条，隐藏后另一块占满。
@@ -1405,6 +1418,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 解码集成测试 | 完成 | `Tests/DecodePipelineTests.swift`，素材在运行时生成（32×32 / 64×64）：PNG 8/16-bit、JPEG（EXIF 方向）、HEIC、32-bit float TIFF、JXL（无损 sRGB + PQ）、Ultra HDR、EXR、Radiance、JPEG 2000、`rgba16Float` 纹理回读；真实 RAW 通过环境变量做可选回归 |
 | OpenEXR / Radiance / JP2 | 完成 | 三者都走 ImageIO：EXR 保持 32-bit float 与 `extendedLinearSRGB`，Radiance 解为 16-bit half float 线性，JP2 走 `public.jpeg-2000`；扩展名由 ImageIO 的 UTI 自动进入白名单，无需手工维护 |
 | float 容器 headroom | 完成 | EXR / Radiance / float TIFF 的 `CGImageGetContentHeadroom` 恒为 0，新增 `HeadroomEstimator` 用 `CIAreaMaximum` 统计峰值，headroom 从 1.0 修正为实际峰值（实测 EXR 7.66、Radiance 4.24） |
+| 查看菜单与显示模式 | 完成 | 可见性（信息面板/胶片条/调试信息）、缩放适配（适应/1:1/填充）、背景样式（深/浅/跟随系统）、缩略图尺寸（小/中/大），偏好持久化 |
 | EXIF 信息与复制（第 3 期） | 完成 | `ExifSummary` 从 ImageIO 属性解析机身 / 镜头 / 光圈 / 快门 / ISO / 焦段 / 拍摄时间，拼进「拍摄」分组；面板标题栏「复制」按钮复制全部，逐行右键复制值或整行 |
 | 窗口三段式布局（第 1 期） | 完成 | 左栏目录树 + 236pt 信息面板（名称/尺寸/位深/帧/色彩空间/headroom/方向/代理），右栏预览 + 112pt 胶片条占位（可折叠到 28pt）；外层保留可拖动 sidebar，内层用 Auto Layout 固定高度 |
 | 侧边栏文件夹树 | 完成 | 树里只留目录（含根节点），图片移入胶片条；`BrowserTreeBuilder` 按 `displayPath` 建树并归集每个目录的直接图片，徽标显示本目录张数；`NSOutlineView` + source list，重建时保留展开与选中 |

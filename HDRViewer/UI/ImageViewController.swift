@@ -28,7 +28,7 @@ final class ImageViewController: NSViewController {
     override func loadView() {
         view = NSView()
         view.wantsLayer = true
-        view.layer?.backgroundColor = NSColor.black.cgColor
+        applyBackground(ViewPreferences.background)
 
         metalView.translatesAutoresizingMaskIntoConstraints = false
         metalView.colorPixelFormat = .rgba16Float
@@ -340,6 +340,28 @@ final class ImageViewController: NSViewController {
 
     func setDebugInfoVisible(_ visible: Bool) {
         hud.setDebugInfoVisible(visible)
+    }
+
+    func setZoomMode(_ mode: ViewPreferences.ZoomMode) {
+        renderer?.setZoomMode(mode)
+        metalView.setNeedsDisplay(metalView.bounds)
+    }
+
+    func applyBackground(_ style: ViewPreferences.Background) {
+        let color: NSColor
+        switch style {
+        case .dark: color = .black
+        case .light: color = .white
+        case .system: color = NSColor(named: "NSColor") ?? .windowBackgroundColor
+        }
+        view.layer?.backgroundColor = color.cgColor
+        let clear: MTLClearColor
+        switch style {
+        case .dark: clear = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+        case .light: clear = MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1)
+        case .system: clear = MTLClearColor(red: 0.15, green: 0.15, blue: 0.15, alpha: 1)
+        }
+        metalView.clearColor = clear
     }
 
     func showLoading(fileName: String) {

@@ -176,8 +176,9 @@ final class MainViewController: NSViewController {
             self?.handleFolderChange(change)
         }
         imageViewController.setDebugInfoVisible(showsDebugInfo)
+        imageViewController.setZoomMode(ViewPreferences.zoomMode)
+        imageViewController.applyBackground(ViewPreferences.background)
         imageViewController.clear()
-        contentContainer.setFilmstripAvailable(false)
         contentContainer.setFilmstripAvailable(false)
     }
 
@@ -262,6 +263,23 @@ final class MainViewController: NSViewController {
     func refresh() {
         guard rootURL != nil else { return }
         startScan()
+    }
+
+    // MARK: - 查看菜单
+
+    func setZoomMode(_ mode: ViewPreferences.ZoomMode) {
+        ViewPreferences.zoomMode = mode
+        imageViewController.setZoomMode(mode)
+    }
+
+    func setBackground(_ style: ViewPreferences.Background) {
+        ViewPreferences.background = style
+        imageViewController.applyBackground(style)
+    }
+
+    func setThumbnailSize(_ size: ViewPreferences.ThumbnailSize) {
+        ViewPreferences.thumbnailSize = size
+        filmstripViewController.applyThumbnailSizePreference()
     }
 
     func toggleDebugInfo() {
@@ -361,6 +379,11 @@ final class MainViewController: NSViewController {
     func debugToggleMetadataCollapse() {
         sidebarContainer.toggleMetadataCollapse()
     }
+    #if DEBUG
+    func debugSetZoom(_ raw: Int) { if let m = ViewPreferences.ZoomMode(rawValue: raw) { setZoomMode(m) } }
+    func debugSetBackground(_ raw: Int) { if let b = ViewPreferences.Background(rawValue: raw) { setBackground(b) } }
+    func debugSetThumb(_ raw: Int) { if let t = ViewPreferences.ThumbnailSize(rawValue: raw) { setThumbnailSize(t) } }
+    #endif
     func debugDragDivider(right delta: CGFloat) {
         contentContainer.debugDragFilmstrip(by: delta)
     }
@@ -403,7 +426,11 @@ final class MainViewController: NSViewController {
     var isFilmstripHidden: Bool { contentContainer.isFilmstripHidden }
 
     func toggleMetadata() {
-        sidebarContainer.setMetadataHidden(!sidebarContainer.isMetadataHidden)
+        if sidebarContainer.isMetadataHidden {
+            sidebarContainer.revealMetadata()
+        } else {
+            sidebarContainer.setMetadataHidden(true)
+        }
     }
 
     func toggleMetadataCollapse() {

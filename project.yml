@@ -130,6 +130,7 @@ targets:
       - path: HDRViewer/Rendering/ToneMapPipeline.swift
       - path: HDRViewer/Model/ImageMetadata.swift
       - path: HDRViewer/Model/ExifSummary.swift
+      - path: HDRViewer/Model/ViewPreferences.swift
       - path: HDRViewer/Model/MetadataSummary.swift
       - path: HDRViewer/Model/FolderMemory.swift
     settings:

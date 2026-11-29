@@ -12,6 +12,7 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
     private var displayHeadroom: Float = 1.0
     private var zoom: CGFloat = 1.0
     private var panOffset: CGPoint = .zero
+    private var zoomMode: ViewPreferences.ZoomMode = .fit
     #if DEBUG
     private var didLogFirstDraw = false
     private var didLogFirstTextureDraw = false
@@ -38,6 +39,12 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
 
     func setDisplayHeadroom(_ headroom: Float) {
         displayHeadroom = max(headroom, 1.0)
+    }
+
+    func setZoomMode(_ mode: ViewPreferences.ZoomMode) {
+        zoomMode = mode
+        zoom = 1.0
+        panOffset = .zero
     }
 
     func zoom(by factor: CGFloat) {
@@ -149,10 +156,26 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
                 let imageAspect = Float(imageSize.width / imageSize.height)
                 let viewAspect = Float(drawableSize.width / drawableSize.height)
 
-                if imageAspect > viewAspect {
-                    fitScale.y = viewAspect / imageAspect
-                } else {
-                    fitScale.x = imageAspect / viewAspect
+                switch zoomMode {
+                case .fit:
+                    // 完整放入窗口，较短的一边留边
+                    if imageAspect > viewAspect {
+                        fitScale.y = viewAspect / imageAspect
+                    } else {
+                        fitScale.x = imageAspect / viewAspect
+                    }
+                case .fill:
+                    // 铺满窗口：短边方向放大到裁切，长边方向保持 1
+                    // 图更宽 → 高度方向需要放大 imageAspect/viewAspect 倍
+                    if imageAspect > viewAspect {
+                        fitScale.y = imageAspect / viewAspect
+                    } else {
+                        fitScale.x = viewAspect / imageAspect
+                    }
+                case .actual:
+                    // 1:1 像素：纹理像素 / 视图像素
+                    fitScale.x = Float(imageSize.width / viewSize.width)
+                    fitScale.y = Float(imageSize.height / viewSize.height)
                 }
             }
 

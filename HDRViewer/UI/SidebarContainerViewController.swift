@@ -2,7 +2,8 @@ import AppKit
 
 /// 左栏容器：上半目录树、下半信息面板，中间是可拖动的分隔线。
 ///
-/// 信息面板高度可拖、可隐藏；高度与隐藏状态写入 UserDefaults，下次启动恢复。
+/// 信息面板有三种独立状态：拖动高度 storedHeight、折叠 isMetadataCollapsed、
+/// 隐藏 isMetadataHidden。当前高度由这三者推导，避免互相覆盖。
 /// 不用 `NSSplitViewController`：实测它的 `setPosition` 在 Auto Layout 下无效、
 /// 折叠状态也不可控，直接用约束改高度更简单。
 final class SidebarContainerViewController: NSViewController {
@@ -19,8 +20,9 @@ final class SidebarContainerViewController: NSViewController {
 
     private var divider: PaneDividerView!
     private var metadataHeightConstraint: NSLayoutConstraint!
-    private var heightBeforeHide: CGFloat = defaultMetadataHeight
 
+    /// 用户拖动的展开高度；折叠/隐藏都不修改它。
+    private var storedHeight: CGFloat = defaultMetadataHeight
     private(set) var isMetadataHidden = false
     private(set) var isMetadataCollapsed = false
 
@@ -41,9 +43,9 @@ final class SidebarContainerViewController: NSViewController {
         let defaults = UserDefaults.standard
         isMetadataHidden = defaults.bool(forKey: Self.hiddenKey)
         isMetadataCollapsed = defaults.bool(forKey: Self.collapsedKey)
-        let storedHeight = defaults.object(forKey: Self.heightKey) as? Double
-        let initialHeight = CGFloat(storedHeight ?? Double(Self.defaultMetadataHeight))
-        heightBeforeHide = initialHeight
+        if let saved = defaults.object(forKey: Self.heightKey) as? Double {
+            storedHeight = CGFloat(saved)
+        }
 
         addChild(treeViewController)
         addChild(metadataPanel)
@@ -62,7 +64,7 @@ final class SidebarContainerViewController: NSViewController {
         view.addSubview(divider)
 
         metadataHeightConstraint = metadataView.heightAnchor.constraint(
-            equalToConstant: isMetadataHidden ? 0 : (isMetadataCollapsed ? Self.collapsedHeight : initialHeight)
+            equalToConstant: effectiveHeight()
         )
 
         NSLayoutConstraint.activate([
@@ -94,14 +96,36 @@ final class SidebarContainerViewController: NSViewController {
         }
     }
 
+    /// 当前高度完全由三个独立状态推导。
+    private func effectiveHeight() -> CGFloat {
+        if isMetadataHidden { return 0 }
+        if isMetadataCollapsed { return Self.collapsedHeight }
+        return storedHeight
+    }
+
+    private func applyHeight(animated: Bool) {
+        metadataHeightConstraint.constant = effectiveHeight()
+        metadataPanel.view.isHidden = isMetadataHidden
+        divider.isHidden = isMetadataHidden
+        guard animated else {
+            view.layoutSubtreeIfNeeded()
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.16
+            context.allowsImplicitAnimation = true
+            view.layoutSubtreeIfNeeded()
+        }
+    }
+
     private func dragMetadata(by delta: CGFloat) {
         guard !isMetadataHidden, !isMetadataCollapsed else { return }
         let maxHeight = view.bounds.height - Self.minTreeHeight
         guard maxHeight > Self.minMetadataHeight else { return }
-        let target = min(max(metadataHeightConstraint.constant + delta, Self.minMetadataHeight), maxHeight)
-        guard abs(target - metadataHeightConstraint.constant) > 0.5 else { return }
+        let target = min(max(storedHeight + delta, Self.minMetadataHeight), maxHeight)
+        guard abs(target - storedHeight) > 0.5 else { return }
+        storedHeight = target
         metadataHeightConstraint.constant = target
-        heightBeforeHide = target
         UserDefaults.standard.set(Double(target), forKey: Self.heightKey)
     }
 
@@ -112,8 +136,7 @@ final class SidebarContainerViewController: NSViewController {
     func debugRealDrag(by delta: CGFloat) {
         guard let window = view.window else { return }
         let center = view.convert(NSPoint(x: divider.frame.midX, y: divider.frame.midY), to: nil)
-        let startY = center.y
-        let endY = startY + delta
+        let endY = center.y + delta
         guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: center,
                 modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil,
@@ -140,35 +163,24 @@ final class SidebarContainerViewController: NSViewController {
         isMetadataCollapsed.toggle()
         metadataPanel.setCollapsed(isMetadataCollapsed)
         UserDefaults.standard.set(isMetadataCollapsed, forKey: Self.collapsedKey)
-        if isMetadataCollapsed {
-            heightBeforeHide = metadataHeightConstraint.constant
-            metadataHeightConstraint.constant = Self.collapsedHeight
-        } else {
-            metadataHeightConstraint.constant = heightBeforeHide
-        }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.16
-            context.allowsImplicitAnimation = true
-            view.layoutSubtreeIfNeeded()
-        }
+        applyHeight(animated: true)
     }
 
     func setMetadataHidden(_ hidden: Bool) {
         guard isMetadataHidden != hidden else { return }
         isMetadataHidden = hidden
-        metadataPanel.view.isHidden = hidden
-        divider.isHidden = hidden
-        if hidden {
-            heightBeforeHide = metadataHeightConstraint.constant
-            metadataHeightConstraint.constant = 0
-        } else {
-            metadataHeightConstraint.constant = heightBeforeHide
-        }
         UserDefaults.standard.set(hidden, forKey: Self.hiddenKey)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.16
-            context.allowsImplicitAnimation = true
-            view.layoutSubtreeIfNeeded()
+        applyHeight(animated: true)
+    }
+
+    /// 显示面板时若处于折叠态，自动展开（用于菜单「显示信息面板」）。
+    func revealMetadata() {
+        if isMetadataHidden { isMetadataHidden = false; UserDefaults.standard.set(false, forKey: Self.hiddenKey) }
+        if isMetadataCollapsed {
+            isMetadataCollapsed = false
+            metadataPanel.setCollapsed(false)
+            UserDefaults.standard.set(false, forKey: Self.collapsedKey)
         }
+        applyHeight(animated: true)
     }
 }

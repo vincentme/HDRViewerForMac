@@ -277,10 +277,24 @@ final class FilmstripViewController: NSViewController {
 
     private func updateLayoutMetrics() {
         guard let layout = collectionView.collectionViewLayout as? NSCollectionViewFlowLayout else { return }
-        let side = max(44, scrollView.contentView.bounds.height - 16)
+        let preference = ViewPreferences.thumbnailSize
+        // medium 跟随条高（默认行为）；small/large 用固定档位。
+        let side: CGFloat
+        switch preference {
+        case .medium:
+            side = max(44, scrollView.contentView.bounds.height - 16)
+        case .small, .large:
+            // 固定档位不能超过条高，否则缩略图会被裁掉
+            side = min(preference.side, max(44, scrollView.contentView.bounds.height - 16))
+        }
         guard abs(layout.itemSize.height - side) > 0.5 else { return }
         layout.itemSize = NSSize(width: side, height: side)
         layout.invalidateLayout()
+    }
+
+    func applyThumbnailSizePreference() {
+        updateLayoutMetrics()
+        collectionView.reloadData()
     }
 
     private func updateCollectionFrame() {

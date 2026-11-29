@@ -95,6 +95,11 @@ final class MainWindowController: NSWindowController {
     func realDragLeft(by delta: CGFloat) { mainViewController.debugRealDragLeft(by: delta) }
     func realDragRight(by delta: CGFloat) { mainViewController.debugRealDragRight(by: delta) }
     func toggleMetaCollapse() { mainViewController.debugToggleMetadataCollapse() }
+    #if DEBUG
+    func setZoom(_ raw: Int) { mainViewController.debugSetZoom(raw) }
+    func setBg(_ raw: Int) { mainViewController.debugSetBackground(raw) }
+    func setThumb(_ raw: Int) { mainViewController.debugSetThumb(raw) }
+    #endif
     func dragDivider(right delta: CGFloat) { mainViewController.debugDragDivider(right: delta) }
     #endif
 
@@ -146,6 +151,24 @@ final class MainWindowController: NSWindowController {
         mainViewController.toggleMetadata()
     }
 
+    @objc func setZoomMode(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? Int,
+              let mode = ViewPreferences.ZoomMode(rawValue: raw) else { return }
+        mainViewController.setZoomMode(mode)
+    }
+
+    @objc func setBackground(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? Int,
+              let style = ViewPreferences.Background(rawValue: raw) else { return }
+        mainViewController.setBackground(style)
+    }
+
+    @objc func setThumbnailSize(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? Int,
+              let size = ViewPreferences.ThumbnailSize(rawValue: raw) else { return }
+        mainViewController.setThumbnailSize(size)
+    }
+
     @objc func toggleMetadataCollapse(_ sender: Any?) {
         mainViewController.toggleMetadataCollapse()
     }
@@ -182,6 +205,15 @@ extension MainWindowController: NSMenuItemValidation {
         case #selector(setMemoryCacheLimit(_:)):
             let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
             menuItem.state = value == MemoryCachePreferences.storedValue ? .on : .off
+        case #selector(setZoomMode(_:)):
+            let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
+            menuItem.state = value == ViewPreferences.zoomMode.rawValue ? .on : .off
+        case #selector(setBackground(_:)):
+            let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
+            menuItem.state = value == ViewPreferences.background.rawValue ? .on : .off
+        case #selector(setThumbnailSize(_:)):
+            let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
+            menuItem.state = value == ViewPreferences.thumbnailSize.rawValue ? .on : .off
         case #selector(toggleMetadata(_:)):
             menuItem.title = mainViewController.isMetadataHidden ? "显示信息面板" : "隐藏信息面板"
         case #selector(toggleFilmstripVisibility(_:)):

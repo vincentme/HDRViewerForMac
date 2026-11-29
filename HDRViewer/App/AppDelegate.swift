@@ -54,6 +54,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     } else if step.hasPrefix("realdrag:") {
                         let d = Double(step.dropFirst("realdrag:".count)) ?? 0
                         controller.realDragLeft(by: CGFloat(d))
+                    } else if step.hasPrefix("zoom:") {
+                        controller.setZoom(Int(step.dropFirst("zoom:".count)) ?? 0)
+                    } else if step.hasPrefix("bg:") {
+                        controller.setBg(Int(step.dropFirst("bg:".count)) ?? 0)
+                    } else if step.hasPrefix("thumb:") {
+                        controller.setThumb(Int(step.dropFirst("thumb:".count)) ?? 0)
                     } else if step == "collapse-meta" {
                         controller.toggleMetaCollapse()
                     } else if step == "togglemeta" {
@@ -214,31 +220,75 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         nextFrameItem.target = openFolderTarget
 
-        let toggleMetadataItem = NSMenuItem(
-            title: "隐藏信息面板",
-            action: #selector(MainWindowController.toggleMetadata(_:)),
-            keyEquivalent: ""
-        )
-        toggleMetadataItem.target = openFolderTarget
-
-        let toggleFilmstripItem = NSMenuItem(
-            title: "隐藏胶片条",
-            action: #selector(MainWindowController.toggleFilmstripVisibility(_:)),
-            keyEquivalent: ""
-        )
-        toggleFilmstripItem.target = openFolderTarget
-
         viewMenu.addItem(previousItem)
         viewMenu.addItem(nextItem)
         viewMenu.addItem(.separator())
-        viewMenu.addItem(toggleMetadataItem)
-        viewMenu.addItem(toggleFilmstripItem)
         viewMenu.addItem(playItem)
         viewMenu.addItem(previousFrameItem)
         viewMenu.addItem(nextFrameItem)
         viewMenu.addItem(.separator())
         viewMenu.addItem(refreshItem)
         viewMenuItem.submenu = viewMenu
+
+        // 查看：可见性 + 显示模式
+        let inspectMenuItem = NSMenuItem(title: "查看", action: nil, keyEquivalent: "")
+        mainMenu.addItem(inspectMenuItem)
+        let inspectMenu = NSMenu(title: "查看")
+
+        func modeItem(_ title: String, action: Selector, raw: Int, key: String = "") -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.target = openFolderTarget
+            item.representedObject = NSNumber(value: raw)
+            return item
+        }
+
+        let showMetadataItem = NSMenuItem(
+            title: "显示信息面板", action: #selector(MainWindowController.toggleMetadata(_:)),
+            keyEquivalent: "")
+        showMetadataItem.target = openFolderTarget
+        let showFilmstripItem = NSMenuItem(
+            title: "显示胶片条", action: #selector(MainWindowController.toggleFilmstripVisibility(_:)),
+            keyEquivalent: "")
+        showFilmstripItem.target = openFolderTarget
+        let toggleDebugItem = NSMenuItem(
+            title: "调试信息", action: #selector(MainWindowController.toggleDebugInfo(_:)),
+            keyEquivalent: "")
+        toggleDebugItem.target = openFolderTarget
+
+        inspectMenu.addItem(showMetadataItem)
+        inspectMenu.addItem(showFilmstripItem)
+        inspectMenu.addItem(.separator())
+
+        // 缩放适配
+        let zoomMenuItem = NSMenuItem(title: "缩放适配", action: nil, keyEquivalent: "")
+        let zoomMenu = NSMenu(title: "缩放适配")
+        zoomMenu.addItem(modeItem("适应窗口", action: #selector(MainWindowController.setZoomMode(_:)), raw: 0))
+        zoomMenu.addItem(modeItem("实际像素 1:1", action: #selector(MainWindowController.setZoomMode(_:)), raw: 1))
+        zoomMenu.addItem(modeItem("填充窗口", action: #selector(MainWindowController.setZoomMode(_:)), raw: 2))
+        zoomMenuItem.submenu = zoomMenu
+        inspectMenu.addItem(zoomMenuItem)
+
+        // 背景样式
+        let bgMenuItem = NSMenuItem(title: "背景样式", action: nil, keyEquivalent: "")
+        let bgMenu = NSMenu(title: "背景样式")
+        bgMenu.addItem(modeItem("深色", action: #selector(MainWindowController.setBackground(_:)), raw: 0))
+        bgMenu.addItem(modeItem("浅色", action: #selector(MainWindowController.setBackground(_:)), raw: 1))
+        bgMenu.addItem(modeItem("跟随系统", action: #selector(MainWindowController.setBackground(_:)), raw: 2))
+        bgMenuItem.submenu = bgMenu
+        inspectMenu.addItem(bgMenuItem)
+
+        // 缩略图尺寸
+        let thumbMenuItem = NSMenuItem(title: "缩略图尺寸", action: nil, keyEquivalent: "")
+        let thumbMenu = NSMenu(title: "缩略图尺寸")
+        thumbMenu.addItem(modeItem("小", action: #selector(MainWindowController.setThumbnailSize(_:)), raw: 0))
+        thumbMenu.addItem(modeItem("中（跟随条高）", action: #selector(MainWindowController.setThumbnailSize(_:)), raw: 1))
+        thumbMenu.addItem(modeItem("大", action: #selector(MainWindowController.setThumbnailSize(_:)), raw: 2))
+        thumbMenuItem.submenu = thumbMenu
+        inspectMenu.addItem(thumbMenuItem)
+
+        inspectMenu.addItem(.separator())
+        inspectMenu.addItem(toggleDebugItem)
+        inspectMenuItem.submenu = inspectMenu
 
         let settingsMenuItem = NSMenuItem(title: "设置", action: nil, keyEquivalent: "")
         mainMenu.addItem(settingsMenuItem)

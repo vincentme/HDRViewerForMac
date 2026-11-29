@@ -93,7 +93,6 @@ final class MetadataPanelViewController: NSViewController {
             collapseButton.widthAnchor.constraint(equalToConstant: 18),
             collapseButton.heightAnchor.constraint(equalToConstant: 18),
 
-            scrollView.topAnchor.constraint(equalTo: headerLabel.bottomAnchor, constant: 6),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -112,6 +111,12 @@ final class MetadataPanelViewController: NSViewController {
             emptyLabel.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 16),
             emptyLabel.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -16)
         ])
+
+        // 面板隐藏时高度为 0，scrollView 的「顶部偏移 + 底部贴合」无法同时满足；
+        // 顶部约束降到 defaultHigh，允许被断开。
+        let scrollTop = scrollView.topAnchor.constraint(equalTo: headerLabel.bottomAnchor, constant: 6)
+        scrollTop.priority = .defaultHigh
+        scrollTop.isActive = true
 
         rebuild()
     }

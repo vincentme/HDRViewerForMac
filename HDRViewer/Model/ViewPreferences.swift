@@ -1,0 +1,51 @@
+import AppKit
+
+/// 「查看」菜单里的显示偏好，集中持久化，视图层读取。
+enum ViewPreferences {
+    enum ZoomMode: Int {
+        case fit = 0       // 适应窗口
+        case actual = 1    // 实际像素 1:1
+        case fill = 2      // 填充窗口（裁切）
+    }
+
+    enum Background: Int {
+        case dark = 0
+        case light = 1
+        case system = 2
+    }
+
+    enum ThumbnailSize: Int {
+        case small = 0
+        case medium = 1
+        case large = 2
+
+        var side: CGFloat {
+            switch self {
+            case .small: return 44
+            case .medium: return 72
+            case .large: return 112
+            }
+        }
+    }
+
+    private static let zoomKey = "HDRViewer.ZoomMode"
+    private static let backgroundKey = "HDRViewer.Background"
+    private static let thumbnailKey = "HDRViewer.ThumbnailSize"
+
+    static var zoomMode: ZoomMode {
+        get { ZoomMode(rawValue: defaults.integer(forKey: zoomKey)) ?? .fit }
+        set { defaults.set(newValue.rawValue, forKey: zoomKey) }
+    }
+
+    static var background: Background {
+        get { Background(rawValue: defaults.integer(forKey: backgroundKey)) ?? .dark }
+        set { defaults.set(newValue.rawValue, forKey: backgroundKey) }
+    }
+
+    static var thumbnailSize: ThumbnailSize {
+        get { ThumbnailSize(rawValue: defaults.integer(forKey: thumbnailKey)) ?? .medium }
+        set { defaults.set(newValue.rawValue, forKey: thumbnailKey) }
+    }
+
+    private static var defaults: UserDefaults { .standard }
+}
