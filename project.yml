@@ -19,6 +19,9 @@ settings:
     ENABLE_HARDENED_RUNTIME: NO
     ENABLE_DEBUG_DYLIB: NO
     ENABLE_PREVIEWS: NO
+    # GainMapFusion 仍使用 Core Image 内核语言（工程没有 Metal Toolchain），
+    # 该 API 自 10.14 起标记弃用，用官方宏关闭这条警告。
+    OTHER_SWIFT_FLAGS: "$(inherited) -Xcc -DCI_SILENCE_GL_DEPRECATION"
     GENERATE_INFOPLIST_FILE: YES
     INFOPLIST_KEY_NSPrincipalClass: NSApplication
     INFOPLIST_KEY_CFBundleDisplayName: HDR Viewer

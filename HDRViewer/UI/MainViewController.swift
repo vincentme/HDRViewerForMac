@@ -253,7 +253,8 @@ final class MainViewController: NSViewController {
     }
 
     /// 菜单入口：清理缩略图磁盘缓存。
-    func clearThumbnailCache() {        guard let window = view.window else { return }
+    func clearThumbnailCache() {
+        guard let window = view.window else { return }
 
         browserViewController.thumbnailCacheSize { [weak self] bytes in
             guard let self else { return }
@@ -265,11 +266,10 @@ final class MainViewController: NSViewController {
             alert.addButton(withTitle: "清理")
             alert.addButton(withTitle: "取消")
 
-            alert.beginSheetModal(for: window) { response in
-                guard response == .alertFirstButtonReturn else { return }
+            alert.beginSheetModal(for: window) { [weak self] response in
+                guard response == .alertFirstButtonReturn, let self else { return }
 
-                self.browserViewController.clearThumbnailDiskCache { [weak self] released in
-                    guard let self else { return }
+                self.browserViewController.clearThumbnailDiskCache { released in
                     let freedText = ByteCountFormatter.string(fromByteCount: released, countStyle: .file)
                     self.showTransientStatus("已清理缩略图缓存 \(freedText)")
                     NSLog("[HDRViewer] thumbnail cache cleared by user: \(released) bytes")

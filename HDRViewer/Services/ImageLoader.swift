@@ -117,9 +117,7 @@ final class ImageLoader {
         qos: .utility,
         attributes: .concurrent
     )
-    /// 用户解码 + 预取的全局并发上限，保证用户请求总有一个槽位。
-    private let decodeGate = DispatchSemaphore(value: 3)
-    /// 预取自身最多两路并发，避免大图同时解码把内存和 CPU 吃满。
+    /// 预取最多两路并发；用户解码不经过这个信号量，避免高 QoS 等低 QoS 造成优先级反转。
     private let prefetchGate = DispatchSemaphore(value: 2)
 
     private let cache = NSCache<NSString, CachedImage>()
@@ -299,9 +297,6 @@ final class ImageLoader {
             defer {
                 if isPrefetch { self.prefetchGate.signal() }
             }
-
-            self.decodeGate.wait()
-            defer { self.decodeGate.signal() }
 
             guard !task.isCancelled else { return }
 
