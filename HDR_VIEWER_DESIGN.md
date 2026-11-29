@@ -217,6 +217,7 @@
 - 外层仍用 `NSSplitViewController` 的 sidebar item，保留拖动侧栏宽度。
 - 内层不用 `NSSplitViewController`：`preferredThicknessFraction` 会被 `holdingPriority` 压到最小厚度（实测 120pt），而 `setPosition` 在 Auto Layout 下不生效。改为 `SidebarContainerViewController` / `ContentContainerViewController` 两个容器，用固定高度约束，任何窗口尺寸下比例都稳定。
 - 折叠只收起内容、保留 28pt 标题栏与箭头，避免收起后没有展开入口。
+- 外层 sidebar 的 `.thin` 分隔线命中区向两侧各加宽 4pt（`MainSplitViewController`）；折叠后没有分隔线可拖，窗口左缘留一条 8pt 透明的 `SidebarEdgeHandleView`，按下即展开、继续拖动调宽，避免「收起来就打不开」。
 | 拖拽 | 平移 |
 | 双击 | 复位缩放和平移 |
 
@@ -1430,6 +1431,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 开源许可 | 完成 | 源码采用 **Apache-2.0**（`LICENSE` 全文 + `NOTICE` 署名）；发布包根目录附 `LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md` 与 `Licenses/`，满足 Apache-2.0 的随分发义务 |
 | README 与 Release 打包 | 完成 | `README.md` 覆盖安装（含 Gatekeeper 放行）、命令行/Finder 打开、格式矩阵、构建与测试；`scripts/package-release.sh` 构建 Release、校验 arm64 与签名、收集第三方许可，产出 `dist/HDRViewer-<版本>-macos15-arm64.zip` |
 | ISO 21496-1 端到端 | 完成 | 用 ImageIO 的 `kCGImageDestinationEncodeToISOGainmap` 生成 HEIC/AVIF（float 图 + `CGImageCreateCopyWithContentHeadroom` 标记 headroom），测试覆盖「解析 `HDRToneMap` 元数据 → 取增益图像素 → GPU 融合」，并与 ImageIO 的 HDR 解码逐带对照 |
+| 目录栏可达性 | 完成 | 外层 sidebar 分隔线的命中区两侧各加宽 4pt；折叠后没有分隔线可拖，窗口左缘留一条 8pt 透明命中带（`SidebarEdgeHandleView`），按下即展开、继续拖动调宽；菜单项补上 `⌃⌘S` |
 
 ### 15.2 已验证
 

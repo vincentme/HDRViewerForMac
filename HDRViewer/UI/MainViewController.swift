@@ -16,6 +16,19 @@ final class MainViewController: NSViewController {
     private let recentFolders = RecentFoldersStore()
     private let folderWatcher = FolderWatcher()
     private var sidebarSplitItem: NSSplitViewItem?
+    private var splitViewController: MainSplitViewController?
+    private var lastExpandedSidebarWidth: CGFloat = 300
+    private var sidebarDragStartPosition: CGFloat = 0
+    private var isSidebarEdgeDragging = false
+    private lazy var sidebarEdgeHandle: SidebarEdgeHandleView = {
+        let handle = SidebarEdgeHandleView()
+        handle.translatesAutoresizingMaskIntoConstraints = false
+        handle.isHidden = true
+        handle.onBeginDrag = { [weak self] in self?.beginSidebarEdgeDrag() }
+        handle.onDrag = { [weak self] delta in self?.dragSidebar(by: delta) }
+        handle.onEndDrag = { [weak self] in self?.endSidebarEdgeDrag() }
+        return handle
+    }()
     private let folderMemory = FolderMemory()
     private var currentFolderURL: URL?
     private var currentFolderItems: [ImageItem] = []
@@ -58,6 +71,7 @@ final class MainViewController: NSViewController {
         if sidebarSplitItem?.isCollapsed == true {
             sidebarSplitItem?.isCollapsed = false
         }
+        updateSidebarEdgeHandle()
         browserViewController.focus()
     }
 
@@ -112,18 +126,21 @@ final class MainViewController: NSViewController {
         let contentItem = NSSplitViewItem(viewController: contentContainer)
         contentItem.minimumThickness = 320
 
-        let splitViewController = NSSplitViewController()
+        let splitViewController = MainSplitViewController()
         splitViewController.splitView.isVertical = true
         splitViewController.splitView.dividerStyle = .thin
         splitViewController.splitView.autosaveName = "HDRViewer.MainSplit"
         splitViewController.addSplitViewItem(sidebarItem)
         splitViewController.addSplitViewItem(contentItem)
         sidebarSplitItem = sidebarItem
+        self.splitViewController = splitViewController
 
         addChild(splitViewController)
         let splitView = splitViewController.view
         splitView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(splitView)
+        // 折叠后左缘的可拖动命中带，必须叠在 split view 之上才能收到事件。
+        view.addSubview(sidebarEdgeHandle)
 
         NSLayoutConstraint.activate([
             topBar.topAnchor.constraint(equalTo: view.topAnchor),
@@ -138,8 +155,20 @@ final class MainViewController: NSViewController {
             splitView.topAnchor.constraint(equalTo: topBar.bottomAnchor),
             splitView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             splitView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            splitView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            splitView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            sidebarEdgeHandle.topAnchor.constraint(equalTo: splitView.topAnchor),
+            sidebarEdgeHandle.bottomAnchor.constraint(equalTo: splitView.bottomAnchor),
+            sidebarEdgeHandle.leadingAnchor.constraint(equalTo: splitView.leadingAnchor),
+            sidebarEdgeHandle.widthAnchor.constraint(equalToConstant: SidebarEdgeHandleView.width)
         ])
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(splitViewDidResizeSubviews(_:)),
+            name: NSSplitView.didResizeSubviewsNotification,
+            object: splitViewController.splitView
+        )
 
         browserViewController.onSelectFolder = { [weak self] url, images, total in
             self?.folderDidChange(url, images: images, descendantCount: total)
@@ -191,6 +220,7 @@ final class MainViewController: NSViewController {
 
     deinit {
         folderWatcher.stop()
+        NotificationCenter.default.removeObserver(self)
     }
 
     @objc func openFolder(_ sender: Any?) {
@@ -278,9 +308,100 @@ final class MainViewController: NSViewController {
     func toggleSidebar() {
         guard let item = sidebarSplitItem else { return }
         item.animator().isCollapsed = !item.isCollapsed
+        updateSidebarEdgeHandle()
     }
 
     var isSidebarCollapsed: Bool { sidebarSplitItem?.isCollapsed ?? false }
+
+    /// 左缘命中带按下：先展开目录栏，再记录拖动起点。
+    private func beginSidebarEdgeDrag() {
+        guard let item = sidebarSplitItem, let splitView = splitViewController?.splitView else { return }
+        isSidebarEdgeDragging = true
+        // 直接赋值不带动画，拖动过程中不能再回弹。
+        item.isCollapsed = false
+        splitView.layoutSubtreeIfNeeded()
+        // 折叠时侧栏视图留在 split view 里但宽度为 0。
+        var start = sidebarContainer.view.frame.width
+        if start < item.minimumThickness {
+            // 展开尚未布局完成（或尚未恢复宽度），退回折叠前记录的宽度。
+            start = min(max(lastExpandedSidebarWidth, item.minimumThickness), item.maximumThickness)
+            splitView.setPosition(start, ofDividerAt: 0)
+        }
+        sidebarDragStartPosition = start
+    }
+
+    /// 左缘命中带拖动：按相对按下位置的累计位移调整目录栏宽度。
+    private func dragSidebar(by delta: CGFloat) {
+        guard let item = sidebarSplitItem, let splitView = splitViewController?.splitView else { return }
+        let target = min(max(sidebarDragStartPosition + delta, item.minimumThickness), item.maximumThickness)
+        splitView.setPosition(target, ofDividerAt: 0)
+    }
+
+    private func endSidebarEdgeDrag() {
+        isSidebarEdgeDragging = false
+        updateSidebarEdgeHandle()
+    }
+
+    /// 折叠时露出左缘命中带。拖动期间必须保持可见，
+    /// 否则手柄一隐藏，后续 mouseDragged 就送不到它。
+    private func updateSidebarEdgeHandle() {
+        let shouldHide = !(isSidebarCollapsed || isSidebarEdgeDragging)
+        guard sidebarEdgeHandle.isHidden != shouldHide else { return }
+        sidebarEdgeHandle.isHidden = shouldHide
+        // 显隐后刷新光标矩形，否则折叠前后光标不会切换。
+        view.window?.invalidateCursorRects(for: sidebarEdgeHandle)
+    }
+
+    @objc private func splitViewDidResizeSubviews(_ notification: Notification) {
+        if !isSidebarCollapsed {
+            let width = sidebarContainer.view.frame.width
+            if width >= (sidebarSplitItem?.minimumThickness ?? 0) {
+                lastExpandedSidebarWidth = width
+            }
+        }
+        updateSidebarEdgeHandle()
+    }
+
+    #if DEBUG
+    /// 调试用：走一遍左缘命中带的展开 / 拖动逻辑。
+    func debugDragSidebarEdge(by delta: CGFloat) {
+        NSLog(
+            "[HDRViewer] sidebar edge begin hidden=\(sidebarEdgeHandle.isHidden) collapsed=\(isSidebarCollapsed)"
+        )
+        beginSidebarEdgeDrag()
+        dragSidebar(by: delta)
+        endSidebarEdgeDrag()
+        NSLog(
+            "[HDRViewer] sidebar edge delta=\(delta) collapsed=\(isSidebarCollapsed) width=\(sidebarContainer.view.frame.width)"
+        )
+    }
+
+    /// 调试用：在窗口左缘注入真实鼠标拖动，覆盖命中测试与事件路由。
+    func debugRealDragSidebarEdge(by delta: CGFloat) {
+        guard let window = view.window else { return }
+        let start = view.convert(NSPoint(x: 3, y: view.bounds.midY), to: nil)
+        let end = NSPoint(x: start.x + delta, y: start.y)
+        guard let down = NSEvent.mouseEvent(
+                with: .leftMouseDown, location: start, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil,
+                eventNumber: 1, clickCount: 1, pressure: 1),
+              let drag = NSEvent.mouseEvent(
+                with: .leftMouseDragged, location: end, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime + 0.05,
+                windowNumber: window.windowNumber, context: nil,
+                eventNumber: 2, clickCount: 1, pressure: 1),
+              let up = NSEvent.mouseEvent(
+                with: .leftMouseUp, location: end, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime + 0.1,
+                windowNumber: window.windowNumber, context: nil,
+                eventNumber: 3, clickCount: 1, pressure: 0)
+        else { return }
+        NSApp.postEvent(up, atStart: true)
+        NSApp.postEvent(drag, atStart: true)
+        window.sendEvent(down)
+    }
+    #endif
 
     func setZoomMode(_ mode: ViewPreferences.ZoomMode) {
         ViewPreferences.zoomMode = mode

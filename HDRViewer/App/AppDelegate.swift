@@ -64,6 +64,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         controller.toggleMetaCollapse()
                     } else if step == "togglesidebar" {
                         controller.toggleSidebar(nil)
+                    } else if step.hasPrefix("edge:") {
+                        let d = Double(step.dropFirst("edge:".count)) ?? 0
+                        controller.dragSidebarEdge(by: CGFloat(d))
+                    } else if step.hasPrefix("realedge:") {
+                        let d = Double(step.dropFirst("realedge:".count)) ?? 0
+                        controller.realDragSidebarEdge(by: CGFloat(d))
                     } else if step == "togglemeta" {
                         controller.toggleMetadata(nil)
                     } else if step == "scrollmeta" {
@@ -244,9 +250,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return item
         }
 
+        // ⌃⌘S 与系统「切换侧边栏」惯例一致。
         let toggleSidebarItem = NSMenuItem(
             title: "显示目录栏", action: #selector(MainWindowController.toggleSidebar(_:)),
-            keyEquivalent: "")
+            keyEquivalent: "s")
+        toggleSidebarItem.keyEquivalentModifierMask = [.command, .control]
         toggleSidebarItem.target = openFolderTarget
         let showMetadataItem = NSMenuItem(
             title: "显示信息面板", action: #selector(MainWindowController.toggleMetadata(_:)),

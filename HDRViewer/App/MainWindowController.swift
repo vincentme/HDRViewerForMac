@@ -95,6 +95,8 @@ final class MainWindowController: NSWindowController {
     func realDragLeft(by delta: CGFloat) { mainViewController.debugRealDragLeft(by: delta) }
     func realDragRight(by delta: CGFloat) { mainViewController.debugRealDragRight(by: delta) }
     func toggleMetaCollapse() { mainViewController.debugToggleMetadataCollapse() }
+    func dragSidebarEdge(by delta: CGFloat) { mainViewController.debugDragSidebarEdge(by: delta) }
+    func realDragSidebarEdge(by delta: CGFloat) { mainViewController.debugRealDragSidebarEdge(by: delta) }
     #if DEBUG
     func setZoom(_ raw: Int) { mainViewController.debugSetZoom(raw) }
     func setBg(_ raw: Int) { mainViewController.debugSetBackground(raw) }
