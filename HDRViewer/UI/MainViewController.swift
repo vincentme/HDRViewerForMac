@@ -358,6 +358,9 @@ final class MainViewController: NSViewController {
     func debugRealDragRight(by delta: CGFloat) {
         contentContainer.debugRealDrag(by: delta)
     }
+    func debugToggleMetadataCollapse() {
+        sidebarContainer.toggleMetadataCollapse()
+    }
     func debugDragDivider(right delta: CGFloat) {
         contentContainer.debugDragFilmstrip(by: delta)
     }
@@ -401,6 +404,10 @@ final class MainViewController: NSViewController {
 
     func toggleMetadata() {
         sidebarContainer.setMetadataHidden(!sidebarContainer.isMetadataHidden)
+    }
+
+    func toggleMetadataCollapse() {
+        sidebarContainer.toggleMetadataCollapse()
     }
 
     func toggleFilmstripVisibility() {

@@ -94,6 +94,7 @@ final class MainWindowController: NSWindowController {
     func dragDivider(left delta: CGFloat) { mainViewController.debugDragDivider(left: delta) }
     func realDragLeft(by delta: CGFloat) { mainViewController.debugRealDragLeft(by: delta) }
     func realDragRight(by delta: CGFloat) { mainViewController.debugRealDragRight(by: delta) }
+    func toggleMetaCollapse() { mainViewController.debugToggleMetadataCollapse() }
     func dragDivider(right delta: CGFloat) { mainViewController.debugDragDivider(right: delta) }
     #endif
 
@@ -143,6 +144,10 @@ final class MainWindowController: NSWindowController {
 
     @objc func toggleMetadata(_ sender: Any?) {
         mainViewController.toggleMetadata()
+    }
+
+    @objc func toggleMetadataCollapse(_ sender: Any?) {
+        mainViewController.toggleMetadataCollapse()
     }
 
     @objc func toggleFilmstripVisibility(_ sender: Any?) {

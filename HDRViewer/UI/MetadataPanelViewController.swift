@@ -5,8 +5,22 @@ import AppKit
 /// 第 1 期先接上已有的 `ImageMetadata`（尺寸、位深、色彩空间、headroom、帧数与方向），
 /// EXIF 采集信息在第 3 期由 `MetadataSummary` 追加一组，面板本身不需要改结构。
 final class MetadataPanelViewController: NSViewController {
+    /// 点击折叠箭头时通知外层改高度。
+    var onToggleCollapse: (() -> Void)?
+
     private let backgroundView = NSVisualEffectView()
     private let headerLabel = NSTextField(labelWithString: "信息")
+    private lazy var collapseButton: NSButton = {
+        let button = NSButton()
+        button.isBordered = false
+        button.bezelStyle = .inline
+        button.imagePosition = .imageOnly
+        button.contentTintColor = .secondaryLabelColor
+        button.target = self
+        button.action = #selector(toggleCollapse(_:))
+        button.translatesAutoresizingMaskIntoConstraints = false
+        return button
+    }()
     private lazy var copyButton: NSButton = {
         let button = NSButton(title: "复制", target: self, action: #selector(copyAll))
         button.bezelStyle = .rounded
@@ -38,6 +52,8 @@ final class MetadataPanelViewController: NSViewController {
         headerLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(headerLabel)
         view.addSubview(copyButton)
+        view.addSubview(collapseButton)
+        updateCollapseButton(collapsed: false)
 
         contentStack.orientation = .vertical
         contentStack.alignment = .leading
@@ -70,8 +86,12 @@ final class MetadataPanelViewController: NSViewController {
 
             headerLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
             headerLabel.topAnchor.constraint(equalTo: view.topAnchor, constant: 10),
-            copyButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+            copyButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -36),
             copyButton.topAnchor.constraint(equalTo: view.topAnchor, constant: 4),
+            collapseButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8),
+            collapseButton.centerYAnchor.constraint(equalTo: copyButton.centerYAnchor),
+            collapseButton.widthAnchor.constraint(equalToConstant: 18),
+            collapseButton.heightAnchor.constraint(equalToConstant: 18),
 
             scrollView.topAnchor.constraint(equalTo: headerLabel.bottomAnchor, constant: 6),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -114,6 +134,27 @@ final class MetadataPanelViewController: NSViewController {
         lastFileName = nil
         lastMetadata = nil
         rebuild()
+    }
+
+    /// 折叠时只留标题栏，隐藏内容与复制按钮。
+    func setCollapsed(_ collapsed: Bool) {
+        scrollView.isHidden = collapsed
+        emptyLabel.isHidden = collapsed
+        copyButton.isHidden = collapsed
+        updateCollapseButton(collapsed: collapsed)
+    }
+
+    @objc private func toggleCollapse(_ sender: Any?) {
+        onToggleCollapse?()
+    }
+
+    private func updateCollapseButton(collapsed: Bool) {
+        let name = collapsed ? "chevron.up" : "chevron.down"
+        collapseButton.image = NSImage(
+            systemSymbolName: name,
+            accessibilityDescription: collapsed ? "展开信息面板" : "收起信息面板"
+        )
+        collapseButton.toolTip = collapsed ? "展开信息面板" : "收起信息面板"
     }
 
     #if DEBUG

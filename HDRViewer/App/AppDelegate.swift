@@ -51,6 +51,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         controller.clickFolder(titled: String(step.dropFirst("click:".count)))
                     } else if step == "copyall" {
                         controller.copyMetadata()
+                    } else if step.hasPrefix("realdrag:") {
+                        let d = Double(step.dropFirst("realdrag:".count)) ?? 0
+                        controller.realDragLeft(by: CGFloat(d))
+                    } else if step == "collapse-meta" {
+                        controller.toggleMetaCollapse()
                     } else if step == "togglemeta" {
                         controller.toggleMetadata(nil)
                     } else if step == "scrollmeta" {

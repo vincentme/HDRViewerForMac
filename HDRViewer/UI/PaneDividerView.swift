@@ -29,11 +29,13 @@ final class PaneDividerView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        dragOriginY = convert(event.locationInWindow, from: nil).y
+        // 用 window 坐标记录：拖动时 divider 自己也会移动，若用 self 的局部坐标，
+        // 坐标系每帧都在变，delta 会忽大忽小导致抖动。
+        dragOriginY = event.locationInWindow.y
     }
 
     override func mouseDragged(with event: NSEvent) {
-        let y = convert(event.locationInWindow, from: nil).y
+        let y = event.locationInWindow.y
         let delta = y - dragOriginY
         guard delta != 0 else { return }
         dragOriginY = y

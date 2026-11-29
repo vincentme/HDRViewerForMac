@@ -7,10 +7,12 @@ import AppKit
 /// 折叠状态也不可控，直接用约束改高度更简单。
 final class SidebarContainerViewController: NSViewController {
     static let defaultMetadataHeight: CGFloat = 300
+    static let collapsedHeight: CGFloat = 28
     private static let minMetadataHeight: CGFloat = 120
     private static let minTreeHeight: CGFloat = 140
     private static let heightKey = "HDRViewer.MetadataHeight"
     private static let hiddenKey = "HDRViewer.MetadataHidden"
+    private static let collapsedKey = "HDRViewer.MetadataCollapsed"
 
     private let treeViewController: BrowserViewController
     private let metadataPanel: MetadataPanelViewController
@@ -20,6 +22,7 @@ final class SidebarContainerViewController: NSViewController {
     private var heightBeforeHide: CGFloat = defaultMetadataHeight
 
     private(set) var isMetadataHidden = false
+    private(set) var isMetadataCollapsed = false
 
     init(treeViewController: BrowserViewController, metadataPanel: MetadataPanelViewController) {
         self.treeViewController = treeViewController
@@ -37,6 +40,7 @@ final class SidebarContainerViewController: NSViewController {
 
         let defaults = UserDefaults.standard
         isMetadataHidden = defaults.bool(forKey: Self.hiddenKey)
+        isMetadataCollapsed = defaults.bool(forKey: Self.collapsedKey)
         let storedHeight = defaults.object(forKey: Self.heightKey) as? Double
         let initialHeight = CGFloat(storedHeight ?? Double(Self.defaultMetadataHeight))
         heightBeforeHide = initialHeight
@@ -58,7 +62,7 @@ final class SidebarContainerViewController: NSViewController {
         view.addSubview(divider)
 
         metadataHeightConstraint = metadataView.heightAnchor.constraint(
-            equalToConstant: isMetadataHidden ? 0 : initialHeight
+            equalToConstant: isMetadataHidden ? 0 : (isMetadataCollapsed ? Self.collapsedHeight : initialHeight)
         )
 
         NSLayoutConstraint.activate([
@@ -84,10 +88,14 @@ final class SidebarContainerViewController: NSViewController {
 
         metadataView.isHidden = isMetadataHidden
         divider.isHidden = isMetadataHidden
+        metadataPanel.setCollapsed(isMetadataCollapsed)
+        metadataPanel.onToggleCollapse = { [weak self] in
+            self?.toggleMetadataCollapse()
+        }
     }
 
     private func dragMetadata(by delta: CGFloat) {
-        guard !isMetadataHidden else { return }
+        guard !isMetadataHidden, !isMetadataCollapsed else { return }
         let maxHeight = view.bounds.height - Self.minTreeHeight
         guard maxHeight > Self.minMetadataHeight else { return }
         let target = min(max(metadataHeightConstraint.constant + delta, Self.minMetadataHeight), maxHeight)
@@ -101,11 +109,12 @@ final class SidebarContainerViewController: NSViewController {
     func debugDragMetadata(by delta: CGFloat) { dragMetadata(by: delta) }
 
     /// 模拟真实鼠标：在 divider 中心按下、拖动 delta、抬起。
-    func debugRealDrag(by delta: CGFloat) {
+    func debugRealDrag(by delta: CGFloat, steps: Int = 1) {
         guard let window = view.window else { return }
         let center = view.convert(NSPoint(x: divider.frame.midX, y: divider.frame.midY), to: nil)
         let startY = center.y
         let endY = startY + delta
+        _ = steps
         guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: center,
                 modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil,
@@ -126,6 +135,24 @@ final class SidebarContainerViewController: NSViewController {
         window.sendEvent(down)
     }
     #endif
+
+    func toggleMetadataCollapse() {
+        guard !isMetadataHidden else { return }
+        isMetadataCollapsed.toggle()
+        metadataPanel.setCollapsed(isMetadataCollapsed)
+        UserDefaults.standard.set(isMetadataCollapsed, forKey: Self.collapsedKey)
+        if isMetadataCollapsed {
+            heightBeforeHide = metadataHeightConstraint.constant
+            metadataHeightConstraint.constant = Self.collapsedHeight
+        } else {
+            metadataHeightConstraint.constant = heightBeforeHide
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.16
+            context.allowsImplicitAnimation = true
+            view.layoutSubtreeIfNeeded()
+        }
+    }
 
     func setMetadataHidden(_ hidden: Bool) {
         guard isMetadataHidden != hidden else { return }
