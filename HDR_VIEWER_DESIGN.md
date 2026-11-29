@@ -1529,6 +1529,9 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 | 窗口每次启动都是 900×600 | 给 `contentViewController` 赋值时窗口会收缩到视图 fitting size（即 `minSize`），而 autosave 在此之前已经设置 | 先设置 `contentViewController`，再 `setContentSize`、`center`、`setFrameUsingName` 和 `setFrameAutosaveName` |
 | 删空文件夹后残留上一张图像、提示文字看不见 | 增量路径只显示提示文本，没有清纹理；提示用的动态灰色在黑色背景上不可见 | 列表清空时先 `clear()`；图像区提示文字固定为浅色 |
 | 点击目录后方向键不切图 | 点击后键盘焦点仍在目录树，`←`/`→` 被 `NSOutlineView` 用于折叠目录 | `ImageOutlineView.mouseDown` 检测行点击（排除展开三角）后把焦点交给胶片条 |
+| 点击目录后焦点又被列表抢回 | AppKit 在 `mouseDown` 返回之后才设置第一响应者，同步交焦点会被覆盖 | 交焦点延后一帧（`DispatchQueue.main.async`），等事件派发结束再执行 |
+| 胶片条连按方向键只在两张之间来回 | `selectItems(at:)` 是追加选中：选第二张后集合变成 `[1, 0]`，下次按键读到的仍是 0 | 选中前先 `collectionView.deselectAll(nil)`，保证单选 |
+| 胶片条收起时 Auto Layout 冲突 | 高度为 0 时，内部 scrollView 的「顶部 28pt + 底部贴合」无法同时满足 | 顶部约束优先级降到 `defaultHigh`，收起时允许断开 |
 | 目录树失焦时选中行变黑 | source list 样式在失焦状态下把选中行画成黑底，文字不可见 | 改用 `.plain` 样式 + 自定义 `SidebarRowView`：聚焦用强调色、失焦用系统灰色，文字始终可读 |
 | 只有子目录的目录仍显示空胶片条 | 胶片条只按折叠状态控制，没有考虑当前目录没有直接图片 | `ContentContainerViewController.setFilmstripAvailable`：无直接图片时高度归零并隐藏整条 |
 | 点击文件夹不更新预览 | `outlineViewSelectionDidChange` 对文件夹直接 return，注释写的是「选中文件夹时保持当前画面不变」 | 文件夹分支改为预览 `firstImageNode`（本目录优先，其次子目录）；同时记住选中的文件夹路径，重建树后还原的是文件夹行而不是被预览的图片 |

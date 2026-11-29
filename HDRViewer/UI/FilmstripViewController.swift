@@ -129,7 +129,6 @@ final class FilmstripViewController: NSViewController {
             collapseButton.widthAnchor.constraint(equalToConstant: 18),
             collapseButton.heightAnchor.constraint(equalToConstant: 18),
 
-            scrollView.topAnchor.constraint(equalTo: view.topAnchor, constant: 28),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -139,6 +138,11 @@ final class FilmstripViewController: NSViewController {
             hintLabel.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 16),
             hintLabel.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -16)
         ])
+
+        // 收起时整条高度为 0，顶部 28pt 的约束允许被断开，避免 Auto Layout 冲突
+        let scrollTop = scrollView.topAnchor.constraint(equalTo: view.topAnchor, constant: 28)
+        scrollTop.priority = .defaultHigh
+        scrollTop.isActive = true
     }
 
     override func viewDidLayout() {
@@ -251,6 +255,9 @@ final class FilmstripViewController: NSViewController {
     private func select(index: Int, notify: Bool) {
         guard index >= 0, index < images.count else { return }
         suppressSelectionCallback = true
+        // selectItems 是「追加」而不是「替换」，先清空，否则会变成多选，
+        // 下次按键读到的仍是旧索引，来回跳。
+        collectionView.deselectAll(nil)
         let path = IndexPath(item: index, section: 0)
         collectionView.selectItems(at: [path], scrollPosition: .nearestHorizontalEdge)
         suppressSelectionCallback = false

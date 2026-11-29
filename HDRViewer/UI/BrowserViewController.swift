@@ -88,7 +88,10 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         outlineView.dataSource = self
         outlineView.delegate = self
         outlineView.onRowClicked = { [weak self] in
-            self?.onActivateFolder?()
+            // AppKit 会在 mouseDown 返回后再把焦点还给列表，延后一拍再交给胶片条
+            DispatchQueue.main.async {
+                self?.onActivateFolder?()
+            }
         }
         outlineView.onTogglePlayback = { [weak self] in
             self?.onTogglePlayback?()
@@ -262,9 +265,9 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
             pressure: 0
         ) else { return }
 
-        // NSOutlineView.mouseDown 会进入跟踪循环等待 mouseUp，先把抬起事件排到队列里
+        // 走窗口的完整派发链路，和真实点击一致；先排好抬起事件，避免跟踪循环卡住
         NSApp.postEvent(up, atStart: true)
-        outlineView.mouseDown(with: down)
+        window.sendEvent(down)
     }
 
     /// 调试用：按标题选中目录，便于脚本化检查胶片条。
