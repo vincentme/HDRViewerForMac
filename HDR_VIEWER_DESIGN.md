@@ -1443,7 +1443,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 ### 15.5 下一步
 
 1. ~~补解码管线集成测试~~ **已完成**：`DecodePipelineTests` 用运行时生成的 32×32 / 64×64 素材做 golden，覆盖 JXL、HEIC、JPEG、float TIFF、Ultra HDR 与纹理路径，校验线性 BT.2020 数值、headroom、方向与色彩空间；RAW 走 `HDRVIEWER_TEST_SAMPLES` 的真实素材回归。
-2. 用 ImageIO 接入 EXR 和 JPEG 2000：先验证 ImageIO 解码 EXR 时是否保留 float 与线性范围，JPEG 2000 主要补格式白名单和 HDR 验证；之后再评估 PFM（自写 reader）和 DPX（现成 reader 或 OpenImageIO）。
+2. 用 ImageIO 接入 EXR、Radiance HDR 和 JPEG 2000：本机 `CGImageSourceCopyTypeIdentifiers` 已列出 `com.ilm.openexr-image`、`public.radiance`、`public.jpeg-2000`（顺带还有 `public.jpeg-xl`），先验证 ImageIO 解码 EXR 时是否保留 float 与线性范围，JPEG 2000 主要补格式白名单和 HDR 验证；之后再评估 PFM（自写 reader）和 DPX（现成 reader 或 OpenImageIO）。
 3. 开启 App Sandbox，并为打开面板、最近文件夹和目录监听接入 security-scoped bookmark；尽早验证文件访问架构，避免发布前返工。
 4. 补 HEIF/AVIF 增益图的端到端 golden：用 libheif 写一个带辅助图的小样本入库，或引入一份可再分发的 Tiny HEIC gain map 素材，把「元数据解析 + 增益图取像素 + 融合」整条链路纳入自动测试。
 5. 支持多帧/动画：JXL、HEIC、AVIF、WebP 的动画与多页图像，补齐帧选择、播放控制和逐帧缓存策略。
