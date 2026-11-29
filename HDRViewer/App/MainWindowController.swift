@@ -98,6 +98,12 @@ extension MainWindowController: NSMenuItemValidation {
         case #selector(setMemoryCacheLimit(_:)):
             let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
             menuItem.state = value == MemoryCachePreferences.storedValue ? .on : .off
+        case #selector(setDecodeDimension(_:)):
+            let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
+            menuItem.state = value == DecodePreferences.maxDecodeDimension ? .on : .off
+        case #selector(setDecodeDimension(_:)):
+            let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
+            menuItem.state = value == DecodePreferences.maxDecodeDimension ? .on : .off
         default:
             break
         }

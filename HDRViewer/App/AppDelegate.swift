@@ -138,6 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         automaticItem.target = openFolderTarget
         automaticItem.representedObject = NSNumber(value: 0)
+        automaticItem.state = MemoryCachePreferences.storedValue == 0 ? .on : .off
         memoryMenu.addItem(automaticItem)
         memoryMenu.addItem(.separator())
 
@@ -150,6 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
             item.target = openFolderTarget
             item.representedObject = NSNumber(value: bytes)
+            item.state = MemoryCachePreferences.storedValue == bytes ? .on : .off
             memoryMenu.addItem(item)
         }
 
@@ -169,6 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
             item.target = openFolderTarget
             item.representedObject = NSNumber(value: value)
+            item.state = value == DecodePreferences.maxDecodeDimension ? .on : .off
             decodeMenu.addItem(item)
         }
         decodeItem.submenu = decodeMenu
