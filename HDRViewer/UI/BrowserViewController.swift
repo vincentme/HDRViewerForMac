@@ -108,6 +108,7 @@ final class BrowserViewController: NSViewController, NSTableViewDataSource, NSTa
         }
 
         let selectedURL = selectedItem?.url
+        let selectedFileID = selectedItem?.fileID
 
         items = newItems
         suppressSelectionCallback = true
@@ -125,6 +126,9 @@ final class BrowserViewController: NSViewController, NSTableViewDataSource, NSTa
         suppressSelectionCallback = false
 
         if let selectedURL, let index = newItems.firstIndex(where: { $0.url == selectedURL }) {
+            select(item: newItems[index], notify: false)
+        } else if let selectedFileID, let index = newItems.firstIndex(where: { $0.fileID == selectedFileID }) {
+            // 文件被改名或移动：内容没变，按 fileID 找回选中项，避免重新解码。
             select(item: newItems[index], notify: false)
         } else if let first = newItems.first {
             select(item: first)

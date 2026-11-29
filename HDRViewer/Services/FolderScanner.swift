@@ -22,6 +22,14 @@ struct ScanResult {
     let skippedCount: Int
 }
 
+/// 一次目录改名：把列表里 `fromPath` 前缀的项迁移到 `toPath`。
+struct FolderMove {
+    let fromPath: String
+    let toPath: String
+    /// 新目录在列表中的相对前缀（递归模式）；当前文件夹模式为空串。
+    let displayPrefix: String
+}
+
 /// 一批 FSEvents 事件对应的列表变更。
 struct FolderDiff {
     /// 新增或内容已变化的文件；同 URL 会覆盖旧项。
@@ -30,6 +38,8 @@ struct FolderDiff {
     var removals: Set<URL> = []
     /// 已消失的目录路径，用于按前缀清理其下所有项。
     var removedDirectoryPrefixes: [String] = []
+    /// 目录改名，按前缀迁移已有项，不重新枚举。
+    var moves: [FolderMove] = []
 }
 
 final class FolderScanner {
@@ -38,8 +48,13 @@ final class FolderScanner {
         .isRegularFileKey,
         .isDirectoryKey,
         .isSymbolicLinkKey,
-        .contentModificationDateKey
+        .contentModificationDateKey,
+        .fileResourceIdentifierKey
     ]
+
+    /// 当前列表里各目录的文件系统标识，用来识别目录改名；只在 queue 上访问。
+    private var directoryIDs: [String: Data] = [:]
+    private var directoryRootPath: String?
 
     func scan(root: URL, scope: FolderScope, completion: @escaping (ScanResult) -> Void) -> ScanTask {
         let task = ScanTask()
@@ -49,6 +64,7 @@ final class FolderScanner {
             let rootPath = rootURL.path
             let keys = self.resourceKeys
             var items: [ImageItem] = []
+            var directories: [String: Data] = [:]
             var skipped = 0
 
             let fileManager = FileManager.default
@@ -70,6 +86,11 @@ final class FolderScanner {
                 }
 
             case .recursive:
+                if let rootID = (try? rootURL.resourceValues(forKeys: [.fileResourceIdentifierKey]))?
+                    .fileResourceIdentifier as? Data {
+                    directories[rootPath] = rootID
+                }
+
                 let enumerator = fileManager.enumerator(
                     at: rootURL,
                     includingPropertiesForKeys: Array(keys),
@@ -90,7 +111,13 @@ final class FolderScanner {
                         continue
                     }
 
-                    if values.isDirectory == true { continue }
+                    if values.isDirectory == true {
+                        if let fileID = values.fileResourceIdentifier as? Data {
+                            directories[url.path] = fileID
+                        }
+                        continue
+                    }
+
                     if let item = self.makeItem(for: url, values: values, rootPath: rootPath, scope: scope) {
                         items.append(item)
                     }
@@ -100,6 +127,9 @@ final class FolderScanner {
             items.sort(by: Self.isOrderedBefore)
 
             guard !task.isCancelled else { return }
+
+            self.directoryIDs = directories
+            self.directoryRootPath = rootPath
 
             DispatchQueue.main.async {
                 completion(ScanResult(items: items, skippedCount: skipped))
@@ -117,7 +147,9 @@ final class FolderScanner {
             let rawRootPath = root.standardizedFileURL.path
             let keys = self.resourceKeys
             var result = FolderDiff()
-            var directoriesToScan: [URL] = []
+            var gonePaths: [String] = []
+            var addedDirectories: [(url: URL, fileID: Data?)] = []
+            var directoryIDs = self.directoryIDs
 
             // FSEvents 通常已返回真实路径；若沿用监听时传入的写法（例如 /tmp），换成真实路径再比对。
             func canonicalPath(_ path: String) -> String {
@@ -134,16 +166,14 @@ final class FolderScanner {
                 guard urlPath == rootPath || urlPath.hasPrefix(rootPath + "/") else { continue }
 
                 guard let values = try? url.resourceValues(forKeys: keys) else {
-                    // 路径已消失：移除对应项；若是目录，按前缀清理其子项。
-                    result.removals.insert(url)
-                    result.removedDirectoryPrefixes.append(urlPath)
+                    gonePaths.append(urlPath)
                     continue
                 }
 
                 if values.isDirectory == true {
-                    // 当前文件夹模式不列出子目录内容；递归模式补扫该子树。
+                    // 当前文件夹模式不列出子目录内容；递归模式补扫或识别改名。
                     guard scope == .recursive, values.isSymbolicLink != true else { continue }
-                    directoriesToScan.append(url)
+                    addedDirectories.append((url, values.fileResourceIdentifier as? Data))
                     continue
                 }
 
@@ -154,9 +184,67 @@ final class FolderScanner {
                 }
             }
 
-            for directory in directoriesToScan {
-                result.upserts.append(contentsOf: self.scanSubtree(directory, rootPath: rootPath, scope: scope))
+            // 目录改名：旧目录和新目录的 fileID 相同，直接迁移前缀，不重新枚举子树。
+            var remainingDirectories = addedDirectories
+            if scope == .recursive, self.directoryRootPath == rootPath {
+                var consumedGone = Set<String>()
+                remainingDirectories = []
+
+                for added in addedDirectories {
+                    let match = gonePaths.first { path in
+                        guard !consumedGone.contains(path), let knownID = directoryIDs[path] else { return false }
+                        return knownID == added.fileID
+                    }
+
+                    guard let match, let fileID = added.fileID else {
+                        remainingDirectories.append(added)
+                        continue
+                    }
+
+                    consumedGone.insert(match)
+                    result.moves.append(FolderMove(
+                        fromPath: match,
+                        toPath: added.url.path,
+                        displayPrefix: self.relativePath(for: added.url, rootPath: rootPath)
+                    ))
+
+                    // 目录表按前缀迁移，后续再改名仍能识别。
+                    let fromPrefix = match + "/"
+                    let toPrefix = added.url.path + "/"
+                    let descendants = directoryIDs.keys.filter { $0.hasPrefix(fromPrefix) }
+                    for path in descendants {
+                        if let value = directoryIDs[path] {
+                            directoryIDs[toPrefix + path.dropFirst(fromPrefix.count)] = value
+                        }
+                        directoryIDs.removeValue(forKey: path)
+                    }
+                    directoryIDs.removeValue(forKey: match)
+                    directoryIDs[added.url.path] = fileID
+                }
+
+                gonePaths.removeAll { consumedGone.contains($0) }
             }
+
+            for added in remainingDirectories {
+                result.upserts.append(contentsOf: self.scanSubtree(
+                    added.url,
+                    rootPath: rootPath,
+                    scope: scope,
+                    directoryIDs: &directoryIDs
+                ))
+            }
+
+            for path in gonePaths {
+                result.removals.insert(URL(fileURLWithPath: path))
+                result.removedDirectoryPrefixes.append(path)
+
+                let prefix = path + "/"
+                for key in directoryIDs.keys.filter({ $0 == path || $0.hasPrefix(prefix) }) {
+                    directoryIDs.removeValue(forKey: key)
+                }
+            }
+
+            self.directoryIDs = directoryIDs
 
             DispatchQueue.main.async {
                 completion(result)
@@ -192,7 +280,8 @@ final class FolderScanner {
         return ImageItem(
             url: url,
             displayPath: displayPath,
-            modificationDate: values.contentModificationDate
+            modificationDate: values.contentModificationDate,
+            fileID: values.fileResourceIdentifier as? Data
         )
     }
 
@@ -204,9 +293,19 @@ final class FolderScanner {
         return url.lastPathComponent
     }
 
-    private func scanSubtree(_ directory: URL, rootPath: String, scope: FolderScope) -> [ImageItem] {
+    private func scanSubtree(
+        _ directory: URL,
+        rootPath: String,
+        scope: FolderScope,
+        directoryIDs: inout [String: Data]
+    ) -> [ImageItem] {
         let fileManager = FileManager.default
         var items: [ImageItem] = []
+
+        if let fileID = (try? directory.resourceValues(forKeys: [.fileResourceIdentifierKey]))?
+            .fileResourceIdentifier as? Data {
+            directoryIDs[directory.path] = fileID
+        }
 
         guard let enumerator = fileManager.enumerator(
             at: directory,
@@ -223,7 +322,13 @@ final class FolderScanner {
                 enumerator.skipDescendants()
                 continue
             }
-            if values.isDirectory == true { continue }
+
+            if values.isDirectory == true {
+                if let fileID = values.fileResourceIdentifier as? Data {
+                    directoryIDs[url.path] = fileID
+                }
+                continue
+            }
 
             if let item = makeItem(for: url, values: values, rootPath: rootPath, scope: scope) {
                 items.append(item)

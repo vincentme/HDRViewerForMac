@@ -20,6 +20,7 @@ final class ThumbnailProvider {
     func thumbnail(for item: ImageItem, maxPixelSize: CGFloat, completion: @escaping (NSImage?) -> Void) {
         let scale = NSScreen.main?.backingScaleFactor ?? 2
         let key = diskCache.key(
+            fileID: item.fileID,
             path: item.url.path,
             modified: item.modificationDate,
             pixelSize: maxPixelSize,

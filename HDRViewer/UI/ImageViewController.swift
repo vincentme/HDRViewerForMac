@@ -9,6 +9,7 @@ final class ImageViewController: NSViewController {
     private let messageLabel = NSTextField(labelWithString: "")
 
     private var renderer: ImageRenderer?
+    private var lastMetadata: ImageMetadata?
     private var observerTokens: [NSObjectProtocol] = []
 
     override func loadView() {
@@ -142,9 +143,16 @@ final class ImageViewController: NSViewController {
     func display(_ loaded: LoadedImage, fileName: String) {
         messageLabel.isHidden = true
         hud.isHidden = false
+        lastMetadata = loaded.metadata
         hud.update(fileName: fileName, metadata: loaded.metadata)
         renderer?.setImage(loaded.image, metadata: loaded.metadata)
         metalView.setNeedsDisplay(metalView.bounds)
+    }
+
+    /// 文件被改名/移动后只更新路径显示，不重新解码。
+    func updateFileName(_ fileName: String) {
+        guard let lastMetadata, !hud.isHidden else { return }
+        hud.update(fileName: fileName, metadata: lastMetadata)
     }
 
     func showLoading(fileName: String) {

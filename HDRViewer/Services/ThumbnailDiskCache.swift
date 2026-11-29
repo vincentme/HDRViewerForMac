@@ -27,8 +27,12 @@ final class ThumbnailDiskCache {
         }
     }
 
-    func key(path: String, modified: Date?, pixelSize: CGFloat, scale: CGFloat) -> String {
-        let raw = "\(path)|\(modified?.timeIntervalSince1970 ?? 0)|\(Int(pixelSize.rounded()))|\(Int(scale.rounded()))"
+    /// key 优先用文件系统标识，文件改名/移动后仍能命中；拿不到标识时退回路径。
+    func key(fileID: Data?, path: String, modified: Date?, pixelSize: CGFloat, scale: CGFloat) -> String {
+        let identity = fileID.map { data in
+            "id:" + data.map { String(format: "%02x", $0) }.joined()
+        } ?? "path:" + path
+        let raw = "\(identity)|\(modified?.timeIntervalSince1970 ?? 0)|\(Int(pixelSize.rounded()))|\(Int(scale.rounded()))"
         return SHA256.hash(data: Data(raw.utf8))
             .map { String(format: "%02x", $0) }
             .joined()

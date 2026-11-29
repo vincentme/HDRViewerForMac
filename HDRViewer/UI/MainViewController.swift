@@ -319,12 +319,36 @@ final class MainViewController: NSViewController {
 
     /// 用 diff 结果更新列表，只有当前查看的文件内容变化时才重新解码。
     private func apply(_ diff: FolderDiff) {
-        guard !diff.removals.isEmpty || !diff.removedDirectoryPrefixes.isEmpty || !diff.upserts.isEmpty else {
+        guard !diff.removals.isEmpty
+            || !diff.removedDirectoryPrefixes.isEmpty
+            || !diff.moves.isEmpty
+            || !diff.upserts.isEmpty
+        else {
             return
         }
 
         let currentItems = browserViewController.items
         var itemsByURL = Dictionary(currentItems.map { ($0.url, $0) }, uniquingKeysWith: { first, _ in first })
+
+        // 目录改名：按前缀迁移已有项，内容和缩略图都沿用。
+        for move in diff.moves {
+            let fromPrefix = move.fromPath + "/"
+            let toPrefix = move.toPath + "/"
+            for (url, item) in itemsByURL.filter({ $0.key.path.hasPrefix(fromPrefix) }) {
+                let suffix = String(url.path.dropFirst(fromPrefix.count))
+                let newURL = URL(fileURLWithPath: toPrefix + suffix)
+                let displayPath = move.displayPrefix.isEmpty
+                    ? newURL.lastPathComponent
+                    : move.displayPrefix + "/" + suffix
+                itemsByURL.removeValue(forKey: url)
+                itemsByURL[newURL] = ImageItem(
+                    url: newURL,
+                    displayPath: displayPath,
+                    modificationDate: item.modificationDate,
+                    fileID: item.fileID
+                )
+            }
+        }
 
         for url in diff.removals {
             itemsByURL.removeValue(forKey: url)
@@ -346,7 +370,7 @@ final class MainViewController: NSViewController {
         let newItems = itemsByURL.values.sorted(by: FolderScanner.isOrderedBefore)
         guard newItems != currentItems else { return }
 
-        NSLog("[HDRViewer] diff applied items=\(newItems.count) removals=\(diff.removals.count) prefixes=\(diff.removedDirectoryPrefixes.count) upserts=\(diff.upserts.count)")
+        NSLog("[HDRViewer] diff applied items=\(newItems.count) removals=\(diff.removals.count) prefixes=\(diff.removedDirectoryPrefixes.count) moves=\(diff.moves.count) upserts=\(diff.upserts.count)")
 
         let previous = browserViewController.selectedItem
         let previousChanged = previous.map { changedURLs.contains($0.url) } ?? false
@@ -355,8 +379,11 @@ final class MainViewController: NSViewController {
         updateStatus(count: newItems.count)
 
         if let selected = browserViewController.selectedItem {
-            if selected.url == previous?.url, previousChanged {
-                loadImage(selected)
+            if selected.url == previous?.url {
+                if previousChanged { loadImage(selected) }
+            } else if let previous, selected.fileID == previous.fileID {
+                // 文件只是被改名/移动，画面不变，只更新 HUD 路径。
+                imageViewController.updateFileName(selected.displayPath)
             }
         } else if let first = newItems.first {
             browserViewController.select(item: first)
