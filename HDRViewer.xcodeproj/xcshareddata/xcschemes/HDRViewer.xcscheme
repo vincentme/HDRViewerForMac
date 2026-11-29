@@ -22,6 +22,20 @@
                ReferencedContainer = "container:HDRViewer.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "NO"
+            buildForProfiling = "NO"
+            buildForArchiving = "NO"
+            buildForAnalyzing = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "C9D4494BCD072ADD44B5071B"
+               BuildableName = "HDRViewerTests.xctest"
+               BlueprintName = "HDRViewerTests"
+               ReferencedContainer = "container:HDRViewer.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <TestAction
@@ -40,7 +54,20 @@
          </BuildableReference>
       </MacroExpansion>
       <Testables>
+         <TestableReference
+            skipped = "NO"
+            parallelizable = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "C9D4494BCD072ADD44B5071B"
+               BuildableName = "HDRViewerTests.xctest"
+               BlueprintName = "HDRViewerTests"
+               ReferencedContainer = "container:HDRViewer.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
       </Testables>
+      <CommandLineArguments>
+      </CommandLineArguments>
    </TestAction>
    <LaunchAction
       buildConfiguration = "Debug"

@@ -56,4 +56,26 @@ final class MainWindowController: NSWindowController {
     @objc func clearThumbnailCache(_ sender: Any?) {
         mainViewController.clearThumbnailCache()
     }
+
+    @objc func toggleDebugInfo(_ sender: Any?) {
+        mainViewController.toggleDebugInfo()
+    }
+
+    @objc func toggleSelfFusion(_ sender: Any?) {
+        mainViewController.toggleSelfFusion()
+    }
+}
+
+extension MainWindowController: NSMenuItemValidation {
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(toggleDebugInfo(_:)):
+            menuItem.state = mainViewController.showsDebugInfo ? .on : .off
+        case #selector(toggleSelfFusion(_:)):
+            menuItem.state = DecodePreferences.useSelfFusion ? .on : .off
+        default:
+            break
+        }
+        return true
+    }
 }

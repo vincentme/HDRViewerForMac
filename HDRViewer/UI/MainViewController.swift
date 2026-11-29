@@ -28,6 +28,7 @@ final class MainViewController: NSViewController {
     private var statusResetWorkItem: DispatchWorkItem?
     private var rootURL: URL?
     private var scope: FolderScope = .currentFolder
+    private(set) var showsDebugInfo = UserDefaults.standard.bool(forKey: "HDRViewer.showDebugInfo")
 
     override func loadView() {
         view = NSView()
@@ -124,6 +125,7 @@ final class MainViewController: NSViewController {
         folderWatcher.onChange = { [weak self] change in
             self?.handleFolderChange(change)
         }
+        imageViewController.setDebugInfoVisible(showsDebugInfo)
         imageViewController.clear()
     }
 
@@ -215,9 +217,25 @@ final class MainViewController: NSViewController {
         startScan()
     }
 
+    func toggleDebugInfo() {
+        showsDebugInfo.toggle()
+        UserDefaults.standard.set(showsDebugInfo, forKey: "HDRViewer.showDebugInfo")
+        imageViewController.setDebugInfoVisible(showsDebugInfo)
+    }
+
+    /// 切换增益图融合实现并重新解码当前图像。
+    func toggleSelfFusion() {
+        let enabled = !DecodePreferences.useSelfFusion
+        UserDefaults.standard.set(enabled, forKey: DecodePreferences.selfFusionKey)
+        NSLog("[HDRViewer] self fusion \(enabled ? "on" : "off")")
+
+        if let item = browserViewController.selectedItem {
+            loadImage(item)
+        }
+    }
+
     /// 菜单入口：清理缩略图磁盘缓存。
-    func clearThumbnailCache() {
-        guard let window = view.window else { return }
+    func clearThumbnailCache() {        guard let window = view.window else { return }
 
         browserViewController.thumbnailCacheSize { [weak self] bytes in
             guard let self else { return }

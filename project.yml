@@ -74,12 +74,28 @@ targets:
             codesign --force --sign "$IDENTITY" "$DEST"/*.dylib || true
           fi
 
+  HDRViewerTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests
+      - path: HDRViewer/Rendering/GainMapFusion.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yunlu.HDRViewerTests
+        GENERATE_INFOPLIST_FILE: YES
+
 schemes:
   HDRViewer:
     build:
       targets:
         HDRViewer: all
+        HDRViewerTests: [test]
     run:
       config: Debug
+    test:
+      config: Debug
+      targets:
+        - HDRViewerTests
     archive:
       config: Release

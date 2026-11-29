@@ -364,10 +364,14 @@ $$
 概念公式（省略 offset）：
 
 $$
-g = 2^{\,g_{\min} + (g_{\max}-g_{\min}) \cdot v^{\gamma}}
+g = 2^{\,g_{\min} + (g_{\max}-g_{\min}) \cdot v^{1/\gamma}}
 $$
 
-其中 $v \in [0,1]$ 是增益图像素归一化值。
+其中 $v \in [0,1]$ 是增益图像素归一化值。带 offset 的完整形式：
+
+$$
+L_{\text{out}} = \max\left(0,\ (L_{\text{base}} + o_{\text{base}}) \cdot g - o_{\text{alt}}\right)
+$$
 
 按显示 headroom 加权：
 
@@ -397,12 +401,19 @@ $$
 - 增益图分辨率通常低于基础图，采样时用线性过滤，避免块状边界。
 - 元数据里的 headroom 如果给的是倍数，先取 $\log_2$；如果已经是 log2（stops），直接使用。
 
+本项目的实现（`GainMapFusion.swift`）：
+
+- 元数据从 ImageIO 的 `kCGImageAuxiliaryDataTypeISOGainMap`（或旧版 `HDRGainMap`）取出 `CGImageMetadata`，按 `HDRToneMap` 命名空间读取 `BaseHeadroom` / `AlternateHeadroom` 以及 `ChannelMetadata` 里的 `GainMapMin` / `GainMapMax` / `Gamma` / offset。
+- macOS 15+ 的 HEIC 只通过辅助数据接口暴露元数据、不暴露增益图像素，增益图改用 `CIImage(contentsOf:options:[.auxiliaryHDRGainMap:])` 读取。
+- 融合用 `CIColorKernel`（工程没有 Metal Toolchain，内核在运行时编译），增益图先缩放到基础图尺寸。
+- 融合结果按 `2^{AlternateHeadroom}` 作为内容 headroom，再交给后续 tone mapping 适配显示 headroom。
+
 #### Apple Adaptive HDR
 
-- Apple 的旧版 gain map 使用 `kCGImageAuxiliaryDataTypeHDRGainMap`。
-- 元数据字段与 ISO 21496-1 不完全相同，**不要混用两套公式**。
-- 首选做法：用 ImageIO 的 `kCGImageSourceDecodeToHDR` 让系统直接合成 HDR `CGImage`。
-- 需要自己控制 headroom 时，读取 auxiliary data，按 Apple 的元数据单独实现；没有把握时不要手写。
+- Apple 的旧版 gain map 使用 `kCGImageAuxiliaryDataTypeHDRGainMap`；新版 HEIC 走 ISO 21496-1 的 `kCGImageAuxiliaryDataTypeISOGainMap`，元数据是 `HDRToneMap` 命名空间的 XMP。
+- 单靠 `CGImageSourceCopyAuxiliaryDataInfoAtIndex` 只能拿到 HEIC 的元数据，拿不到增益图像素；像素需要 `CIImage(contentsOf:options:[.auxiliaryHDRGainMap:])`。
+- 已按 ISO 21496-1 自行融合并与 `kCGImageSourceDecodeToHDR` 的结果做过数值对比（线性域平均绝对差约 0.0045），默认开启；「调试」菜单可切回 ImageIO。
+- 元数据不完整或拿不到增益图时直接回退 ImageIO，不要在两套元数据之间做字段猜测。
 
 #### Google Ultra HDR
 
@@ -1312,6 +1323,8 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 最近文件夹 | 完成 | `UserDefaults` 持久化，顶部“最近”下拉 |
 | 刷新 / 键盘 | 完成 | 刷新按钮、`Cmd+R`；←/→ 上一张/下一张；↑/↓ 不切换图像；点击图像焦点回列表 |
 | 缩放/平移 | 完成 | 鼠标滚轮/触控板/拖拽；双击复位 |
+| 增益图自融合 | 完成 | 解析 ISO 21496-1 / `HDRToneMap` 元数据，用 Core Image 内核在 GPU 上融合 `HDR = max(0, (SDR + baseOffset) * recovery - alternateOffset)`；失败回退 ImageIO |
+| 调试面板 | 完成 | 「调试」菜单 / `Cmd+D`：gain map 来源、base/alt headroom、增益范围、gamma、offset；「Gain map 自融合」可切换实现 |
 | HUD | 完成 | 内容/显示/潜在 headroom、色彩空间、位深等 |
 
 ### 15.2 已验证
@@ -1336,6 +1349,10 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 - 缩略图磁盘缓存：写入 `~/Library/Caches/com.yunlu.HDRViewer/Thumbnails`；二次启动命中磁盘后不再重写文件，也不再调用 Quick Look。
 - 缓存手动清理：菜单「文件 → 清理缩略图缓存…」弹出确认（显示当前占用），清理后状态栏提示释放大小、4 秒后恢复张数，列表缩略图自动重建。
 - 旧缓存迁移：启动时删除无 `v2-` 前缀的旧条目（实测清掉 1806 个 / 20MB），之后目录里的文件全部由新 key 方案生成。
+- ISO 21496-1 自融合：HEIC 样本解析出 `base 0.00 EV / alt +2.77 EV / gain -1.23~+2.77 EV / γ 1.00 / offset 0.0296`，融合后 headroom 6.82×，与 ImageIO 解出的 6.82× 一致。
+- 自融合与 ImageIO 的数值对比：同一样本裁 256×192 区域在线性域比较，平均绝对差 0.0045，肉眼与 ImageIO 结果一致。
+- 自融合失败（无增益图、元数据不完整、内核不可用）会静默回退 ImageIO，JXL/RAW/JPEG 回归正常。
+- Golden tests：`Tests/GainMapFusionTests.swift` 共 9 个用例全部通过，覆盖元数据解析、`recovery`/`fusedValue` 数学、gamma、offset 与负值截断、以及 2×2 内核输出和 1×1 增益图放大。
 - 空状态：启动未选目录显示“打开一个文件夹开始”，空目录显示“没有找到可显示的图像”，扫描期间显示“正在扫描…”。
 - 源码依赖构建通过：vcpkg `arm64-osx-min15` 编译的 libjxl / brotli / highway / lcms / libjpeg-turbo 以及 libultrahdr 全部为 `minos 15.0`。
 - App 二进制只引用 `@rpath/libjxl*`、`@rpath/libuhdr*`；运行时从 `HDRViewer.app/Contents/Frameworks` 加载，不再依赖 `/opt/homebrew`。
@@ -1369,19 +1386,19 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 - **格式覆盖**：JXL、RAW（`CIRAWFilter`）、Ultra HDR JPEG 已接入；EXR、DPX、PFM、JPEG 2000 仍未接入。Ultra HDR 的 HEIF/AVIF 容器仍走 ImageIO。
 - **JXL**：动画/多帧未做；缩略图由系统 Quick Look 异步生成，失败时回退占位图。77MP 全量解码约 1.8 秒，峰值缓冲约 617MB；纹理最长边 8192，覆盖 6K 显示。
 - **RAW**：content headroom 暂按 4.0 估计，尚未按实际高光统计；`CIRAWFilter` 的解码质量/速度依赖系统版本。
-- **增益图**：JPEG Ultra HDR 用 libultrahdr；ISO 21496-1 自融合、Apple HEIF/AVIF gain map 仍依赖 ImageIO。
+- **增益图**：JPEG Ultra HDR 用 libultrahdr；HEIC/HEIF 的 ISO 21496-1 增益图已自融合（ImageIO 读元数据 + Core Image 取增益图）；AVIF 等容器若拿不到增益图或元数据不完整，仍回退 ImageIO 的 HDR 解码。
 - **依赖分发**：libjxl / libultrahdr 已用源码编到 `minos 15.0` 并嵌入 `Contents/Frameworks`；当前只编了 arm64，尚未做 universal、签名和公证。
 - **浏览体验**：目录改名依赖 FSEvents 同时给出旧、新两条事件，且该目录在本次扫描时被记录过；跨卷移动会换文件 ID，退化成「删除 + 子树补扫」。缩略图磁盘缓存只支持全量清理，没有按文件夹清理的入口。
 - **沙盒**：M0 关闭 App Sandbox；发布前需要 security-scoped bookmark。
 - **Metal Toolchain**：当前命令行 `xcrun metal` 仍报缺失，shader 使用 `device.makeLibrary(source:)` 运行时编译；工程不依赖 `.metal` 编译阶段。
 - **扫描**：首次打开和手动刷新仍是一次性全量扫描；`ScanTask` 已支持取消，暂未做进度 UI。
-- **测试**：还没有 XCTest / golden image 测试。
+- **测试**：只有 `GainMapFusionTests`（元数据、融合数学与内核 golden 值）；还没有整条解码管线的集成测试和真实素材 golden image。
 
 ### 15.5 下一步
 
-1. 实现 ISO 21496-1 gain map 自融合，加入 headroom 调试面板和 golden tests。
-2. 接入 EXR / DPX / PFM / JPEG 2000，评估 OpenImageIO。
-3. 开启 App Sandbox，处理 universal 二进制、签名、公证和分发。
+1. 接入 EXR / DPX / PFM / JPEG 2000，评估 OpenImageIO。
+2. 开启 App Sandbox，处理 universal 二进制、签名、公证和分发。
+3. 补解码管线集成测试，用真实素材做 golden image 对比。
 
 ### 15.6 复现构建
 
@@ -1392,6 +1409,8 @@ cd hdviewer_mac
 xcodegen generate
 xcodebuild -project HDRViewer.xcodeproj -scheme HDRViewer \
   -configuration Debug -derivedDataPath build build CODE_SIGNING_ALLOWED=NO
+xcodebuild test -project HDRViewer.xcodeproj -scheme HDRViewer \
+  -configuration Debug -derivedDataPath build
 open build/Build/Products/Debug/HDRViewer.app
 ```
 

@@ -89,6 +89,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         viewMenu.addItem(refreshItem)
         viewMenuItem.submenu = viewMenu
 
+        let debugMenuItem = NSMenuItem(title: "调试", action: nil, keyEquivalent: "")
+        mainMenu.addItem(debugMenuItem)
+        let debugMenu = NSMenu(title: "调试")
+
+        let debugInfoItem = NSMenuItem(
+            title: "显示 HUD 调试信息",
+            action: #selector(MainWindowController.toggleDebugInfo(_:)),
+            keyEquivalent: "d"
+        )
+        debugInfoItem.target = openFolderTarget
+
+        let selfFusionItem = NSMenuItem(
+            title: "Gain map 自融合",
+            action: #selector(MainWindowController.toggleSelfFusion(_:)),
+            keyEquivalent: ""
+        )
+        selfFusionItem.target = openFolderTarget
+
+        debugMenu.addItem(debugInfoItem)
+        debugMenu.addItem(selfFusionItem)
+        debugMenuItem.submenu = debugMenu
+
         NSApp.mainMenu = mainMenu
     }
 }

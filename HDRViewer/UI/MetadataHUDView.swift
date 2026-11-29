@@ -7,6 +7,7 @@ final class MetadataHUDView: NSView {
     private var metadata: ImageMetadata?
     private var displayHeadroom: Float = 1.0
     private var potentialHeadroom: Float = 1.0
+    private var showsDebugInfo = false
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -55,6 +56,11 @@ final class MetadataHUDView: NSView {
         rebuildDetails()
     }
 
+    func setDebugInfoVisible(_ visible: Bool) {
+        showsDebugInfo = visible
+        rebuildDetails()
+    }
+
     private func rebuildDetails() {
         guard let metadata else {
             detailLabel.stringValue = ""
@@ -66,10 +72,31 @@ final class MetadataHUDView: NSView {
         let potential = String(format: "%.2f×", potentialHeadroom)
         let alpha = metadata.hasAlpha ? "Alpha" : "无 Alpha"
 
-        detailLabel.stringValue = """
+        var text = """
         \(metadata.width) × \(metadata.height)  ·  \(metadata.bitDepth)-bit  ·  \(metadata.colorSpaceName)
         内容 headroom \(content)  ·  显示 headroom \(current) / 潜在 \(potential)
         \(metadata.frameCount) 帧  ·  \(alpha)  ·  \(metadata.orientationName)
+        """
+
+        if showsDebugInfo {
+            text += "\n" + Self.debugDescription(metadata)
+        }
+
+        detailLabel.stringValue = text
+    }
+
+    /// headroom 调试面板：增益图参数与融合来源。
+    private static func debugDescription(_ metadata: ImageMetadata) -> String {
+        guard let summary = metadata.gainMap else {
+            return "gain map  无"
+        }
+
+        let gain = summary.metadata
+        return """
+        gain map  \(summary.source)
+        base \(String(format: "%+.2f", gain.baseHeadroom)) EV  ·  alt \(String(format: "%+.2f", gain.alternateHeadroom)) EV → \(String(format: "%.2f×", gain.alternateHeadroomLinear))
+        gain \(String(format: "%+.2f", gain.gainMapMin)) ~ \(String(format: "%+.2f", gain.gainMapMax)) EV  ·  γ \(String(format: "%.2f", gain.gamma))
+        offset \(String(format: "%.4f", gain.baseOffset)) / \(String(format: "%.4f", gain.alternateOffset))
         """
     }
 }

@@ -155,6 +155,10 @@ final class ImageViewController: NSViewController {
         hud.update(fileName: fileName, metadata: lastMetadata)
     }
 
+    func setDebugInfoVisible(_ visible: Bool) {
+        hud.setDebugInfoVisible(visible)
+    }
+
     func showLoading(fileName: String) {
         messageLabel.isHidden = false
         messageLabel.stringValue = "正在解码 \(fileName)…"
