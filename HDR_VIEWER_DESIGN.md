@@ -165,6 +165,7 @@
 - 无权限的子目录跳过并计数，不中断整个枚举。
 - 排序默认按文件名自然排序；可切换修改时间/拍摄时间。
 - 递归模式下按目录层级展示：文件夹是可折叠节点，右侧显示该目录（含子目录）的图片数量；默认全部折叠，选中图片时自动展开其祖先。
+- 选中文件夹时把预览切到该目录的第一张图：优先本目录直接包含的图片，本目录没有才顺延到子目录；选中行仍停在文件夹上，方便接着用 `←`/`→` 折叠展开。
 - 不启用 App Sandbox（发布形态是 GitHub 直发，见 12.4），根文件夹直接持久化路径；若将来上架 Mac App Store，改为 security-scoped bookmark，根目录内的子目录随根授权可读。
 - 首版用“手动刷新”；文件系统监听（FSEvents）作为后续增强。
 
@@ -176,7 +177,8 @@
 | ← / → | 文件夹行：折叠 / 展开；图片行：上一张 / 下一张 |
 | Return | 展开 / 折叠选中的文件夹 |
 | 空格 / `,` / `.` | 播放暂停 / 上一帧 / 下一帧（动画） |
-| 点击图像 | 预览并把焦点留在列表；点击文件夹只切换展开状态 |
+| 点击图像 | 预览并把焦点留在列表 |
+| 点击文件夹 | 选中该目录并把预览切到它内部的第一张图（本目录优先）；展开 / 折叠仍用三角或 `←`/`→` |
 | `Cmd+[` / `Cmd+]` | 上一张 / 下一张（菜单等价） |
 | `Cmd+R` | 重新扫描当前文件夹 |
 | 鼠标滚轮 / 捏合 | 缩放 |
@@ -1387,7 +1389,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 解码集成测试 | 完成 | `Tests/DecodePipelineTests.swift`，素材在运行时生成（32×32 / 64×64）：PNG 8/16-bit、JPEG（EXIF 方向）、HEIC、32-bit float TIFF、JXL（无损 sRGB + PQ）、Ultra HDR、EXR、Radiance、JPEG 2000、`rgba16Float` 纹理回读；真实 RAW 通过环境变量做可选回归 |
 | OpenEXR / Radiance / JP2 | 完成 | 三者都走 ImageIO：EXR 保持 32-bit float 与 `extendedLinearSRGB`，Radiance 解为 16-bit half float 线性，JP2 走 `public.jpeg-2000`；扩展名由 ImageIO 的 UTI 自动进入白名单，无需手工维护 |
 | float 容器 headroom | 完成 | EXR / Radiance / float TIFF 的 `CGImageGetContentHeadroom` 恒为 0，新增 `HeadroomEstimator` 用 `CIAreaMaximum` 统计峰值，headroom 从 1.0 修正为实际峰值（实测 EXR 7.66、Radiance 4.24） |
-| 侧边栏文件夹树 | 完成 | 递归模式不再摊平成一张长列表：`BrowserTreeBuilder` 按 `displayPath` 建树，文件夹节点显示含子目录的图片数；`NSOutlineView` + source list 样式，重建树时保留展开状态与选中项 |
+| 侧边栏文件夹树 | 完成 | 递归模式不再摊平成一张长列表：`BrowserTreeBuilder` 按 `displayPath` 建树，文件夹节点显示含子目录的图片数；`NSOutlineView` + source list 样式，重建树时保留展开状态与选中项；点击文件夹会把预览跳到该目录的第一张图 |
 | 大图内存 | 完成 | JXL 超过 8192 长边时改用 `JxlDecoderSetImageOutCallback` 按整数倍格点降采样，不再分配全尺寸输出缓冲；菜单「设置 → 大图解码」可在代理/全尺寸间切换。3 张 75MP 实测进程占用 2697MB → 1151MB |
 | HDR 显示验证矩阵 | 完成 | 把 tone mapping 抽成 `ToneMapPipeline`（实时渲染与测试共用同一 shader），用离线 Metal 渲染覆盖「内容 headroom × 显示 headroom」矩阵：SDR/HDR 直通、4× 压到 1×/2×/4×、16× 渐近上限、保色相、单调性；实机项（SDR 屏、HDR 屏、换屏）列入 5.5 的人工清单 |
 | 多帧 / 动画 | 完成 | ImageIO 容器（HEICS、动画 AVIF/WebP、GIF、APNG、多页 TIFF）按需逐帧解码；JXL 动画由 libjxl 顺序解出全部帧。播放条支持播放/暂停、拖动进度、上一帧/下一帧（空格、`,`、`.`），HUD 显示「第 k/N 帧 · fps」 |
@@ -1450,6 +1452,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 - JPEG 2000 的写入受 ImageIO 限制：float 与 16-bit 输入都会被降成 8-bit sRGB（日志 `Error creating a JP2 color space: falling back to sRGB`），所以 golden 只覆盖 8-bit；外部编码器产出的 16-bit JP2 解码路径不受影响。
 - 侧边栏树：递归扫描一个含 `sub1/nested`、`sub2` 的目录，树为 4 个文件夹节点、6 张图（当前文件夹模式为 2 张、无子节点）；文件夹行 32pt、图片行 44pt，侧边栏最小宽度 240pt。
 - 键盘：文件夹行上 `←`/`→` 折叠展开、图片行上 `←`/`→` 切图，`↑`/`↓` 移动选中行并即时预览，`Return` 切换文件夹展开。
+- 点击文件夹：选中行停在文件夹上，预览切到该目录的第一张图（`sub` 有 `c.heic` 和 `nested/d.jxl` 时跳 `c.heic`；只有 `nested` 时跳 `nested/d.jxl`），`BrowserSelectionTests` 覆盖。
 - 大图内存（75MP / 10000×7500 的 JXL，Debug 构建、三张同目录）：
   - 全尺寸：解码峰值 701MB/张（其中输出缓冲 572MB），三张驻留时进程占用 **2697MB**；
   - 代理 1/2：回调路径不再分配全尺寸缓冲，单张解码峰值 270MB，三张驻留 **1151MB**；
@@ -1503,6 +1506,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 | 递归模式子目录项显示成纯文件名 | `standardizedFileURL` 不展开 `/tmp`，和目录枚举返回的 `/private/tmp` 前缀对不上 | 相对路径直接比较真实路径，不再二次 standardize |
 | 窗口每次启动都是 900×600 | 给 `contentViewController` 赋值时窗口会收缩到视图 fitting size（即 `minSize`），而 autosave 在此之前已经设置 | 先设置 `contentViewController`，再 `setContentSize`、`center`、`setFrameUsingName` 和 `setFrameAutosaveName` |
 | 删空文件夹后残留上一张图像、提示文字看不见 | 增量路径只显示提示文本，没有清纹理；提示用的动态灰色在黑色背景上不可见 | 列表清空时先 `clear()`；图像区提示文字固定为浅色 |
+| 点击文件夹不更新预览 | `outlineViewSelectionDidChange` 对文件夹直接 return，注释写的是「选中文件夹时保持当前画面不变」 | 文件夹分支改为预览 `firstImageNode`（本目录优先，其次子目录）；同时记住选中的文件夹路径，重建树后还原的是文件夹行而不是被预览的图片 |
 | 目录改名会丢选中并重新解码 | 改名被拆成「旧路径删除 + 新目录补扫」，选中项按 URL 找不到 | 扫描时记录目录的 `fileResourceIdentifier`，改名配对后按前缀迁移 URL/displayPath；选中项在 URL 失配时按文件 ID 找回 |
 | 增益图自融合静默回退 | `GainMapFusion` 的 Core Image 内核源码被误改成 `clamp(g£ain.r, ...)`，内核编译失败后 `apply` 返回 nil，自融合一直悄悄走 ImageIO | 源码恢复为 `gain.r`；内核编译失败时打印日志，把「内核不可用」与「文件没有增益图」区分开 |
 | Frameworks 里每个 dylib 存了三份 | post-build 用 `cp -f *.dylib` 复制会把 vendor 的符号链接解引用，`libjxl` / `libjxl.0.13` / `libjxl.0.13.0` 各存一份，包体 16MB | 复制后按「被引用的 soname」去重（dylib 的 `otool -L` 首条是自身的 install name，必须跳过），只留 10 个真实依赖，包体降到 6.0MB / zip 2.2MB |

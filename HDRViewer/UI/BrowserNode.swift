@@ -66,6 +66,21 @@ final class BrowserNode {
         }
     }
 
+    /// 该文件夹里的第一张图片：优先本目录直接包含的图片，没有才进子目录。
+    ///
+    /// 「本目录优先」而不是直接按 DFS 取第一个，是因为点击文件夹时用户期望看到
+    /// 的是这个目录自己的内容；只有当它只装着子目录时才顺延到下一层。
+    var firstImageNode: BrowserNode? {
+        guard isFolder else { return self }
+        if let direct = children.first(where: { !$0.isFolder }) {
+            return direct
+        }
+        for child in children where child.isFolder {
+            if let image = child.firstImageNode { return image }
+        }
+        return nil
+    }
+
     /// 从根到当前节点的路径（含自身），用于展开祖先。
     var ancestorsIncludingSelf: [BrowserNode] {
         var chain: [BrowserNode] = []

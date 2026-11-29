@@ -117,6 +117,12 @@ targets:
       - path: HDRViewer/Model/ImageItem.swift
       - path: HDRViewer/Model/FolderScope.swift
       - path: HDRViewer/UI/BrowserNode.swift
+      - path: HDRViewer/UI/BrowserViewController.swift
+      - path: HDRViewer/UI/ImageOutlineView.swift
+      - path: HDRViewer/UI/ImageCellView.swift
+      - path: HDRViewer/UI/FolderCellView.swift
+      - path: HDRViewer/Services/ThumbnailProvider.swift
+      - path: HDRViewer/Services/ThumbnailDiskCache.swift
       - path: HDRViewer/Services/FrameProvider.swift
       - path: HDRViewer/Model/FrameAnimation.swift
       - path: HDRViewer/Model/AnimationPlayer.swift

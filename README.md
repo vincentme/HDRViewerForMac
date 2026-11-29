@@ -30,6 +30,7 @@
 | 从命令行打开 | `HDRViewer.app/Contents/MacOS/HDRViewer ~/Pictures [--recursive]` |
 | 从 Finder 打开 | 把文件夹拖到 Dock 图标上，或 `open -a "HDR Viewer" ~/Pictures` |
 | 在文件树中移动 | `↑` / `↓`，选中图片即预览 |
+| 查看某个文件夹 | 点击文件夹，预览跳到该目录的第一张图（本目录优先，没有则进子目录） |
 | 折叠 / 展开文件夹 | 文件夹行上 `←` / `→`，或 `Return`、点击三角 |
 | 上一张 / 下一张 | 图片行上 `←` / `→`（跨目录用 `Cmd+[` / `Cmd+]`） |
 | 缩放 / 平移 / 复位 | 滚轮或捏合 / 拖拽 / 双击 |

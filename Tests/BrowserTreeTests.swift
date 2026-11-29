@@ -69,6 +69,32 @@ final class BrowserTreeTests: XCTestCase {
         )
     }
 
+    func testFirstImageNodePrefersImagesInTheFolder() {
+        let items = [
+            item("sub/c.heic"),
+            item("sub/nested/d.jxl"),
+            item("sub2/e.gif")
+        ]
+        let rootNode = BrowserTreeBuilder.build(items: items, root: root, scope: .recursive)
+
+        // sub 自己有一张 c.heic，就不该跳到 sub/nested
+        let sub = rootNode.children[0]
+        XCTAssertEqual(sub.firstImageNode?.imageItem?.displayPath, "sub/c.heic")
+
+        // 只有子目录时顺延到下一层
+        let nested = sub.children[0]
+        XCTAssertEqual(nested.firstImageNode?.imageItem?.displayPath, "sub/nested/d.jxl")
+
+        XCTAssertEqual(rootNode.firstImageNode?.imageItem?.displayPath, "sub/c.heic")
+        XCTAssertTrue(nested.children.first?.firstImageNode === nested.children.first)
+    }
+
+    func testFirstImageNodeOnImageIsSelf() {
+        let items = [item("a.png")]
+        let node = BrowserTreeBuilder.build(items: items, root: root, scope: .currentFolder).children[0]
+        XCTAssertTrue(node.firstImageNode === node)
+    }
+
     func testAncestorsChain() {
         let items = [item("sub/nested/d.jxl")]
         let rootNode = BrowserTreeBuilder.build(items: items, root: root, scope: .recursive)

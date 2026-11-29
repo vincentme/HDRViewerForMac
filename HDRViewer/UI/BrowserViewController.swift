@@ -34,6 +34,8 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
     private var nodeByPath: [String: BrowserNode] = [:]
     /// 选中文件夹时不清空预览，记住最后查看的图片。
     private var lastSelectedImage: ImageItem?
+    /// 当前选中的文件夹路径；重建树后用它还原文件夹选中（图片选中时为 nil）。
+    private var selectedFolderPath: String?
 
     override func loadView() {
         view = NSView()
@@ -152,6 +154,10 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
     // MARK: - 数据入口
 
     func setItems(_ items: [ImageItem], root: URL, scope: FolderScope) {
+        if root != rootURL || scope != self.scope {
+            // 换了根目录或范围，旧的文件夹路径不再有意义
+            selectedFolderPath = nil
+        }
         self.rootURL = root
         self.scope = scope
         self.items = items
@@ -196,6 +202,7 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         nodeByPath.removeAll()
         expandedPaths.removeAll()
         lastSelectedImage = nil
+        selectedFolderPath = nil
         headerTitleLabel.stringValue = ""
         headerCountLabel.stringValue = ""
         outlineView.deselectAll(nil)
@@ -257,6 +264,7 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
 
         captureExpansionState()
         let previousSelection = preservingSelection ? (lastSelectedImage ?? selectedItem) : nil
+        let previousFolderPath = preservingSelection ? selectedFolderPath : nil
         let savedExpanded = expandedPaths
         let scrollOrigin = scrollView.contentView.bounds.origin
 
@@ -283,7 +291,9 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         }
         suppressSelectionCallback = false
 
-        if let previousSelection {
+        if let previousFolderPath, let folderNode = nodeByPath[previousFolderPath] {
+            select(node: folderNode, notify: false)
+        } else if let previousSelection {
             select(item: previousSelection, notify: false)
         } else if let first = items.first {
             select(item: first, notify: false)
@@ -337,7 +347,13 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         outlineView.scrollRowToVisible(row)
         suppressSelectionCallback = false
-        lastSelectedImage = node.imageItem
+        if let item = node.imageItem {
+            lastSelectedImage = item
+            selectedFolderPath = nil
+        } else {
+            // 文件夹选中时预览的图片保持不变，不覆盖 lastSelectedImage
+            selectedFolderPath = node.relativePath
+        }
     }
 
     /// 展开祖先目录，让节点可见（根节点本身不在列表里，跳过）。
@@ -402,10 +418,18 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
     func outlineViewSelectionDidChange(_ notification: Notification) {
         guard !suppressSelectionCallback else { return }
         guard let node = outlineView.item(atRow: outlineView.selectedRow) as? BrowserNode else { return }
+
         guard let item = node.imageItem else {
-            // 选中文件夹时保持当前画面不变
+            // 选中文件夹：直接跳到它内部的第一张图（本目录优先，没有才进子目录）。
+            // 选中行仍停在文件夹上，方便继续用 ←/→ 折叠展开。
+            selectedFolderPath = node.relativePath
+            if let first = node.firstImageNode?.imageItem {
+                lastSelectedImage = first
+                onSelect?(first)
+            }
             return
         }
+        selectedFolderPath = nil
         lastSelectedImage = item
         onSelect?(item)
     }
