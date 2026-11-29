@@ -119,7 +119,6 @@ targets:
       - path: HDRViewer/UI/BrowserNode.swift
       - path: HDRViewer/UI/BrowserViewController.swift
       - path: HDRViewer/UI/ImageOutlineView.swift
-      - path: HDRViewer/UI/ImageCellView.swift
       - path: HDRViewer/UI/FolderCellView.swift
       - path: HDRViewer/Services/ThumbnailProvider.swift
       - path: HDRViewer/Services/ThumbnailDiskCache.swift
@@ -133,7 +132,9 @@ targets:
       - path: HDRViewer/Rendering/ToneMapPipeline.swift
       - path: HDRViewer/Model/ImageMetadata.swift
       - path: HDRViewer/Model/MetadataSummary.swift
+      - path: HDRViewer/Model/FolderMemory.swift
       - path: HDRViewer/Model/MetadataSummary.swift
+      - path: HDRViewer/Model/FolderMemory.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.yunlu.HDRViewerTests

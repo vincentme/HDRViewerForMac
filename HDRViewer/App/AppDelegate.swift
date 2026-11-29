@@ -30,6 +30,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        // 调试用：按标题选中目录，便于检查胶片条内容。
+        if let index = arguments.firstIndex(of: "--select-folder"), arguments.count > index + 1 {
+            let title = arguments[index + 1]
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                controller.selectFolder(titled: title)
+            }
+        }
+
+        // 调试用：串起一串界面操作，例如
+        //   --ui-script "folder:sub1,image:d.exr,folder:tree-test,folder:sub1"
+        var scriptSteps = 0
+        if let index = arguments.firstIndex(of: "--ui-script"), arguments.count > index + 1 {
+            let steps = arguments[index + 1].split(separator: ",")
+            scriptSteps = steps.count
+            for (offset, step) in steps.enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8 + Double(offset) * 0.7) {
+                    if step.hasPrefix("folder:") {
+                        controller.selectFolder(titled: String(step.dropFirst("folder:".count)))
+                    } else if step.hasPrefix("image:") {
+                        controller.selectImage(named: String(step.dropFirst("image:".count)))
+                    }
+                }
+            }
+        }
+
         // 调试用：折叠胶片条，便于检查收起后的布局。
         if arguments.contains("--collapse-strip") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
@@ -41,7 +66,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         //   HDRViewer <folder> --snapshot /tmp/ui.png
         if let index = arguments.firstIndex(of: "--snapshot"), arguments.count > index + 1 {
             let path = arguments[index + 1]
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+            let delay = max(2.0, 1.0 + Double(scriptSteps) * 0.7 + 1.0)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 controller.captureSnapshot(to: path)
                 NSApp.terminate(nil)
             }

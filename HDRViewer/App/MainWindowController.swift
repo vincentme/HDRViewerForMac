@@ -49,6 +49,16 @@ final class MainWindowController: NSWindowController {
         window?.center()
     }
 
+    /// 调试用：按标题选中目录。
+    func selectFolder(titled title: String) {
+        mainViewController.debugSelectFolder(titled: title)
+    }
+
+    /// 调试用：按文件名选中当前目录里的一张图。
+    func selectImage(named name: String) {
+        mainViewController.debugSelectImage(named: name)
+    }
+
     /// 把窗口内容渲染成 PNG（Metal 视图会是黑底，其余界面正常）。
     func captureSnapshot(to path: String) {
         guard let window, let content = window.contentView else { return }

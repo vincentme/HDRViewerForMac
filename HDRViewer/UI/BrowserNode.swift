@@ -1,45 +1,28 @@
 import Foundation
 
-/// 侧边栏的树节点：文件夹可展开，图片是叶子。
+/// 侧边栏的目录节点。第 2 期起树里只保留文件夹，图片统一显示在胶片条。
 final class BrowserNode {
-    enum Kind {
-        case folder(URL)
-        case image(ImageItem)
-    }
-
-    let kind: Kind
+    let folderURL: URL
     let title: String
-    /// 文件夹下（含深层）的图片数量，用于侧边栏的计数徽标。
-    private(set) var imageCount: Int
+    /// 本目录直接包含的图片数，与胶片条里的数量一致。
+    private(set) var imageCount: Int = 0
+    /// 含子目录的图片总数，用于空状态提示。
+    private(set) var descendantCount: Int = 0
     private(set) var children: [BrowserNode] = []
     weak var parent: BrowserNode?
 
-    var isFolder: Bool {
-        if case .folder = kind { return true }
-        return false
-    }
+    var isRoot: Bool { parent == nil }
 
-    var folderURL: URL? {
-        if case .folder(let url) = kind { return url }
-        return nil
-    }
-
-    var imageItem: ImageItem? {
-        if case .image(let item) = kind { return item }
-        return nil
-    }
-
-    /// 相对根目录的路径，用于记住展开状态；根节点为空串。
+    /// 相对根目录的路径，用于记住展开与选中；根节点为空串。
     var relativePath: String {
         guard let parent else { return "" }
         let prefix = parent.relativePath
         return prefix.isEmpty ? title : prefix + "/" + title
     }
 
-    init(kind: Kind, title: String, imageCount: Int = 0) {
-        self.kind = kind
+    init(folderURL: URL, title: String) {
+        self.folderURL = folderURL
         self.title = title
-        self.imageCount = imageCount
     }
 
     func addChild(_ node: BrowserNode) {
@@ -47,38 +30,13 @@ final class BrowserNode {
         children.append(node)
     }
 
-    func setImageCount(_ value: Int) {
-        imageCount = value
+    func setCounts(direct: Int, descendant: Int) {
+        imageCount = direct
+        descendantCount = descendant
     }
 
     func sortChildren(by areInIncreasingOrder: (BrowserNode, BrowserNode) -> Bool) {
         children.sort(by: areInIncreasingOrder)
-    }
-
-    /// 深度优先收集所有图片节点。
-    func collectImages(into result: inout [BrowserNode]) {
-        for child in children {
-            if child.isFolder {
-                child.collectImages(into: &result)
-            } else {
-                result.append(child)
-            }
-        }
-    }
-
-    /// 该文件夹里的第一张图片：优先本目录直接包含的图片，没有才进子目录。
-    ///
-    /// 「本目录优先」而不是直接按 DFS 取第一个，是因为点击文件夹时用户期望看到
-    /// 的是这个目录自己的内容；只有当它只装着子目录时才顺延到下一层。
-    var firstImageNode: BrowserNode? {
-        guard isFolder else { return self }
-        if let direct = children.first(where: { !$0.isFolder }) {
-            return direct
-        }
-        for child in children where child.isFolder {
-            if let image = child.firstImageNode { return image }
-        }
-        return nil
     }
 
     /// 从根到当前节点的路径（含自身），用于展开祖先。
@@ -93,39 +51,54 @@ final class BrowserNode {
     }
 }
 
+/// 一次扫描得到的目录树，以及每个目录直接包含的图片。
+struct FolderTree {
+    let rootNode: BrowserNode
+    /// key 是目录 URL，value 是该目录自己的图片（不含子目录），按文件名排序。
+    let directImages: [URL: [ImageItem]]
+}
+
 enum BrowserTreeBuilder {
-    /// 把扁平文件列表按 `displayPath` 里的目录层级组装成树。
-    /// 排序：文件夹在前、图片在后，各自按名称做本地化比较。
-    static func build(items: [ImageItem], root: URL, scope: FolderScope) -> BrowserNode {
+    /// 把扁平文件列表组装成「只含文件夹」的树，并按目录归集直接图片。
+    /// 排序：同一层按名称本地化比较，与 Finder 一致。
+    static func build(items: [ImageItem], root: URL, scope: FolderScope) -> FolderTree {
         let rootTitle = root.lastPathComponent.isEmpty ? root.path : root.lastPathComponent
-        let rootNode = BrowserNode(kind: .folder(root), title: rootTitle)
-        var folders: [String: BrowserNode] = ["": rootNode]
+        let rootNode = BrowserNode(folderURL: root, title: rootTitle)
+        var nodes: [String: BrowserNode] = ["": rootNode]
+        var direct: [URL: [ImageItem]] = [root: []]
 
         for item in items {
             let components = relativeComponents(for: item, scope: scope)
-            guard let fileName = components.last else { continue }
+            guard components.last != nil else { continue }
 
             var parent = rootNode
             var prefix = ""
             for component in components.dropLast() {
                 prefix = prefix.isEmpty ? component : prefix + "/" + component
-                if let existing = folders[prefix] {
+                if let existing = nodes[prefix] {
                     parent = existing
                     continue
                 }
                 let url = root.appendingPathComponent(prefix, isDirectory: true)
-                let node = BrowserNode(kind: .folder(url), title: component)
-                folders[prefix] = node
+                let node = BrowserNode(folderURL: url, title: component)
+                nodes[prefix] = node
                 parent.addChild(node)
                 parent = node
+                direct[url] = []
             }
 
-            parent.addChild(BrowserNode(kind: .image(item), title: fileName))
+            direct[parent.folderURL, default: []].append(item)
+        }
+
+        for (url, images) in direct {
+            direct[url] = images.sorted {
+                $0.displayPath.localizedStandardCompare($1.displayPath) == .orderedAscending
+            }
         }
 
         sortRecursively(rootNode)
-        countImages(rootNode)
-        return rootNode
+        countImages(rootNode, direct: direct)
+        return FolderTree(rootNode: rootNode, directImages: direct)
     }
 
     private static func relativeComponents(for item: ImageItem, scope: FolderScope) -> [String] {
@@ -139,22 +112,22 @@ enum BrowserTreeBuilder {
 
     private static func sortRecursively(_ node: BrowserNode) {
         node.sortChildren { lhs, rhs in
-            if lhs.isFolder != rhs.isFolder { return lhs.isFolder }
-            return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
+            lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
         }
-        for child in node.children where child.isFolder {
+        for child in node.children {
             sortRecursively(child)
         }
     }
 
+    /// 写入「本目录张数」与「含子目录张数」，返回子树图片总数。
     @discardableResult
-    private static func countImages(_ node: BrowserNode) -> Int {
-        guard node.isFolder else { return 0 }
-        var total = 0
+    private static func countImages(_ node: BrowserNode, direct: [URL: [ImageItem]]) -> Int {
+        let own = direct[node.folderURL]?.count ?? 0
+        var subtree = own
         for child in node.children {
-            total += child.isFolder ? countImages(child) : 1
+            subtree += countImages(child, direct: direct)
         }
-        node.setImageCount(total)
-        return total
+        node.setCounts(direct: own, descendant: subtree)
+        return subtree
     }
 }

@@ -1,41 +1,48 @@
 import AppKit
 
-/// 侧边栏浏览器：按目录层级展示文件夹与图片，文件夹可展开/折叠。
+/// 侧边栏：只展示目录树，选中目录后由胶片条显示该目录的直接图片。
 ///
-/// 递归扫描时不再把所有图片摊成一个长列表——文件夹是一个可折叠节点，
-/// 右侧显示该目录（含子目录）里的图片数量。
+/// 根目录也是一个可见的节点，这样根目录里的图片同样可以浏览；
+/// 目录徽标显示「本目录直接包含的图片数」，与胶片条一致。
 final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate {
-    var onSelect: ((ImageItem) -> Void)?
+    /// 选中目录时回调：目录 URL、该目录的直接图片（按文件名排序）、含子目录的图片总数。
+    var onSelectFolder: ((URL, [ImageItem], Int) -> Void)?
     var onTogglePlayback: (() -> Void)?
     var onPreviousFrame: (() -> Void)?
     var onNextFrame: (() -> Void)?
 
-    /// 树深度优先顺序下的全部图片，供「上一张/下一张」使用。
-    private(set) var items: [ImageItem] = []
-
     let outlineView = ImageOutlineView()
 
     private let backgroundView = NSVisualEffectView()
-    private let headerTitleLabel = NSTextField(labelWithString: "")
+    private let headerTitleLabel = NSTextField(labelWithString: "目录")
     private let headerCountLabel = NSTextField(labelWithString: "")
     private let scrollView = NSScrollView()
-    private let thumbnailProvider = ThumbnailProvider()
     private var suppressSelectionCallback = false
 
     private let emptyTitleLabel = NSTextField(labelWithString: "打开一个文件夹开始")
     private let emptySubtitleLabel = NSTextField(labelWithString: "支持 HEIC、AVIF、JXL、RAW、Ultra HDR 等格式")
     private lazy var emptyStateStack = NSStackView(views: [emptyTitleLabel, emptySubtitleLabel])
 
+    private var folderTree: FolderTree?
     private var rootNode: BrowserNode?
     private var rootURL: URL?
     private var scope: FolderScope = .currentFolder
+    private(set) var allItems: [ImageItem] = []
     private var expandedPaths: Set<String> = []
-    private var nodeByURL: [URL: BrowserNode] = [:]
     private var nodeByPath: [String: BrowserNode] = [:]
-    /// 选中文件夹时不清空预览，记住最后查看的图片。
-    private var lastSelectedImage: ImageItem?
-    /// 当前选中的文件夹路径；重建树后用它还原文件夹选中（图片选中时为 nil）。
     private var selectedFolderPath: String?
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        let width = scrollView.contentView.bounds.width
+        guard width > 0, abs(outlineView.frame.width - width) > 0.5 else { return }
+        outlineView.frame = NSRect(
+            x: 0,
+            y: 0,
+            width: width,
+            height: max(outlineView.frame.height, scrollView.contentView.bounds.height)
+        )
+    }
 
     override func loadView() {
         view = NSView()
@@ -68,7 +75,7 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         outlineView.outlineTableColumn = column
         outlineView.headerView = nil
         outlineView.style = .sourceList
-        outlineView.rowHeight = 44
+        outlineView.rowHeight = 32
         outlineView.indentationPerLevel = 12
         outlineView.usesAlternatingRowBackgroundColors = false
         outlineView.allowsMultipleSelection = false
@@ -78,12 +85,6 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         outlineView.autoresizesOutlineColumn = true
         outlineView.dataSource = self
         outlineView.delegate = self
-        outlineView.onPreviousImage = { [weak self] in
-            self?.selectRelative(offset: -1)
-        }
-        outlineView.onNextImage = { [weak self] in
-            self?.selectRelative(offset: 1)
-        }
         outlineView.onTogglePlayback = { [weak self] in
             self?.onTogglePlayback?()
         }
@@ -159,8 +160,7 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         }
         self.rootURL = root
         self.scope = scope
-        self.items = items
-        headerTitleLabel.stringValue = root.lastPathComponent.isEmpty ? root.path : root.lastPathComponent
+        self.allItems = items
         headerCountLabel.stringValue = "\(items.count) 张"
 
         if items.isEmpty {
@@ -172,37 +172,30 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         rebuildTree(preservingSelection: true)
     }
 
-    /// 增量更新：结构没变时只刷新变化的行，变了才重建树（并保留展开与选中）。
+    /// 增量更新：只有目录结构变化时才重建；单纯改 mtime 由胶片条刷新缩略图。
     func applyDiff(_ newItems: [ImageItem], changedURLs: Set<URL>, root: URL, scope: FolderScope) {
-        let structureChanged = newItems.map(\.url) != items.map(\.url) || root != rootURL || scope != self.scope
-        if structureChanged {
-            setItems(newItems, root: root, scope: scope)
-            return
-        }
+        let structureChanged = newItems.map(\.url) != allItems.map(\.url)
+            || root != rootURL
+            || scope != self.scope
+        guard structureChanged else { return }
 
-        items = newItems
-        for url in changedURLs {
-            guard let node = nodeByURL[url], outlineView.row(forItem: node) >= 0 else { continue }
-            outlineView.reloadItem(node)
-        }
+        setItems(newItems, root: root, scope: scope)
     }
 
     func beginScanning() {
-        if items.isEmpty {
+        if allItems.isEmpty {
             showEmptyState(title: "正在扫描…", subtitle: "请稍候")
         }
     }
 
     func clear() {
-        items = []
+        allItems = []
+        folderTree = nil
         rootNode = nil
         rootURL = nil
-        nodeByURL.removeAll()
         nodeByPath.removeAll()
         expandedPaths.removeAll()
-        lastSelectedImage = nil
         selectedFolderPath = nil
-        headerTitleLabel.stringValue = ""
         headerCountLabel.stringValue = ""
         outlineView.deselectAll(nil)
         outlineView.reloadData()
@@ -211,46 +204,31 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
 
     // MARK: - 选中
 
-    var selectedItem: ImageItem? { lastSelectedImage }
-
-    func select(item: ImageItem, notify: Bool = true) {
-        guard let node = nodeByURL[item.url] ?? nodeByFileID(item.fileID) else { return }
-        select(node: node, notify: notify)
-    }
-
-    /// 在当前可见的图片序列里前后移动。
-    func selectRelative(offset: Int) {
-        guard !items.isEmpty else { return }
-        let currentIndex = lastSelectedImage.flatMap { image in
-            items.firstIndex { $0.url == image.url }
-        }
-        let target: Int
-        if let currentIndex {
-            target = min(max(currentIndex + offset, 0), items.count - 1)
-        } else {
-            target = offset >= 0 ? 0 : items.count - 1
-        }
-        select(item: items[target])
+    var selectedFolderURL: URL? {
+        guard let selectedFolderPath, let node = nodeByPath[selectedFolderPath] else { return rootURL }
+        return node.folderURL
     }
 
     func focus() {
         view.window?.makeFirstResponder(outlineView)
     }
 
-    func clearThumbnailCache() {
-        thumbnailProvider.removeAll()
+    /// 选中指定目录（用于菜单或外部恢复）。
+    func selectFolder(at url: URL) {
+        let target = url.standardizedFileURL.resolvingSymlinksInPath().path
+        guard let node = nodeByPath.values.first(where: {
+            $0.folderURL.standardizedFileURL.resolvingSymlinksInPath().path == target
+        }) else { return }
+        select(node: node, notify: true)
     }
 
-    func thumbnailCacheSize(completion: @escaping (Int64) -> Void) {
-        thumbnailProvider.diskCacheSize(completion: completion)
+    #if DEBUG
+    /// 调试用：按标题选中目录，便于脚本化检查胶片条。
+    func debugSelectFolder(titled title: String) {
+        guard let node = nodeByPath.values.first(where: { $0.title == title }) else { return }
+        select(node: node, notify: true)
     }
-
-    func clearThumbnailDiskCache(completion: @escaping (Int64) -> Void) {
-        thumbnailProvider.clearDiskCache { [weak self] released in
-            self?.outlineView.reloadData()
-            completion(released)
-        }
-    }
+    #endif
 
     // MARK: - 树构建
 
@@ -262,25 +240,20 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         }
 
         captureExpansionState()
-        let previousSelection = preservingSelection ? (lastSelectedImage ?? selectedItem) : nil
         let previousFolderPath = preservingSelection ? selectedFolderPath : nil
         let savedExpanded = expandedPaths
         let scrollOrigin = scrollView.contentView.bounds.origin
 
-        let node = BrowserTreeBuilder.build(items: items, root: root, scope: scope)
-        rootNode = node
-        indexNodes(node)
-
-        // items 以树顺序为准，保证「上一张/下一张」与视觉顺序一致
-        var imageNodes: [BrowserNode] = []
-        node.collectImages(into: &imageNodes)
-        items = imageNodes.compactMap(\.imageItem)
-        headerCountLabel.stringValue = "\(items.count) 张"
+        let tree = BrowserTreeBuilder.build(items: allItems, root: root, scope: scope)
+        folderTree = tree
+        rootNode = tree.rootNode
+        indexNodes(tree.rootNode)
 
         suppressSelectionCallback = true
         outlineView.reloadData()
 
-        // 还原展开状态；首次加载保持全折叠，让目录结构先呈现出来
+        // 根目录始终展开，子目录沿用上次的展开状态
+        outlineView.expandItem(tree.rootNode)
         if !savedExpanded.isEmpty {
             for path in savedExpanded.sorted(by: { $0.count < $1.count }) {
                 if let target = nodeByPath[path] {
@@ -290,13 +263,9 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         }
         suppressSelectionCallback = false
 
-        if let previousFolderPath, let folderNode = nodeByPath[previousFolderPath] {
-            select(node: folderNode, notify: false)
-        } else if let previousSelection {
-            select(item: previousSelection, notify: false)
-        } else if let first = items.first {
-            select(item: first, notify: false)
-        }
+        let target = previousFolderPath.flatMap { nodeByPath[$0] } ?? tree.rootNode
+        select(node: target, notify: false)
+        notifyFolderSelection(target)
 
         scrollView.contentView.scroll(to: scrollOrigin)
         scrollView.reflectScrolledClipView(scrollView.contentView)
@@ -311,30 +280,22 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         }
         var expanded = Set<String>()
         func walk(_ node: BrowserNode) {
-            if node.isFolder, node !== rootNode, outlineView.isItemExpanded(node) {
+            if node !== rootNode, !node.children.isEmpty, outlineView.isItemExpanded(node) {
                 expanded.insert(node.relativePath)
             }
-            for child in node.children where child.isFolder {
+            for child in node.children {
                 walk(child)
             }
         }
         walk(rootNode)
         expandedPaths = expanded
     }
+
     private func indexNodes(_ node: BrowserNode) {
-        if node.isFolder {
-            nodeByPath[node.relativePath] = node
-        } else if let item = node.imageItem {
-            nodeByURL[item.url] = node
-        }
+        nodeByPath[node.relativePath] = node
         for child in node.children {
             indexNodes(child)
         }
-    }
-
-    private func nodeByFileID(_ fileID: Data?) -> BrowserNode? {
-        guard let fileID else { return nil }
-        return nodeByURL.values.first { $0.imageItem?.fileID == fileID }
     }
 
     private func select(node: BrowserNode, notify: Bool) {
@@ -346,23 +307,21 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         outlineView.scrollRowToVisible(row)
         suppressSelectionCallback = false
-        if let item = node.imageItem {
-            lastSelectedImage = item
-            selectedFolderPath = nil
-        } else {
-            // 文件夹选中时预览的图片保持不变，不覆盖 lastSelectedImage
-            selectedFolderPath = node.relativePath
-        }
+        selectedFolderPath = node.relativePath
     }
 
-    /// 展开祖先目录，让节点可见（根节点本身不在列表里，跳过）。
+    /// 展开祖先目录，让节点可见；节点自身保持原来的展开状态。
     private func reveal(_ node: BrowserNode) {
-        for ancestor in node.ancestorsIncludingSelf where ancestor.isFolder {
-            guard ancestor !== rootNode else { continue }
+        for ancestor in node.ancestorsIncludingSelf.dropLast() where !ancestor.children.isEmpty {
             if !outlineView.isItemExpanded(ancestor) {
                 outlineView.expandItem(ancestor)
             }
         }
+    }
+
+    private func notifyFolderSelection(_ node: BrowserNode) {
+        let images = folderTree?.directImages[node.folderURL] ?? []
+        onSelectFolder?(node.folderURL, images, node.descendantCount)
     }
 
     // MARK: - NSOutlineViewDataSource
@@ -371,66 +330,36 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         if let node = item as? BrowserNode {
             return node.children.count
         }
-        return rootNode?.children.count ?? 0
+        return rootNode == nil ? 0 : 1
     }
 
     func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
         if let node = item as? BrowserNode {
             return node.children[index]
         }
-        guard let rootNode else { return BrowserNode(kind: .folder(URL(fileURLWithPath: "/")), title: "") }
-        return rootNode.children[index]
+        guard let rootNode else { return BrowserNode(folderURL: URL(fileURLWithPath: "/"), title: "") }
+        return rootNode
     }
 
     func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
-        (item as? BrowserNode)?.isFolder ?? false
+        !((item as? BrowserNode)?.children.isEmpty ?? true)
     }
 
     // MARK: - NSOutlineViewDelegate
 
-    func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
-        (item as? BrowserNode)?.isFolder == true ? 32 : 44
-    }
-
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         guard let node = item as? BrowserNode else { return nil }
-
-        if node.isFolder {
-            let cell = (outlineView.makeView(withIdentifier: FolderCellView.identifier, owner: self) as? FolderCellView)
-                ?? FolderCellView(frame: .zero)
-            cell.configure(with: node)
-            return cell
-        }
-
-        guard let imageItem = node.imageItem else { return nil }
-        let cell = (outlineView.makeView(withIdentifier: ImageCellView.identifier, owner: self) as? ImageCellView)
-            ?? ImageCellView(frame: .zero)
-        cell.configure(with: imageItem)
-
-        thumbnailProvider.thumbnail(for: imageItem, maxPixelSize: 96) { [weak cell] image in
-            guard let cell else { return }
-            cell.setThumbnail(image, for: imageItem.url)
-        }
+        let cell = (outlineView.makeView(withIdentifier: FolderCellView.identifier, owner: self) as? FolderCellView)
+            ?? FolderCellView(frame: .zero)
+        cell.configure(with: node)
         return cell
     }
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
         guard !suppressSelectionCallback else { return }
         guard let node = outlineView.item(atRow: outlineView.selectedRow) as? BrowserNode else { return }
-
-        guard let item = node.imageItem else {
-            // 选中文件夹：直接跳到它内部的第一张图（本目录优先，没有才进子目录）。
-            // 选中行仍停在文件夹上，方便继续用 ←/→ 折叠展开。
-            selectedFolderPath = node.relativePath
-            if let first = node.firstImageNode?.imageItem {
-                lastSelectedImage = first
-                onSelect?(first)
-            }
-            return
-        }
-        selectedFolderPath = nil
-        lastSelectedImage = item
-        onSelect?(item)
+        selectedFolderPath = node.relativePath
+        notifyFolderSelection(node)
     }
 
     // MARK: - 空状态

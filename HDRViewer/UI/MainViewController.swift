@@ -15,6 +15,10 @@ final class MainViewController: NSViewController {
     private var prefetchDirection = 1
     private let recentFolders = RecentFoldersStore()
     private let folderWatcher = FolderWatcher()
+    private let folderMemory = FolderMemory()
+    private var currentFolderURL: URL?
+    private var currentFolderItems: [ImageItem] = []
+    private var currentImage: ImageItem?
     private lazy var sidebarContainer = SidebarContainerViewController(
         treeViewController: browserViewController,
         metadataPanel: metadataPanel
@@ -141,10 +145,22 @@ final class MainViewController: NSViewController {
             splitView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
 
-        browserViewController.onSelect = { [weak self] item in
-            self?.loadImage(item)
+        browserViewController.onSelectFolder = { [weak self] url, images, total in
+            self?.folderDidChange(url, images: images, descendantCount: total)
         }
-        // 键盘导航统一交给文件列表；点击图像时把焦点还回列表。
+        filmstripViewController.onSelectImage = { [weak self] item in
+            self?.showImage(item)
+        }
+        filmstripViewController.onTogglePlayback = { [weak self] in
+            self?.imageViewController.togglePlayback()
+        }
+        filmstripViewController.onPreviousFrame = { [weak self] in
+            self?.imageViewController.stepFrame(by: -1)
+        }
+        filmstripViewController.onNextFrame = { [weak self] in
+            self?.imageViewController.stepFrame(by: 1)
+        }
+        // 键盘导航先统一交给目录树；点击图像时把焦点还回列表。
         imageViewController.onActivate = { [weak self] in
             self?.browserViewController.focus()
         }
@@ -200,7 +216,7 @@ final class MainViewController: NSViewController {
         refreshButton.isEnabled = true
         recentFolders.add(url)
         rebuildRecentMenu()
-        browserViewController.clearThumbnailCache()
+        filmstripViewController.removeAllThumbnails()
         folderWatcher.start(url: url)
         startScan(preserveSelection: false)
     }
@@ -259,7 +275,7 @@ final class MainViewController: NSViewController {
         UserDefaults.standard.set(enabled, forKey: DecodePreferences.selfFusionKey)
         NSLog("[HDRViewer] self fusion \(enabled ? "on" : "off")")
 
-        if let item = browserViewController.selectedItem {
+        if let item = currentImage {
             loadImage(item)
         }
     }
@@ -285,7 +301,7 @@ final class MainViewController: NSViewController {
         let text = value > 0 ? "长边 ≤ \(value)" : "全尺寸"
         showTransientStatus("大图解码 \(text)")
 
-        if let item = browserViewController.selectedItem {
+        if let item = currentImage {
             loadImage(item)
         }
     }
@@ -294,20 +310,20 @@ final class MainViewController: NSViewController {
     func clearThumbnailCache() {
         guard let window = view.window else { return }
 
-        browserViewController.thumbnailCacheSize { [weak self] bytes in
+        filmstripViewController.thumbnailCacheSize { [weak self] bytes in
             guard let self else { return }
             let sizeText = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
 
             let alert = NSAlert()
             alert.messageText = "清理缩略图缓存？"
-            alert.informativeText = "当前占用 \(sizeText)。清理后列表缩略图会重新生成，原图不受影响。"
+            alert.informativeText = "当前占用 \(sizeText)。清理后胶片条缩略图会重新生成，原图不受影响。"
             alert.addButton(withTitle: "清理")
             alert.addButton(withTitle: "取消")
 
             alert.beginSheetModal(for: window) { [weak self] response in
                 guard response == .alertFirstButtonReturn, let self else { return }
 
-                self.browserViewController.clearThumbnailDiskCache { released in
+                self.filmstripViewController.clearThumbnailDiskCache { released in
                     let freedText = ByteCountFormatter.string(fromByteCount: released, countStyle: .file)
                     self.showTransientStatus("已清理缩略图缓存 \(freedText)")
                     NSLog("[HDRViewer] thumbnail cache cleared by user: \(released) bytes")
@@ -328,17 +344,32 @@ final class MainViewController: NSViewController {
         imageViewController.stepFrame(by: 1)
     }
 
+    #if DEBUG
+    /// 调试用：按标题选中目录。
+    func debugSelectFolder(titled title: String) {
+        NSLog("[HDRViewer] uiScript folder \(title)")
+        browserViewController.debugSelectFolder(titled: title)
+    }
+
+    /// 调试用：按文件名选中当前目录里的一张图。
+    func debugSelectImage(named name: String) {
+        NSLog("[HDRViewer] uiScript image \(name) candidates=\(currentFolderItems.map { $0.url.lastPathComponent })")
+        guard let item = currentFolderItems.first(where: { $0.url.lastPathComponent == name }) else { return }
+        filmstripViewController.select(item: item)
+    }
+    #endif
+
     /// 折叠/展开胶片条（供菜单与调试使用）。
     func toggleFilmstrip() {
         contentContainer.toggleFilmstrip()
     }
 
     func selectPreviousImage() {
-        browserViewController.selectRelative(offset: -1)
+        filmstripViewController.selectRelative(offset: -1)
     }
 
     func selectNextImage() {
-        browserViewController.selectRelative(offset: 1)
+        filmstripViewController.selectRelative(offset: 1)
     }
 
     @objc private func scopeChanged(_ sender: NSSegmentedControl) {
@@ -363,10 +394,12 @@ final class MainViewController: NSViewController {
         loader.cancelPrefetch()
         scanGeneration &+= 1
         let generation = scanGeneration
-        let previous = preserveSelection ? browserViewController.selectedItem : nil
-
         if !preserveSelection {
             browserViewController.clear()
+            filmstripViewController.clear()
+            currentFolderURL = nil
+            currentFolderItems = []
+            currentImage = nil
             imageViewController.clear()
             metadataPanel.clear()
         }
@@ -384,19 +417,8 @@ final class MainViewController: NSViewController {
             self.browserViewController.setItems(result.items, root: rootURL, scope: scope)
             self.updateStatus(count: result.items.count)
 
-            // 文件监听触发的重扫优先保留当前查看的图像，避免每次变更都重新解码。
-            if let previous, let restored = result.items.first(where: { $0.url == previous.url }) {
-                let changed = restored.modificationDate != previous.modificationDate
-                self.browserViewController.select(item: restored, notify: false)
-                if changed {
-                    self.loadImage(restored)
-                }
-            } else if let first = result.items.first {
-                self.browserViewController.select(item: first)
-            } else {
-                self.metadataPanel.clear()
-                self.imageViewController.showMessage("这个文件夹里没有可显示的图像")
-            }
+            // setItems 会重建目录树并回调 folderDidChange，
+            // 由它恢复「上次那张」或首张；同一张图不会重复解码。
 
             if self.pendingRescan {
                 self.pendingRescan = false
@@ -419,7 +441,7 @@ final class MainViewController: NSViewController {
 
         let workItem = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            self.updateStatus(count: self.browserViewController.items.count)
+            self.updateStatus(count: self.browserViewController.allItems.count)
         }
         statusResetWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: workItem)
@@ -465,7 +487,7 @@ final class MainViewController: NSViewController {
             return
         }
 
-        let currentItems = browserViewController.items
+        let currentItems = browserViewController.allItems
         var itemsByURL = Dictionary(currentItems.map { ($0.url, $0) }, uniquingKeysWith: { first, _ in first })
 
         // 目录改名：按前缀迁移已有项，内容和缩略图都沿用。
@@ -510,28 +532,72 @@ final class MainViewController: NSViewController {
 
         NSLog("[HDRViewer] diff applied items=\(newItems.count) removals=\(diff.removals.count) prefixes=\(diff.removedDirectoryPrefixes.count) moves=\(diff.moves.count) upserts=\(diff.upserts.count)")
 
-        let previous = browserViewController.selectedItem
-        let previousChanged = previous.map { changedURLs.contains($0.url) } ?? false
-
         browserViewController.applyDiff(newItems, changedURLs: changedURLs, root: rootURL, scope: scope)
         updateStatus(count: newItems.count)
+    }
 
-        if let selected = browserViewController.selectedItem {
-            if selected.url == previous?.url {
-                if previousChanged { loadImage(selected) }
-            } else if let previous, selected.fileID == previous.fileID {
-                // 文件只是被改名/移动，画面不变，只更新 HUD 路径。
-                imageViewController.updateFileName(selected.displayPath)
-                metadataPanel.updateFileName(selected.displayPath)
-            }
-        } else if let first = newItems.first {
-            browserViewController.select(item: first)
-        } else {
-            // 列表被删空时清掉旧纹理，避免残留上一张图像。
+    // MARK: - 目录与图像切换
+
+    /// 目录树选中变化：胶片条换一组图，并回到该目录上次查看的那张。
+    private func folderDidChange(_ url: URL, images: [ImageItem], descendantCount: Int) {
+        currentFolderURL = url
+        currentFolderItems = images
+
+        let name = url.lastPathComponent.isEmpty ? url.path : url.lastPathComponent
+        let emptyHint = descendantCount > 0
+            ? "本目录没有直接图片，\(descendantCount) 张在子目录"
+            : "这个目录没有图片"
+
+        let preferred = folderMemory.preferredImage(in: url, from: images)
+        filmstripViewController.configure(
+            folderName: name,
+            images: images,
+            selected: preferred,
+            emptyHint: emptyHint
+        )
+
+        guard let preferred else {
+            loadWorkItem?.cancel()
+            loadingWorkItem?.cancel()
+            loader.cancelPrefetch()
+            currentImage = nil
             imageViewController.clear()
             metadataPanel.clear()
-            imageViewController.showMessage("这个文件夹里没有可显示的图像")
+            imageViewController.showMessage(emptyHint)
+            return
         }
+
+        showImage(preferred)
+    }
+
+    /// 显示一张图：同一张不重复解码，改名只更新路径，其余走正常加载。
+    private func showImage(_ item: ImageItem) {
+        if let current = currentImage {
+            if item.url == current.url, item.modificationDate == current.modificationDate {
+                filmstripViewController.select(item: item, notify: false)
+                return
+            }
+            if let fileID = item.fileID, fileID == current.fileID,
+               item.modificationDate == current.modificationDate {
+                // 只是改名/移动，画面不变
+                currentImage = item
+                remember(item)
+                filmstripViewController.select(item: item, notify: false)
+                imageViewController.updateFileName(item.displayPath)
+                metadataPanel.updateFileName(item.displayPath)
+                return
+            }
+        }
+
+        currentImage = item
+        remember(item)
+        filmstripViewController.select(item: item, notify: false)
+        loadImage(item)
+    }
+
+    private func remember(_ item: ImageItem) {
+        guard let folder = currentFolderURL else { return }
+        folderMemory.remember(item, in: folder, images: currentFolderItems)
     }
 
     private func loadImage(_ item: ImageItem) {
@@ -602,7 +668,7 @@ final class MainViewController: NSViewController {
 
     /// 预读移动方向上的 3 张，再带一张反方向；不再等待 250ms，立即开始。
     private func prefetchAround(_ item: ImageItem) {
-        let items = browserViewController.items
+        let items = currentFolderItems
         guard let index = items.firstIndex(where: { $0.url == item.url }) else { return }
 
         let ahead = 3
@@ -628,7 +694,7 @@ final class MainViewController: NSViewController {
         defer { lastRequestedURL = item.url }
         guard let previous = lastRequestedURL, previous != item.url else { return }
 
-        let items = browserViewController.items
+        let items = currentFolderItems
         guard let oldIndex = items.firstIndex(where: { $0.url == previous }),
               let newIndex = items.firstIndex(where: { $0.url == item.url })
         else { return }

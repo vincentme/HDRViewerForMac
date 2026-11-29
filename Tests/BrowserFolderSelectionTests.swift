@@ -1,0 +1,94 @@
+import XCTest
+
+/// 目录树选中语义：选了目录就把该目录的直接图片交给胶片条。
+final class BrowserFolderSelectionTests: XCTestCase {
+    private let root = URL(fileURLWithPath: "/tmp/tree-root")
+
+    private func item(_ displayPath: String) -> ImageItem {
+        ImageItem(
+            url: root.appendingPathComponent(displayPath),
+            displayPath: displayPath,
+            modificationDate: nil,
+            fileID: nil
+        )
+    }
+
+    private func makeController() -> BrowserViewController {
+        let controller = BrowserViewController()
+        _ = controller.view
+        return controller
+    }
+
+    func testInitialSelectionIsRootWithItsDirectImages() {
+        let controller = makeController()
+        var received: [(URL, [String], Int)] = []
+        controller.onSelectFolder = { url, images, total in
+            received.append((url, images.map(\.displayPath), total))
+        }
+
+        controller.setItems(
+            [
+                item("a.png"),
+                item("b.jpg"),
+                item("sub/c.heic"),
+                item("sub/nested/d.jxl"),
+                item("sub2/e.gif")
+            ],
+            root: root,
+            scope: .recursive
+        )
+
+        XCTAssertEqual(received.count, 1)
+        XCTAssertEqual(received[0].0, root)
+        XCTAssertEqual(received[0].1, ["a.png", "b.jpg"], "根目录只交出自己的图")
+        XCTAssertEqual(received[0].2, 5, "第三项是含子目录总数")
+
+        // 根行可见，根展开后是 sub / sub2，树里没有图片行
+        XCTAssertEqual(controller.outlineView.numberOfRows, 3)
+        XCTAssertEqual((controller.outlineView.item(atRow: 0) as? BrowserNode)?.title, "tree-root")
+    }
+
+    func testSelectingFolderEmitsItsDirectImages() {
+        let controller = makeController()
+        var received: [(URL, [String], Int)] = []
+        controller.onSelectFolder = { url, images, total in
+            received.append((url, images.map(\.displayPath), total))
+        }
+
+        controller.setItems(
+            [
+                item("a.png"),
+                item("sub/c.heic"),
+                item("sub/nested/d.jxl"),
+                item("sub2/e.gif")
+            ],
+            root: root,
+            scope: .recursive
+        )
+
+        controller.selectFolder(at: root.appendingPathComponent("sub", isDirectory: true))
+
+        let last = received.last
+        XCTAssertEqual(last?.0, root.appendingPathComponent("sub", isDirectory: true))
+        XCTAssertEqual(last?.1, ["sub/c.heic"], "sub 自己的图，不含 nested")
+        XCTAssertEqual(last?.2, 2, "sub 含子目录共 2 张")
+        XCTAssertEqual(controller.selectedFolderURL, root.appendingPathComponent("sub", isDirectory: true))
+
+        // 选中目录只展开祖先，不强行展开目录自身
+        XCTAssertEqual(controller.outlineView.numberOfRows, 3)
+    }
+
+    func testChangingRootResetsSelectionToNewRoot() {
+        let controller = makeController()
+        var received: [String] = []
+        controller.onSelectFolder = { url, _, _ in
+            received.append(url.lastPathComponent)
+        }
+
+        controller.setItems([item("a.png"), item("sub/c.heic")], root: root, scope: .recursive)
+        controller.selectFolder(at: root.appendingPathComponent("sub", isDirectory: true))
+        controller.setItems([item("a.png")], root: root, scope: .currentFolder)
+
+        XCTAssertEqual(received, ["tree-root", "sub", "tree-root"], "换范围后回到根目录")
+    }
+}
