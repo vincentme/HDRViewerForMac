@@ -144,7 +144,14 @@ enum GainMapFusion {
     }
 
     /// 工程没有 Metal Toolchain，无法产出 metallib，这里用 Core Image 内核语言在运行时编译。
-    private static let kernel: CIColorKernel? = CIColorKernel(source: kernelSource)
+    /// 编译失败必须留痕：否则 `apply` 只会返回 nil，表现为「静默回退 ImageIO」。
+    private static let kernel: CIColorKernel? = {
+        guard let kernel = CIColorKernel(source: kernelSource) else {
+            NSLog("[HDRViewer] GainMapFusion 内核编译失败，增益图自融合会回退 ImageIO")
+            return nil
+        }
+        return kernel
+    }()
 
     private static let kernelSource = """
     kernel vec4 fuseGainMap(__sample base, __sample gain,
