@@ -1306,8 +1306,8 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | EDR 输出 | 完成 | `CAMetalLayer`、`extendedLinearITUR_2020`、`rgba16Float` |
 | Tone mapping | 完成 | 亮度域 shoulder；SDR 内容直接输出；HDR 内容按显示 headroom 压缩 |
 | 缩略图 | 完成 | 异步生成 + `NSCache`；JXL 走系统 Quick Look，其他走 ImageIO；带 EXIF 方向 |
-| 缩略图缓存 | 完成 | `NSCache` 上限 600 张 / 256MB（按像素字节计 cost）；key 为 `路径 + mtime`；切换文件夹清空，刷新保留 |
-| 文件夹监听 | 完成 | FSEvents 递归监听当前根目录，0.3 秒去抖；变更后重扫并保留当前查看的图像 |
+| 缩略图缓存 | 完成 | 内存 `NSCache` 上限 600 张 / 256MB（按像素字节计 cost）；磁盘缓存 key 为 `路径 + mtime + 尺寸`，上限 512MB，超过后裁到 256MB，60 天过期 |
+| 文件夹监听 | 完成 | FSEvents 递归监听当前根目录，0.3 秒去抖，按事件路径增量更新列表；只在当前图像内容变化时重新解码 |
 | 空状态 | 完成 | 未打开文件夹、扫描中、无匹配图像三种提示 |
 | 最近文件夹 | 完成 | `UserDefaults` 持久化，顶部“最近”下拉 |
 | 刷新 / 键盘 | 完成 | 刷新按钮、`Cmd+R`；←/→ 上一张/下一张；↑/↓ 不切换图像；点击图像焦点回列表 |
@@ -1329,6 +1329,8 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 - 普通 JPEG 回归通过，仍走 ImageIO 路径。
 - JXL 缩略图：由 `QLThumbnailGenerator` 生成 96px 缩略图（与 `qlmanage -t` 同源），列表不再显示占位图。
 - FSEvents：向已打开目录新增 / 删除 / 修改文件都会触发重扫；只有当前查看文件的 mtime 变化时才重新解码，其他文件变更不动画面。
+- FSEvents 增量：事件只解析涉及到的路径，不再整目录枚举；当前文件夹模式的新增/删除、递归模式的新增文件、新增目录补扫、整目录删除均已验证，列表按 URL diff 增删行并保留选中项。
+- 缩略图磁盘缓存：写入 `~/Library/Caches/com.yunlu.HDRViewer/Thumbnails`；二次启动命中磁盘后不再重写文件，也不再调用 Quick Look。
 - 空状态：启动未选目录显示“打开一个文件夹开始”，空目录显示“没有找到可显示的图像”，扫描期间显示“正在扫描…”。
 - 源码依赖构建通过：vcpkg `arm64-osx-min15` 编译的 libjxl / brotli / highway / lcms / libjpeg-turbo 以及 libultrahdr 全部为 `minos 15.0`。
 - App 二进制只引用 `@rpath/libjxl*`、`@rpath/libuhdr*`；运行时从 `HDRViewer.app/Contents/Frameworks` 加载，不再依赖 `/opt/homebrew`。
@@ -1351,6 +1353,10 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 | JXL HDR 丢失 | `JxlDecoderSetPreferredColorProfile` 在无 CMS 时返回错误，像素仍是 PQ 编码却被当成线性 BT.2020 | 保留原始 PQ/HLG 编码，用 `CGColorSpace.itur_2100_PQ`/`HLG` 创建 CIImage，由 Core Image 转线性 |
 | JXL 打开慢 | 在 Swift 输出回调里逐像素降采样，77MP 从约 0.5 秒拖到约 10 秒 | 去掉逐像素回调，全量解码后交给 Core Image/Metal 缩放 |
 | 部署目标 15.0 与 Homebrew 依赖 27.x 不一致 | Homebrew libjxl/libultrahdr 的 `minos` 为 27.2/27.0 | vcpkg 自定义 triplet `arm64-osx-min15` 源码编译全部依赖，libultrahdr 单独按 15.0 编译；部署目标恢复 15.0 |
+| 增量更新把已存在文件当成新文件 | FSEvents 回调没带路径（未加 `kFSEventStreamCreateFlagUseCFTypes`），且 `/tmp` 与 `/private/tmp` 两种写法混用 | 打开 `UseCFTypes` 解析路径；根目录用 `canonicalPathKey` 取真实路径，事件路径按前缀归一后再与列表项比对 |
+| 递归模式子目录项显示成纯文件名 | `standardizedFileURL` 不展开 `/tmp`，和目录枚举返回的 `/private/tmp` 前缀对不上 | 相对路径直接比较真实路径，不再二次 standardize |
+| 窗口每次启动都是 900×600 | 给 `contentViewController` 赋值时窗口会收缩到视图 fitting size（即 `minSize`），而 autosave 在此之前已经设置 | 先设置 `contentViewController`，再 `setContentSize`、`center`、`setFrameUsingName` 和 `setFrameAutosaveName` |
+| 删空文件夹后残留上一张图像、提示文字看不见 | 增量路径只显示提示文本，没有清纹理；提示用的动态灰色在黑色背景上不可见 | 列表清空时先 `clear()`；图像区提示文字固定为浅色 |
 
 ### 15.4 当前限制
 
@@ -1359,15 +1365,15 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 - **RAW**：content headroom 暂按 4.0 估计，尚未按实际高光统计；`CIRAWFilter` 的解码质量/速度依赖系统版本。
 - **增益图**：JPEG Ultra HDR 用 libultrahdr；ISO 21496-1 自融合、Apple HEIF/AVIF gain map 仍依赖 ImageIO。
 - **依赖分发**：libjxl / libultrahdr 已用源码编到 `minos 15.0` 并嵌入 `Contents/Frameworks`；当前只编了 arm64，尚未做 universal、签名和公证。
-- **浏览体验**：FSEvents 变更后仍是一次性全量重扫（未做增量 diff），超大目录会有短暂占用；缩略图缓存只在内存，重启后重新生成。
+- **浏览体验**：FSEvents 只对文件事件做增量；递归模式下目录级事件会补扫该子树，重命名目录依赖「旧路径删除 + 新路径新增」两条事件。缩略图磁盘缓存只按容量/时间淘汰，没有按目录清理的入口。
 - **沙盒**：M0 关闭 App Sandbox；发布前需要 security-scoped bookmark。
 - **Metal Toolchain**：当前命令行 `xcrun metal` 仍报缺失，shader 使用 `device.makeLibrary(source:)` 运行时编译；工程不依赖 `.metal` 编译阶段。
-- **扫描**：一次性扫描完成后刷新列表，尚未做增量更新和进度 UI；`ScanTask` 已支持取消。
+- **扫描**：首次打开和手动刷新仍是一次性全量扫描；`ScanTask` 已支持取消，暂未做进度 UI。
 - **测试**：还没有 XCTest / golden image 测试。
 
 ### 15.5 下一步
 
-1. 扫描改为按 FSEvents 事件做增量 diff，并给缩略图加磁盘缓存。
+1. 补全目录重命名的增量处理，并给缩略图磁盘缓存加手动清理入口。
 2. 实现 ISO 21496-1 gain map 自融合，加入 headroom 调试面板和 golden tests。
 3. 接入 EXR / DPX / PFM / JPEG 2000，评估 OpenImageIO。
 4. 开启 App Sandbox，处理 universal 二进制、签名、公证和分发。

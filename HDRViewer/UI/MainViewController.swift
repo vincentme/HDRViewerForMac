@@ -22,6 +22,9 @@ final class MainViewController: NSViewController {
 
     private var scanTask: ScanTask?
     private var scanGeneration: UInt64 = 0
+    private var isScanning = false
+    private var pendingRescan = false
+    private var lastSkippedCount = 0
     private var rootURL: URL?
     private var scope: FolderScope = .currentFolder
 
@@ -117,8 +120,8 @@ final class MainViewController: NSViewController {
         imageViewController.onActivate = { [weak self] in
             self?.browserViewController.focus()
         }
-        folderWatcher.onChange = { [weak self] in
-            self?.handleFolderChange()
+        folderWatcher.onChange = { [weak self] change in
+            self?.handleFolderChange(change)
         }
         imageViewController.clear()
     }
@@ -248,13 +251,15 @@ final class MainViewController: NSViewController {
         statusLabel.stringValue = "扫描中…"
         NSLog("[HDRViewer] scan \(rootURL.path) mode=\(scope == .currentFolder ? "current" : "recursive")")
 
+        isScanning = true
         scanTask = scanner.scan(root: rootURL, scope: scope) { [weak self] result in
             guard let self, self.scanGeneration == generation else { return }
 
+            self.isScanning = false
+            self.lastSkippedCount = result.skippedCount
             NSLog("[HDRViewer] scan done items=\(result.items.count) skipped=\(result.skippedCount)")
             self.browserViewController.setItems(result.items)
-            let suffix = result.skippedCount > 0 ? "，跳过 \(result.skippedCount) 项" : ""
-            self.statusLabel.stringValue = "\(result.items.count) 张\(suffix)"
+            self.updateStatus(count: result.items.count)
 
             // 文件监听触发的重扫优先保留当前查看的图像，避免每次变更都重新解码。
             if let previous, let restored = result.items.first(where: { $0.url == previous.url }) {
@@ -268,15 +273,98 @@ final class MainViewController: NSViewController {
             } else {
                 self.imageViewController.showMessage("这个文件夹里没有可显示的图像")
             }
+
+            if self.pendingRescan {
+                self.pendingRescan = false
+                self.startScan()
+            }
         }
 
         browserViewController.focus()
     }
 
-    private func handleFolderChange() {
+    private func updateStatus(count: Int) {
+        let suffix = lastSkippedCount > 0 ? "，跳过 \(lastSkippedCount) 项" : ""
+        statusLabel.stringValue = "\(count) 张\(suffix)"
+    }
+
+    private func handleFolderChange(_ change: FolderChange) {
         guard let rootURL else { return }
-        NSLog("[HDRViewer] FSEvents change \(rootURL.path)")
-        startScan()
+
+        if change.needsFullRescan {
+            NSLog("[HDRViewer] FSEvents full rescan events=\(change.paths.count)")
+            if isScanning {
+                pendingRescan = true
+            } else {
+                startScan()
+            }
+            return
+        }
+
+        // 扫描过程中列表还是半成品，先记账，等这次扫描结束再重扫。
+        guard !isScanning else {
+            pendingRescan = true
+            return
+        }
+
+        scanGeneration &+= 1
+        let generation = scanGeneration
+        NSLog("[HDRViewer] FSEvents diff events=\(change.paths.count)")
+
+        scanner.diff(paths: change.paths, root: rootURL, scope: scope) { [weak self] diff in
+            guard let self, self.scanGeneration == generation else { return }
+            self.apply(diff)
+        }
+    }
+
+    /// 用 diff 结果更新列表，只有当前查看的文件内容变化时才重新解码。
+    private func apply(_ diff: FolderDiff) {
+        guard !diff.removals.isEmpty || !diff.removedDirectoryPrefixes.isEmpty || !diff.upserts.isEmpty else {
+            return
+        }
+
+        let currentItems = browserViewController.items
+        var itemsByURL = Dictionary(currentItems.map { ($0.url, $0) }, uniquingKeysWith: { first, _ in first })
+
+        for url in diff.removals {
+            itemsByURL.removeValue(forKey: url)
+        }
+        if !diff.removedDirectoryPrefixes.isEmpty {
+            itemsByURL = itemsByURL.filter { entry in
+                !diff.removedDirectoryPrefixes.contains { entry.key.path.hasPrefix($0 + "/") }
+            }
+        }
+
+        var changedURLs = Set<URL>()
+        for item in diff.upserts {
+            if let old = itemsByURL[item.url], old != item {
+                changedURLs.insert(item.url)
+            }
+            itemsByURL[item.url] = item
+        }
+
+        let newItems = itemsByURL.values.sorted(by: FolderScanner.isOrderedBefore)
+        guard newItems != currentItems else { return }
+
+        NSLog("[HDRViewer] diff applied items=\(newItems.count) removals=\(diff.removals.count) prefixes=\(diff.removedDirectoryPrefixes.count) upserts=\(diff.upserts.count)")
+
+        let previous = browserViewController.selectedItem
+        let previousChanged = previous.map { changedURLs.contains($0.url) } ?? false
+
+        browserViewController.applyDiff(newItems, changedURLs: changedURLs)
+        updateStatus(count: newItems.count)
+
+        if let selected = browserViewController.selectedItem {
+            if selected.url == previous?.url, previousChanged {
+                loadImage(selected)
+            }
+        } else if let first = newItems.first {
+            browserViewController.select(item: first)
+        } else {
+            // 列表被删空时清掉旧纹理，避免残留上一张图像。
+            imageViewController.clear()
+            imageViewController.showMessage("这个文件夹里没有可显示的图像")
+        }
     }
 
     private func loadImage(_ item: ImageItem) {

@@ -28,7 +28,8 @@ final class ImageViewController: NSViewController {
         view.addSubview(hud)
 
         messageLabel.translatesAutoresizingMaskIntoConstraints = false
-        messageLabel.textColor = .secondaryLabelColor
+        // 图像区背景恒为黑色，提示文字必须固定为浅色，否则在空状态下不可见。
+        messageLabel.textColor = NSColor.white.withAlphaComponent(0.8)
         messageLabel.font = .systemFont(ofSize: 13)
         messageLabel.alignment = .center
         messageLabel.maximumNumberOfLines = 0

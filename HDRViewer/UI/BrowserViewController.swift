@@ -84,6 +84,53 @@ final class BrowserViewController: NSViewController, NSTableViewDataSource, NSTa
         }
     }
 
+    /// 增量应用 FSEvents 带来的变化：只增删受影响的行动，并尽量保留选中项。
+    func applyDiff(_ newItems: [ImageItem], changedURLs: Set<URL>) {
+        let oldItems = items
+        guard !oldItems.isEmpty, !newItems.isEmpty else {
+            setItems(newItems)
+            return
+        }
+
+        let oldByURL = Dictionary(oldItems.map { ($0.url, $0) }, uniquingKeysWith: { first, _ in first })
+        let oldURLs = Set(oldByURL.keys)
+        let newURLs = Set(newItems.map(\.url))
+
+        let removedRows = IndexSet(oldItems.indices.filter { !newURLs.contains(oldItems[$0].url) })
+        let insertedRows = IndexSet(newItems.indices.filter { !oldURLs.contains(newItems[$0].url) })
+
+        var reloadRows = IndexSet()
+        for (index, item) in newItems.enumerated() {
+            guard let old = oldByURL[item.url] else { continue }
+            if old != item || changedURLs.contains(item.url) {
+                reloadRows.insert(index)
+            }
+        }
+
+        let selectedURL = selectedItem?.url
+
+        items = newItems
+        suppressSelectionCallback = true
+        tableView.beginUpdates()
+        if !removedRows.isEmpty {
+            tableView.removeRows(at: removedRows, withAnimation: [])
+        }
+        if !insertedRows.isEmpty {
+            tableView.insertRows(at: insertedRows, withAnimation: [])
+        }
+        tableView.endUpdates()
+        if !reloadRows.isEmpty {
+            tableView.reloadData(forRowIndexes: reloadRows, columnIndexes: IndexSet(integer: 0))
+        }
+        suppressSelectionCallback = false
+
+        if let selectedURL, let index = newItems.firstIndex(where: { $0.url == selectedURL }) {
+            select(item: newItems[index], notify: false)
+        } else if let first = newItems.first {
+            select(item: first)
+        }
+    }
+
     /// 重新扫描时保留列表内容，只在列表本来就为空时显示扫描占位。
     func beginScanning() {
         if items.isEmpty {

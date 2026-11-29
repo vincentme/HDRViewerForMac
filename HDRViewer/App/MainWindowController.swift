@@ -13,11 +13,15 @@ final class MainWindowController: NSWindowController {
         window.title = "HDR Viewer"
         window.minSize = NSSize(width: 900, height: 600)
         window.isReleasedWhenClosed = false
-        window.center()
-        window.setFrameAutosaveName("HDRViewer.MainWindow")
 
         self.init(window: window)
         window.contentViewController = mainViewController
+
+        // 设置 contentViewController 会把窗口收缩到最小尺寸，尺寸恢复必须放在其后。
+        window.setContentSize(NSSize(width: 1280, height: 820))
+        window.center()
+        window.setFrameUsingName("HDRViewer.MainWindow")
+        window.setFrameAutosaveName("HDRViewer.MainWindow")
     }
 
     override func windowDidLoad() {
