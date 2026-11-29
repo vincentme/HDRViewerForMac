@@ -5,6 +5,12 @@ final class MainViewController: NSViewController {
     private let imageViewController = ImageViewController()
     private let scanner = FolderScanner()
     private let loader = ImageLoader()
+    private let previewProvider = PreviewProvider()
+    private var previewToken: UInt64 = 0
+    private var loadWorkItem: DispatchWorkItem?
+    private var loadingWorkItem: DispatchWorkItem?
+    private var lastRequestedURL: URL?
+    private var prefetchDirection = 1
     private let recentFolders = RecentFoldersStore()
     private let folderWatcher = FolderWatcher()
 
@@ -234,6 +240,18 @@ final class MainViewController: NSViewController {
         }
     }
 
+    /// 菜单入口：调整已解码图像的内存缓存上限。
+    func setMemoryCacheLimit(bytes: Int) {
+        MemoryCachePreferences.set(bytes)
+        loader.applyMemoryBudget()
+
+        let effective = MemoryCachePreferences.configuredBytes
+        let text = bytes == 0
+            ? "自动（\(MemoryCachePreferences.formatted(effective))）"
+            : MemoryCachePreferences.formatted(effective)
+        showTransientStatus("内存缓存上限 \(text)")
+    }
+
     /// 菜单入口：清理缩略图磁盘缓存。
     func clearThumbnailCache() {        guard let window = view.window else { return }
 
@@ -285,6 +303,9 @@ final class MainViewController: NSViewController {
         guard let rootURL else { return }
 
         scanTask?.cancel()
+        loadWorkItem?.cancel()
+        loadingWorkItem?.cancel()
+        loader.cancelPrefetch()
         scanGeneration &+= 1
         let generation = scanGeneration
         let previous = preserveSelection ? browserViewController.selectedItem : nil
@@ -454,18 +475,100 @@ final class MainViewController: NSViewController {
     }
 
     private func loadImage(_ item: ImageItem) {
-        NSLog("[HDRViewer] decode \(item.url.path)")
-        imageViewController.showLoading(fileName: item.displayPath)
+        loadWorkItem?.cancel()
+        loadingWorkItem?.cancel()
+        updatePrefetchDirection(for: item)
 
-        loader.load(url: item.url) { [weak self] result in
-            guard let self else { return }
-
-            switch result {
-            case .success(let loaded):
-                self.imageViewController.display(loaded, fileName: item.displayPath)
-            case .failure(let error):
-                self.imageViewController.showMessage("无法解码 \(item.displayPath)：\(error.localizedDescription)")
-            }
+        // 内存/预取已就绪时直接出图，不显示「正在解码」。
+        if let loaded = loader.takeImmediate(item: item) {
+            previewToken &+= 1
+            imageViewController.display(loaded, fileName: item.displayPath)
+            prefetchAround(item)
+            return
         }
+
+        // 小图通常 0.2 秒内解完；延迟显示加载态，避免每次切换都闪一下。
+        let loadingItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.imageViewController.showLoading(fileName: item.displayPath)
+            self.requestPreview(for: item)
+        }
+        loadingWorkItem = loadingItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: loadingItem)
+
+        // 连按方向键时只解码最后选中的那张，避免多张大图并发解码。
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            NSLog("[HDRViewer] decode \(item.url.path)")
+
+            self.loader.load(item: item) { [weak self] result in
+                guard let self else { return }
+                self.loadingWorkItem?.cancel()
+                // 全图结果到达后作废还在路上的预览回调。
+                self.previewToken &+= 1
+
+                switch result {
+                case .success(let loaded):
+                    self.imageViewController.display(loaded, fileName: item.displayPath)
+                case .failure(let error):
+                    if case ImageLoadError.cancelled = error { return }
+                    self.imageViewController.showMessage("无法解码 \(item.displayPath)：\(error.localizedDescription)")
+                }
+            }
+
+            // 不等当前图解码完成，立刻开始预读邻图，和用户解码并行。
+            self.prefetchAround(item)
+        }
+        loadWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: workItem)
+    }
+
+    /// JXL 解码要 1 秒以上，先显示 Quick Look 预览，避免切换时干等。
+    private func requestPreview(for item: ImageItem) {
+        previewToken &+= 1
+        let token = previewToken
+
+        imageViewController.showPreview(nil)
+        guard item.url.pathExtension.lowercased() == "jxl" else { return }
+
+        previewProvider.preview(for: item, maxPixelSize: 1600) { [weak self] image in
+            guard let self, self.previewToken == token else { return }
+            self.imageViewController.showPreview(image)
+        }
+    }
+
+    /// 预读移动方向上的 3 张，再带一张反方向；不再等待 250ms，立即开始。
+    private func prefetchAround(_ item: ImageItem) {
+        let items = browserViewController.items
+        guard let index = items.firstIndex(where: { $0.url == item.url }) else { return }
+
+        let ahead = 3
+        var neighbors: [ImageItem] = []
+        if prefetchDirection < 0 {
+            for offset in 1...ahead where index - offset >= 0 {
+                neighbors.append(items[index - offset])
+            }
+            if index + 1 < items.count { neighbors.append(items[index + 1]) }
+        } else {
+            for offset in 1...ahead where index + offset < items.count {
+                neighbors.append(items[index + offset])
+            }
+            if index - 1 >= 0 { neighbors.append(items[index - 1]) }
+        }
+        guard !neighbors.isEmpty else { return }
+
+        loader.prefetch(items: neighbors, keeping: item)
+    }
+
+    /// 记录本次移动方向，预取时优先解移动方向上的邻图。
+    private func updatePrefetchDirection(for item: ImageItem) {
+        defer { lastRequestedURL = item.url }
+        guard let previous = lastRequestedURL, previous != item.url else { return }
+
+        let items = browserViewController.items
+        guard let oldIndex = items.firstIndex(where: { $0.url == previous }),
+              let newIndex = items.firstIndex(where: { $0.url == item.url })
+        else { return }
+        prefetchDirection = newIndex >= oldIndex ? 1 : -1
     }
 }

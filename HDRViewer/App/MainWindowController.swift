@@ -64,6 +64,11 @@ final class MainWindowController: NSWindowController {
     @objc func toggleSelfFusion(_ sender: Any?) {
         mainViewController.toggleSelfFusion()
     }
+
+    @objc func setMemoryCacheLimit(_ sender: NSMenuItem) {
+        guard let value = sender.representedObject as? NSNumber else { return }
+        mainViewController.setMemoryCacheLimit(bytes: value.intValue)
+    }
 }
 
 extension MainWindowController: NSMenuItemValidation {
@@ -73,6 +78,9 @@ extension MainWindowController: NSMenuItemValidation {
             menuItem.state = mainViewController.showsDebugInfo ? .on : .off
         case #selector(toggleSelfFusion(_:)):
             menuItem.state = DecodePreferences.useSelfFusion ? .on : .off
+        case #selector(setMemoryCacheLimit(_:)):
+            let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
+            menuItem.state = value == MemoryCachePreferences.storedValue ? .on : .off
         default:
             break
         }

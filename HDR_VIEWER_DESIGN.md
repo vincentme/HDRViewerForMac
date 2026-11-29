@@ -1043,6 +1043,15 @@ struct BrowserState {
 - RAW：先预览图，再全尺寸。
 - 大图：先降采样解码，再按需 tile。
 
+当前实现（`ImageLoader`）：
+
+- **已解码缓存**：总预算可在「设置 → 内存缓存上限」调整，默认「自动」= 物理内存的 1/4（限制在 2–8GB），也可固定 2/4/8/16GB。预算约 1/4 分给 `NSCache`（上限 1GB），其余分给大图 LRU 槽位；单张 ≤256MB 进 `NSCache`，更大的进大图槽位，单张上限随预算为 768MB–2GB，当前显示的图不会被淘汰。改设置立即生效并裁掉超出部分。
+- **预取**：用户开始加载当前图时就预读移动方向上的 3 张，再带 1 张反方向，不再等 250ms；预取队列并发，最多 2 张同时解码，用户解码单独占一个槽位。窗口变化时取消已经跳过太远的预取。
+- **JXL 解码**：每个解码器配置 4 个 worker 线程（libjxl 默认单线程），77MP 从约 1.9 秒降到约 1.2 秒；快速浏览主要靠预取覆盖。
+- **同步命中**：命中内存缓存或大图槽位时直接出图，不显示加载态；同一张图正在预取时被用户选中，直接接管在途解码，不再重新排队。
+- **取消**：JXL 分块喂输入，取消能在约 100ms 内退出 `ProcessImage` 循环；用户解码队列串行，配合 80ms 防抖，连按方向键只解最后一张。
+- **预览**：JXL 切换时先显示 Quick Look 预览（1600px），全分辨率解码完成后再替换；小图 150ms 内解完则不闪加载提示。
+
 ### 9.3 性能目标
 
 - 首次显示：缩略图/预览图即时；全尺寸在可接受时间内完成。
@@ -1309,7 +1318,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 本地文件夹浏览 | 完成 | 当前文件夹 / 递归子目录两种范围 |
 | 扫描规则 | 完成 | 跳过隐藏文件、package、符号链接；递归模式显示相对路径；自然排序 |
 | ImageIO 解码 | 完成 | `kCGImageSourceDecodeToHDR`；macOS 26+ 开启 `kCGComputeHDRStats` |
-| JXL 解码 | 完成 | libjxl；保留原始 PQ/HLG；全量解码后由 Core Image 缩放到最长边 8192 |
+| JXL 解码 | 完成 | libjxl，4 worker 线程；保留原始 PQ/HLG；全量解码后由 Core Image 缩放到最长边 8192 |
 | RAW 解码 | 完成 | `CIRAWFilter`；`extendedDynamicRangeAmount = 1.0`；方向统一 |
 | Ultra HDR | 完成 | libultrahdr；JPEG gain map 融合；失败回退 ImageIO |
 | 元数据 | 完成 | 尺寸、位深、色彩空间、content headroom、帧数、alpha、方向 |
@@ -1325,6 +1334,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 缩放/平移 | 完成 | 鼠标滚轮/触控板/拖拽；双击复位 |
 | 增益图自融合 | 完成 | 解析 ISO 21496-1 / `HDRToneMap` 元数据，用 Core Image 内核在 GPU 上融合 `HDR = max(0, (SDR + baseOffset) * recovery - alternateOffset)`；失败回退 ImageIO |
 | 调试面板 | 完成 | 「调试」菜单 / `Cmd+D`：gain map 来源、base/alt headroom、增益范围、gamma、offset；「Gain map 自融合」可切换实现 |
+| 浏览性能 | 完成 | 可配置内存缓存预算（默认自动）、小图 `NSCache` + 大图 LRU 槽位、方向感知 3 张预读（最多 2 路并发）、在途预取接管、可取消解码、JXL 切换先出预览、命中时零加载态 |
 | HUD | 完成 | 内容/显示/潜在 headroom、色彩空间、位深等 |
 
 ### 15.2 已验证
@@ -1353,6 +1363,14 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 - 自融合与 ImageIO 的数值对比：同一样本裁 256×192 区域在线性域比较，平均绝对差 0.0045，肉眼与 ImageIO 结果一致。
 - 自融合失败（无增益图、元数据不完整、内核不可用）会静默回退 ImageIO，JXL/RAW/JPEG 回归正常。
 - Golden tests：`Tests/GainMapFusionTests.swift` 共 9 个用例全部通过，覆盖元数据解析、`recovery`/`fusedValue` 数学、gamma、offset 与负值截断、以及 2×2 内核输出和 1×1 增益图放大。
+- 浏览性能（77MP JXL 样本）：4 worker 线程下单张解码约 1.2 秒（单线程约 1.9 秒，8 线程约 0.84 秒）；预取完成后前后切换命中大图槽位，约 60–76ms 出图，日志为 `memory hit`。
+- 预取窗口：首屏后立即预读后 3 张，约 1.2 秒内完成两张、1.4 秒内完成第三张；连按 → 或 ← 时窗口按方向切换。
+- 连续快速切换（0.35 秒/张）：前进 6 张、后退 6 张全部 `memory hit`，没有重新解码；8GB 预算下可保留 10 张以上 77MP 图。
+- 在途预取被用户选中时日志为 `promote prefetch`，直接接管原解码任务，不再重复解码同一张图。
+- 内存缓存上限：默认「自动」在本机（32GB+ 物理内存）取 8GB，日志为 `memory cache total=8 GB small=1 GB large=7 GB`；切到 4GB 后立即重算为 `total=4 GB small=1 GB large=3 GB`，菜单勾选状态正确，选择写入 `UserDefaults`。
+- 小图（HEIC / JPEG）二次访问命中 `NSCache`，日志为 `memory hit`，不重新解码，也不显示加载提示。
+- 连按 ←/→：过期的 JXL 解码约 100ms 内退出，冷启动的最终图像约 1.2 秒显示；命中预取时直接出图。
+- JXL 切换时 Quick Look 预览在 0.4 秒内铺满画面，同时显示「正在解码」提示；命中缓存或槽位时不显示该提示。
 - 空状态：启动未选目录显示“打开一个文件夹开始”，空目录显示“没有找到可显示的图像”，扫描期间显示“正在扫描…”。
 - 源码依赖构建通过：vcpkg `arm64-osx-min15` 编译的 libjxl / brotli / highway / lcms / libjpeg-turbo 以及 libultrahdr 全部为 `minos 15.0`。
 - App 二进制只引用 `@rpath/libjxl*`、`@rpath/libuhdr*`；运行时从 `HDRViewer.app/Contents/Frameworks` 加载，不再依赖 `/opt/homebrew`。
@@ -1384,11 +1402,12 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 ### 15.4 当前限制
 
 - **格式覆盖**：JXL、RAW（`CIRAWFilter`）、Ultra HDR JPEG 已接入；EXR、DPX、PFM、JPEG 2000 仍未接入。Ultra HDR 的 HEIF/AVIF 容器仍走 ImageIO。
-- **JXL**：动画/多帧未做；缩略图由系统 Quick Look 异步生成，失败时回退占位图。77MP 全量解码约 1.8 秒，峰值缓冲约 617MB；纹理最长边 8192，覆盖 6K 显示。
+- **JXL**：动画/多帧未做；缩略图由系统 Quick Look 异步生成，失败时回退占位图。77MP 全量解码约 1.2 秒（4 worker 线程），单张峰值缓冲约 617MB；预取 2 路并发加用户解码时最多 3 份缓冲，约 1.8GB。纹理最长边 8192，覆盖 6K 显示。解码输入按 1MB 分块喂给 libjxl，配合 `JxlDecoderReleaseInput` 才能在解码途中响应取消。
 - **RAW**：content headroom 暂按 4.0 估计，尚未按实际高光统计；`CIRAWFilter` 的解码质量/速度依赖系统版本。
 - **增益图**：JPEG Ultra HDR 用 libultrahdr；HEIC/HEIF 的 ISO 21496-1 增益图已自融合（ImageIO 读元数据 + Core Image 取增益图）；AVIF 等容器若拿不到增益图或元数据不完整，仍回退 ImageIO 的 HDR 解码。
 - **依赖分发**：libjxl / libultrahdr 已用源码编到 `minos 15.0` 并嵌入 `Contents/Frameworks`；当前只编了 arm64，尚未做 universal、签名和公证。
 - **浏览体验**：目录改名依赖 FSEvents 同时给出旧、新两条事件，且该目录在本次扫描时被记录过；跨卷移动会换文件 ID，退化成「删除 + 子树补扫」。缩略图磁盘缓存只支持全量清理，没有按文件夹清理的入口。
+- **浏览性能**：内存缓存总预算可配，默认「自动」= 物理内存的 1/4（限制 2–8GB），也可固定 2/4/8/16GB；约 1/4 给 `NSCache`、其余给大图 LRU。每张按 `宽×高×8` 估算，不是硬性内存上限；77MP JXL 每张约 589MB，自动 8GB 时最多约 12 张。预算调大后 RSS 会相应升高，16GB 物理内存的机器不建议选 16GB。预取窗口为前进 3 张 + 后退 1 张，最多 2 路并发；按 0.3 秒/张连续切换时仍可能短暂落后，由 Quick Look 预览兜底。JXL 无 alpha 时本想降到 3 通道省内存，但 Core Image 没有 3×half 的 `CIFormat`（`kCIFormatRGBXh` 仍是 4 通道），该优化未做。
 - **沙盒**：M0 关闭 App Sandbox；发布前需要 security-scoped bookmark。
 - **Metal Toolchain**：当前命令行 `xcrun metal` 仍报缺失，shader 使用 `device.makeLibrary(source:)` 运行时编译；工程不依赖 `.metal` 编译阶段。
 - **扫描**：首次打开和手动刷新仍是一次性全量扫描；`ScanTask` 已支持取消，暂未做进度 UI。
@@ -1399,6 +1418,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 1. 接入 EXR / DPX / PFM / JPEG 2000，评估 OpenImageIO。
 2. 开启 App Sandbox，处理 universal 二进制、签名、公证和分发。
 3. 补解码管线集成测试，用真实素材做 golden image 对比。
+4. 超大图改为解码时直接降采样（libjxl 输出缩放或分块解码），不再先分配全尺寸缓冲，把三张大图槽位的约 1.8GB 降下来。
 
 ### 15.6 复现构建
 

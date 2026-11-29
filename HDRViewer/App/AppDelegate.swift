@@ -89,6 +89,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         viewMenu.addItem(refreshItem)
         viewMenuItem.submenu = viewMenu
 
+        let settingsMenuItem = NSMenuItem(title: "设置", action: nil, keyEquivalent: "")
+        mainMenu.addItem(settingsMenuItem)
+        let settingsMenu = NSMenu(title: "设置")
+
+        let memoryItem = NSMenuItem(title: "内存缓存上限", action: nil, keyEquivalent: "")
+        let memoryMenu = NSMenu(title: "内存缓存上限")
+
+        let automaticItem = NSMenuItem(
+            title: "自动（\(MemoryCachePreferences.formatted(MemoryCachePreferences.recommendedBytes))）",
+            action: #selector(MainWindowController.setMemoryCacheLimit(_:)),
+            keyEquivalent: ""
+        )
+        automaticItem.target = openFolderTarget
+        automaticItem.representedObject = NSNumber(value: 0)
+        memoryMenu.addItem(automaticItem)
+        memoryMenu.addItem(.separator())
+
+        for gigabytes in [2, 4, 8, 16] {
+            let bytes = gigabytes * 1024 * 1024 * 1024
+            let item = NSMenuItem(
+                title: MemoryCachePreferences.formatted(bytes),
+                action: #selector(MainWindowController.setMemoryCacheLimit(_:)),
+                keyEquivalent: ""
+            )
+            item.target = openFolderTarget
+            item.representedObject = NSNumber(value: bytes)
+            memoryMenu.addItem(item)
+        }
+
+        memoryItem.submenu = memoryMenu
+        settingsMenu.addItem(memoryItem)
+        settingsMenuItem.submenu = settingsMenu
+
         let debugMenuItem = NSMenuItem(title: "调试", action: nil, keyEquivalent: "")
         mainMenu.addItem(debugMenuItem)
         let debugMenu = NSMenu(title: "调试")

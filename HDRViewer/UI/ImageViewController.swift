@@ -5,6 +5,7 @@ final class ImageViewController: NSViewController {
     var onActivate: (() -> Void)?
 
     private let metalView = InteractiveMTKView()
+    private let previewView = NSImageView()
     private let hud = MetadataHUDView()
     private let messageLabel = NSTextField(labelWithString: "")
 
@@ -25,6 +26,11 @@ final class ImageViewController: NSViewController {
         metalView.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
         view.addSubview(metalView)
 
+        previewView.translatesAutoresizingMaskIntoConstraints = false
+        previewView.imageScaling = .scaleProportionallyUpOrDown
+        previewView.isHidden = true
+        view.addSubview(previewView)
+
         hud.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(hud)
 
@@ -42,6 +48,11 @@ final class ImageViewController: NSViewController {
             metalView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             metalView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             metalView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            previewView.topAnchor.constraint(equalTo: view.topAnchor),
+            previewView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            previewView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            previewView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
             hud.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
             hud.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16),
@@ -141,12 +152,25 @@ final class ImageViewController: NSViewController {
     }
 
     func display(_ loaded: LoadedImage, fileName: String) {
+        previewView.isHidden = true
+        previewView.image = nil
         messageLabel.isHidden = true
         hud.isHidden = false
         lastMetadata = loaded.metadata
         hud.update(fileName: fileName, metadata: loaded.metadata)
         renderer?.setImage(loaded.image, metadata: loaded.metadata)
         metalView.setNeedsDisplay(metalView.bounds)
+    }
+
+    /// 慢解码格式的过渡预览；传 nil 隐藏。
+    func showPreview(_ image: NSImage?) {
+        guard let image else {
+            previewView.isHidden = true
+            previewView.image = nil
+            return
+        }
+        previewView.image = image
+        previewView.isHidden = false
     }
 
     /// 文件被改名/移动后只更新路径显示，不重新解码。
@@ -166,12 +190,16 @@ final class ImageViewController: NSViewController {
     }
 
     func showMessage(_ text: String) {
+        previewView.isHidden = true
+        previewView.image = nil
         messageLabel.isHidden = false
         messageLabel.stringValue = text
         hud.isHidden = true
     }
 
     func clear() {
+        previewView.isHidden = true
+        previewView.image = nil
         messageLabel.isHidden = false
         messageLabel.stringValue = "选择一张图像"
         hud.isHidden = true

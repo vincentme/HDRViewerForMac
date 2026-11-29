@@ -6,6 +6,7 @@ enum JXLDecodeError: LocalizedError {
     case cannotOpen
     case cannotCreateDecoder
     case cannotDecode
+    case cancelled
 
     var errorDescription: String? {
         switch self {
@@ -15,6 +16,8 @@ enum JXLDecodeError: LocalizedError {
             return "无法创建 JXL 解码器"
         case .cannotDecode:
             return "JXL 解码失败"
+        case .cancelled:
+            return "已取消 JXL 解码"
         }
     }
 }
@@ -23,7 +26,44 @@ enum JXLDecodeError: LocalizedError {
 /// 保留文件原始编码（PQ/HLG/sRGB/linear），交给 Core Image 做色彩管理；
 /// 不再在 Swift 回调里逐像素降采样，避免把 0.5 秒的解码拖成 10 秒。
 final class JXLImageDecoder {
-    static func decode(url: URL) throws -> LoadedImage {
+    /// 只读文件头解析尺寸，供预取判断解码后的内存占用。
+    static func imageSize(url: URL) -> (width: Int, height: Int)? {
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+              let decoder = JxlDecoderCreate(nil)
+        else { return nil }
+        defer { JxlDecoderDestroy(decoder) }
+
+        guard JxlDecoderSubscribeEvents(decoder, Int32(0x40)) == JXL_DEC_SUCCESS else { return nil }
+
+        var basicInfo = JxlBasicInfo()
+        var result: (width: Int, height: Int)?
+
+        data.withUnsafeBytes { rawBuffer in
+            guard let input = rawBuffer.baseAddress else { return }
+            JxlDecoderSetInput(decoder, input.assumingMemoryBound(to: UInt8.self), data.count)
+            JxlDecoderCloseInput(decoder)
+
+            while true {
+                let status = JxlDecoderProcessInput(decoder)
+                switch status.rawValue {
+                case 0x40: // BASIC_INFO
+                    if JxlDecoderGetBasicInfo(decoder, &basicInfo) == JXL_DEC_SUCCESS,
+                       basicInfo.xsize > 0, basicInfo.ysize > 0 {
+                        result = (Int(basicInfo.xsize), Int(basicInfo.ysize))
+                    }
+                    return
+                case 0, 1, 2: // SUCCESS / ERROR / NEED_MORE_INPUT
+                    return
+                default:
+                    continue
+                }
+            }
+        }
+
+        return result
+    }
+
+    static func decode(url: URL, isCancelled: (() -> Bool)? = nil) throws -> LoadedImage {
         let data: Data
         do {
             data = try Data(contentsOf: url, options: .mappedIfSafe)
@@ -41,6 +81,16 @@ final class JXLImageDecoder {
         let events = Int32(0x40 | 0x100 | 0x1000)
         guard JxlDecoderSubscribeEvents(decoder, events) == JXL_DEC_SUCCESS else {
             throw JXLDecodeError.cannotCreateDecoder
+        }
+
+        // 多线程解码；默认 runner 是单线程的，77MP 会慢很多。
+        let workerThreads = size_t(max(1, min(4, ProcessInfo.processInfo.activeProcessorCount)))
+        let runner = JxlThreadParallelRunnerCreate(nil, workerThreads)
+        defer {
+            if let runner { JxlThreadParallelRunnerDestroy(runner) }
+        }
+        if let runner {
+            JxlDecoderSetParallelRunner(decoder, JxlThreadParallelRunner, runner)
         }
 
         var basicInfo = JxlBasicInfo()
@@ -65,13 +115,25 @@ final class JXLImageDecoder {
         }
 
         try data.withUnsafeBytes { rawBuffer in
-            guard let input = rawBuffer.baseAddress else {
+            guard let input = rawBuffer.baseAddress, data.count > 0 else {
                 throw JXLDecodeError.cannotDecode
             }
-            JxlDecoderSetInput(decoder, input.assumingMemoryBound(to: UInt8.self), data.count)
-            JxlDecoderCloseInput(decoder)
+
+            // 分块喂输入，让 ProcessInput 频繁返回 NEED_MORE_INPUT，
+            // 从而有机会在解码途中响应取消，而不是一口气解完 77MP。
+            let bytes = input.assumingMemoryBound(to: UInt8.self)
+            let chunkSize = 1 << 20
+            var inputEnd = min(chunkSize, data.count)
+            JxlDecoderSetInput(decoder, bytes, inputEnd)
+            if inputEnd >= data.count {
+                JxlDecoderCloseInput(decoder)
+            }
 
             while true {
+                if isCancelled?() == true {
+                    throw JXLDecodeError.cancelled
+                }
+
                 let status = JxlDecoderProcessInput(decoder)
 
                 switch status.rawValue {
@@ -114,7 +176,18 @@ final class JXLImageDecoder {
                     throw JXLDecodeError.cannotDecode
 
                 case 2: // NEED_MORE_INPUT
-                    throw JXLDecodeError.cannotDecode
+                    // 必须先 ReleaseInput 拿到未消费的尾部，再和下一块一起喂回去。
+                    let remaining = Int(JxlDecoderReleaseInput(decoder))
+                    let resume = inputEnd - remaining
+                    guard resume < data.count else {
+                        throw JXLDecodeError.cannotDecode
+                    }
+                    let nextEnd = min(resume + chunkSize, data.count)
+                    JxlDecoderSetInput(decoder, bytes.advanced(by: resume), nextEnd - resume)
+                    inputEnd = nextEnd
+                    if inputEnd >= data.count {
+                        JxlDecoderCloseInput(decoder)
+                    }
 
                 default:
                     continue
