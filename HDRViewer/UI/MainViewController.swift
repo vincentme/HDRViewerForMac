@@ -15,6 +15,7 @@ final class MainViewController: NSViewController {
     private var prefetchDirection = 1
     private let recentFolders = RecentFoldersStore()
     private let folderWatcher = FolderWatcher()
+    private var sidebarSplitItem: NSSplitViewItem?
     private let folderMemory = FolderMemory()
     private var currentFolderURL: URL?
     private var currentFolderItems: [ImageItem] = []
@@ -52,6 +53,11 @@ final class MainViewController: NSViewController {
 
     override func viewDidAppear() {
         super.viewDidAppear()
+        // 侧栏折叠后分隔线几乎不可见，用户容易陷入「左栏消失且打不开」；
+        // 启动时强制展开，需要隐藏时用「查看 → 隐藏目录栏」。
+        if sidebarSplitItem?.isCollapsed == true {
+            sidebarSplitItem?.isCollapsed = false
+        }
         browserViewController.focus()
     }
 
@@ -112,6 +118,7 @@ final class MainViewController: NSViewController {
         splitViewController.splitView.autosaveName = "HDRViewer.MainSplit"
         splitViewController.addSplitViewItem(sidebarItem)
         splitViewController.addSplitViewItem(contentItem)
+        sidebarSplitItem = sidebarItem
 
         addChild(splitViewController)
         let splitView = splitViewController.view
@@ -266,6 +273,14 @@ final class MainViewController: NSViewController {
     }
 
     // MARK: - 查看菜单
+
+    /// 外层侧栏（目录树 + 信息面板）的显示/隐藏。
+    func toggleSidebar() {
+        guard let item = sidebarSplitItem else { return }
+        item.animator().isCollapsed = !item.isCollapsed
+    }
+
+    var isSidebarCollapsed: Bool { sidebarSplitItem?.isCollapsed ?? false }
 
     func setZoomMode(_ mode: ViewPreferences.ZoomMode) {
         ViewPreferences.zoomMode = mode

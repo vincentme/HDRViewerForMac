@@ -9,9 +9,10 @@ enum ViewPreferences {
     }
 
     enum Background: Int {
-        case dark = 0
-        case light = 1
-        case system = 2
+        case white = 0
+        case gray = 1
+        case black = 2
+        case custom = 3
     }
 
     enum ThumbnailSize: Int {
@@ -31,6 +32,7 @@ enum ViewPreferences {
     private static let zoomKey = "HDRViewer.ZoomMode"
     private static let backgroundKey = "HDRViewer.Background"
     private static let thumbnailKey = "HDRViewer.ThumbnailSize"
+    private static let customColorKey = "HDRViewer.CustomBackground"
 
     static var zoomMode: ZoomMode {
         get { ZoomMode(rawValue: defaults.integer(forKey: zoomKey)) ?? .fit }
@@ -38,8 +40,24 @@ enum ViewPreferences {
     }
 
     static var background: Background {
-        get { Background(rawValue: defaults.integer(forKey: backgroundKey)) ?? .dark }
+        get { Background(rawValue: defaults.integer(forKey: backgroundKey)) ?? .black }
         set { defaults.set(newValue.rawValue, forKey: backgroundKey) }
+    }
+
+    static var customColor: NSColor {
+        get {
+            if let data = defaults.data(forKey: customColorKey),
+               let color = try? NSKeyedUnarchiver.unarchivedObject(ofClass: NSColor.self, from: data) {
+                return color
+            }
+            return .systemGray
+        }
+        set {
+            if let data = try? NSKeyedArchiver.archivedData(
+                withRootObject: newValue, requiringSecureCoding: false) {
+                defaults.set(data, forKey: customColorKey)
+            }
+        }
     }
 
     static var thumbnailSize: ThumbnailSize {

@@ -151,6 +151,10 @@ final class MainWindowController: NSWindowController {
         mainViewController.toggleMetadata()
     }
 
+    @objc func toggleSidebar(_ sender: Any?) {
+        mainViewController.toggleSidebar()
+    }
+
     @objc func setZoomMode(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? Int,
               let mode = ViewPreferences.ZoomMode(rawValue: raw) else { return }
@@ -160,7 +164,20 @@ final class MainWindowController: NSWindowController {
     @objc func setBackground(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? Int,
               let style = ViewPreferences.Background(rawValue: raw) else { return }
+        if style == .custom {
+            let panel = NSColorPanel.shared
+            panel.setAction(#selector(customColorChanged(_:)))
+            panel.setTarget(self)
+            panel.color = ViewPreferences.customColor
+            panel.isContinuous = true
+            panel.orderFrontRegardless()
+        }
         mainViewController.setBackground(style)
+    }
+
+    @objc private func customColorChanged(_ panel: NSColorPanel) {
+        ViewPreferences.customColor = panel.color
+        mainViewController.setBackground(.custom)
     }
 
     @objc func setThumbnailSize(_ sender: NSMenuItem) {
@@ -214,6 +231,8 @@ extension MainWindowController: NSMenuItemValidation {
         case #selector(setThumbnailSize(_:)):
             let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
             menuItem.state = value == ViewPreferences.thumbnailSize.rawValue ? .on : .off
+        case #selector(toggleSidebar(_:)):
+            menuItem.title = mainViewController.isSidebarCollapsed ? "显示目录栏" : "隐藏目录栏"
         case #selector(toggleMetadata(_:)):
             menuItem.title = mainViewController.isMetadataHidden ? "显示信息面板" : "隐藏信息面板"
         case #selector(toggleFilmstripVisibility(_:)):

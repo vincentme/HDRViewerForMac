@@ -350,18 +350,34 @@ final class ImageViewController: NSViewController {
     func applyBackground(_ style: ViewPreferences.Background) {
         let color: NSColor
         switch style {
-        case .dark: color = .black
-        case .light: color = .white
-        case .system: color = NSColor(named: "NSColor") ?? .windowBackgroundColor
+        case .black: color = .black
+        case .white: color = .white
+        case .gray: color = .systemGray
+        case .custom: color = ViewPreferences.customColor
         }
         view.layer?.backgroundColor = color.cgColor
         let clear: MTLClearColor
         switch style {
-        case .dark: clear = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
-        case .light: clear = MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1)
-        case .system: clear = MTLClearColor(red: 0.15, green: 0.15, blue: 0.15, alpha: 1)
+        case .black: clear = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+        case .white: clear = MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1)
+        case .gray: clear = MTLClearColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 1)
+        case .custom: clear = MTLClearColor(red: 0.3, green: 0.3, blue: 0.3, alpha: 1)
         }
         metalView.clearColor = clear
+    }
+
+    /// 浅色背景下用深色提示文字，避免白字看不见。在显示消息时调用，
+    /// 不在 loadView 阶段改 textColor（那会触发布局死锁）。
+    private func updateMessageColor() {
+        let brightness: CGFloat
+        switch ViewPreferences.background {
+        case .white: brightness = 1
+        case .gray: brightness = 0.5
+        case .black, .custom: brightness = 0
+        }
+        messageLabel.textColor = brightness > 0.6
+            ? NSColor.black.withAlphaComponent(0.75)
+            : NSColor.white.withAlphaComponent(0.8)
     }
 
     func showLoading(fileName: String) {
@@ -370,6 +386,7 @@ final class ImageViewController: NSViewController {
         setPlaybackBarVisible(false)
         messageLabel.isHidden = false
         messageLabel.stringValue = "正在解码 \(fileName)…"
+        updateMessageColor()
         hud.isHidden = true
     }
 
@@ -381,6 +398,7 @@ final class ImageViewController: NSViewController {
         previewView.image = nil
         messageLabel.isHidden = false
         messageLabel.stringValue = text
+        updateMessageColor()
         hud.isHidden = true
     }
 

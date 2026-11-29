@@ -62,6 +62,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         controller.setThumb(Int(step.dropFirst("thumb:".count)) ?? 0)
                     } else if step == "collapse-meta" {
                         controller.toggleMetaCollapse()
+                    } else if step == "togglesidebar" {
+                        controller.toggleSidebar(nil)
                     } else if step == "togglemeta" {
                         controller.toggleMetadata(nil)
                     } else if step == "scrollmeta" {
@@ -242,6 +244,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return item
         }
 
+        let toggleSidebarItem = NSMenuItem(
+            title: "显示目录栏", action: #selector(MainWindowController.toggleSidebar(_:)),
+            keyEquivalent: "")
+        toggleSidebarItem.target = openFolderTarget
         let showMetadataItem = NSMenuItem(
             title: "显示信息面板", action: #selector(MainWindowController.toggleMetadata(_:)),
             keyEquivalent: "")
@@ -255,6 +261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             keyEquivalent: "")
         toggleDebugItem.target = openFolderTarget
 
+        inspectMenu.addItem(toggleSidebarItem)
         inspectMenu.addItem(showMetadataItem)
         inspectMenu.addItem(showFilmstripItem)
         inspectMenu.addItem(.separator())
@@ -271,9 +278,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 背景样式
         let bgMenuItem = NSMenuItem(title: "背景样式", action: nil, keyEquivalent: "")
         let bgMenu = NSMenu(title: "背景样式")
-        bgMenu.addItem(modeItem("深色", action: #selector(MainWindowController.setBackground(_:)), raw: 0))
-        bgMenu.addItem(modeItem("浅色", action: #selector(MainWindowController.setBackground(_:)), raw: 1))
-        bgMenu.addItem(modeItem("跟随系统", action: #selector(MainWindowController.setBackground(_:)), raw: 2))
+        bgMenu.addItem(modeItem("白色", action: #selector(MainWindowController.setBackground(_:)), raw: 0))
+        bgMenu.addItem(modeItem("灰色", action: #selector(MainWindowController.setBackground(_:)), raw: 1))
+        bgMenu.addItem(modeItem("黑色", action: #selector(MainWindowController.setBackground(_:)), raw: 2))
+        bgMenu.addItem(modeItem("自定义…", action: #selector(MainWindowController.setBackground(_:)), raw: 3))
         bgMenuItem.submenu = bgMenu
         inspectMenu.addItem(bgMenuItem)
 
