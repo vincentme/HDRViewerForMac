@@ -92,6 +92,8 @@ final class MainWindowController: NSWindowController {
 
     #if DEBUG
     func dragDivider(left delta: CGFloat) { mainViewController.debugDragDivider(left: delta) }
+    func realDragLeft(by delta: CGFloat) { mainViewController.debugRealDragLeft(by: delta) }
+    func realDragRight(by delta: CGFloat) { mainViewController.debugRealDragRight(by: delta) }
     func dragDivider(right delta: CGFloat) { mainViewController.debugDragDivider(right: delta) }
     #endif
 

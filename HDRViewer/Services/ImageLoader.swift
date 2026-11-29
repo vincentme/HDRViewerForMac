@@ -77,9 +77,13 @@ final class ImageLoader {
         }
     }
 
+    /// 用户解码队列。QoS 与 ImageIO 内部工作线程同为 utility：ImageIO 会把
+    /// CGImageSourceCreateImageAtIndex 的部分工作派到 utility 线程，若这里用
+    /// userInitiated 就会在等待时触发优先级反转警告（系统日志的 QoS inversion）。
+    /// 用户请求的响应性由「串行队列 + 取消旧任务 + 立即缓存命中」保证，不靠 QoS 抢占。
     private let userQueue = DispatchQueue(
         label: "com.yunlu.HDRViewer.decode.user",
-        qos: .userInitiated
+        qos: .utility
     )
     private let prefetchQueue = DispatchQueue(
         label: "com.yunlu.HDRViewer.decode.prefetch",

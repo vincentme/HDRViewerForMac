@@ -2,20 +2,18 @@ import AppKit
 
 /// 两个上下窗格之间的可拖动分隔线。
 ///
-/// 用 Auto Layout + 自定义拖动代替 `NSSplitViewController`：后者在初始厚度和
-/// 折叠状态上都不可控（探针验证 `setPosition` 对它无效），而这里只需要一条
-/// 能改高度的细线。
+/// 视图本身有 9pt 的真实高度，居中骑在分界线上，但只在正中画 1pt 细线。
+/// 必须作为最后一个子视图添加（z-order 最高），否则相邻面板会盖住命中区，
+/// 拖动就永远点不到这条线。
 final class PaneDividerView: NSView {
     /// 拖动增量（pt，向上为正），由容器换算成某个窗格的高度。
     var onDrag: ((CGFloat) -> Void)?
 
+    static let thickness: CGFloat = 9
     private var dragOriginY: CGFloat = 0
-    private let hitInset: CGFloat = 4
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.backgroundColor = NSColor.separatorColor.cgColor
     }
 
     @available(*, unavailable)
@@ -23,10 +21,11 @@ final class PaneDividerView: NSView {
         fatalError("init(coder:) 未实现")
     }
 
-    /// 视觉上只有 1pt，但把可点击区域向上向下各扩 4pt，便于抓取。
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        let expanded = bounds.insetBy(dx: 0, dy: -hitInset)
-        return expanded.contains(point) ? self : super.hitTest(point)
+    /// 只在正中画一条 1pt 分隔线，其余区域透明但可命中。
+    override func draw(_ dirtyRect: NSRect) {
+        let lineY = floor((bounds.height - 1) / 2)
+        NSColor.separatorColor.setFill()
+        NSRect(x: bounds.minX, y: lineY, width: bounds.width, height: 1).fill()
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -43,6 +42,6 @@ final class PaneDividerView: NSView {
 
     override func resetCursorRects() {
         super.resetCursorRects()
-        addCursorRect(bounds.insetBy(dx: 0, dy: -hitInset), cursor: .resizeUpDown)
+        addCursorRect(bounds, cursor: .resizeUpDown)
     }
 }

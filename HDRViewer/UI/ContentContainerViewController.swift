@@ -50,13 +50,14 @@ final class ContentContainerViewController: NSViewController {
         imageView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(imageView)
 
-        divider = PaneDividerView()
-        divider.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(divider)
-
         let filmstripView = filmstripViewController.view
         filmstripView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(filmstripView)
+
+        // divider 最后添加，保证 z-order 高于两个面板，命中区不被盖住
+        divider = PaneDividerView()
+        divider.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(divider)
 
         filmstripHeightConstraint = filmstripView.heightAnchor.constraint(
             equalToConstant: effectiveHeight()
@@ -66,12 +67,12 @@ final class ContentContainerViewController: NSViewController {
             imageView.topAnchor.constraint(equalTo: view.topAnchor),
             imageView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             imageView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            imageView.bottomAnchor.constraint(equalTo: divider.topAnchor),
+            imageView.bottomAnchor.constraint(equalTo: filmstripView.topAnchor),
 
             divider.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             divider.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            divider.heightAnchor.constraint(equalToConstant: 1),
-            divider.topAnchor.constraint(equalTo: filmstripView.topAnchor),
+            divider.heightAnchor.constraint(equalToConstant: PaneDividerView.thickness),
+            divider.centerYAnchor.constraint(equalTo: filmstripView.topAnchor),
 
             filmstripView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             filmstripView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -141,6 +142,30 @@ final class ContentContainerViewController: NSViewController {
 
     #if DEBUG
     func debugDragFilmstrip(by delta: CGFloat) { dragFilmstrip(by: delta) }
+
+    func debugRealDrag(by delta: CGFloat) {
+        guard let window = view.window else { return }
+        let center = view.convert(NSPoint(x: divider.frame.midX, y: divider.frame.midY), to: nil)
+        let endY = center.y + delta
+        guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: center,
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil,
+                eventNumber: 1, clickCount: 1, pressure: 1),
+              let drag = NSEvent.mouseEvent(with: .leftMouseDragged,
+                location: NSPoint(x: center.x, y: endY), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime + 0.05,
+                windowNumber: window.windowNumber, context: nil,
+                eventNumber: 2, clickCount: 1, pressure: 1),
+              let up = NSEvent.mouseEvent(with: .leftMouseUp,
+                location: NSPoint(x: center.x, y: endY), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime + 0.1,
+                windowNumber: window.windowNumber, context: nil,
+                eventNumber: 3, clickCount: 1, pressure: 0)
+        else { return }
+        NSApp.postEvent(up, atStart: true)
+        NSApp.postEvent(drag, atStart: true)
+        window.sendEvent(down)
+    }
     #endif
 
     func setFilmstripHidden(_ hidden: Bool) {

@@ -48,13 +48,14 @@ final class SidebarContainerViewController: NSViewController {
         treeView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(treeView)
 
-        divider = PaneDividerView()
-        divider.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(divider)
-
         let metadataView = metadataPanel.view
         metadataView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(metadataView)
+
+        // divider 最后添加，保证 z-order 高于两个面板，命中区不被盖住
+        divider = PaneDividerView()
+        divider.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(divider)
 
         metadataHeightConstraint = metadataView.heightAnchor.constraint(
             equalToConstant: isMetadataHidden ? 0 : initialHeight
@@ -64,12 +65,12 @@ final class SidebarContainerViewController: NSViewController {
             treeView.topAnchor.constraint(equalTo: view.topAnchor),
             treeView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             treeView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            treeView.bottomAnchor.constraint(equalTo: divider.topAnchor),
+            treeView.bottomAnchor.constraint(equalTo: metadataView.topAnchor),
 
             divider.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             divider.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            divider.heightAnchor.constraint(equalToConstant: 1),
-            divider.topAnchor.constraint(equalTo: metadataView.topAnchor),
+            divider.heightAnchor.constraint(equalToConstant: PaneDividerView.thickness),
+            divider.centerYAnchor.constraint(equalTo: metadataView.topAnchor),
 
             metadataView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             metadataView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -98,6 +99,32 @@ final class SidebarContainerViewController: NSViewController {
 
     #if DEBUG
     func debugDragMetadata(by delta: CGFloat) { dragMetadata(by: delta) }
+
+    /// 模拟真实鼠标：在 divider 中心按下、拖动 delta、抬起。
+    func debugRealDrag(by delta: CGFloat) {
+        guard let window = view.window else { return }
+        let center = view.convert(NSPoint(x: divider.frame.midX, y: divider.frame.midY), to: nil)
+        let startY = center.y
+        let endY = startY + delta
+        guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: center,
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil,
+                eventNumber: 1, clickCount: 1, pressure: 1),
+              let drag = NSEvent.mouseEvent(with: .leftMouseDragged,
+                location: NSPoint(x: center.x, y: endY), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime + 0.05,
+                windowNumber: window.windowNumber, context: nil,
+                eventNumber: 2, clickCount: 1, pressure: 1),
+              let up = NSEvent.mouseEvent(with: .leftMouseUp,
+                location: NSPoint(x: center.x, y: endY), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime + 0.1,
+                windowNumber: window.windowNumber, context: nil,
+                eventNumber: 3, clickCount: 1, pressure: 0)
+        else { return }
+        NSApp.postEvent(up, atStart: true)
+        NSApp.postEvent(drag, atStart: true)
+        window.sendEvent(down)
+    }
     #endif
 
     func setMetadataHidden(_ hidden: Bool) {

@@ -350,6 +350,14 @@ final class MainViewController: NSViewController {
     func debugDragDivider(left delta: CGFloat) {
         sidebarContainer.debugDragMetadata(by: delta)
     }
+
+    /// 调试用：在左栏分隔线上注入真实鼠标拖动事件。
+    func debugRealDragLeft(by delta: CGFloat) {
+        sidebarContainer.debugRealDrag(by: delta)
+    }
+    func debugRealDragRight(by delta: CGFloat) {
+        contentContainer.debugRealDrag(by: delta)
+    }
     func debugDragDivider(right delta: CGFloat) {
         contentContainer.debugDragFilmstrip(by: delta)
     }

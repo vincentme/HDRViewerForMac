@@ -71,6 +71,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if arguments.contains("--hide-strip") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { controller.toggleFilmstripVisibility(nil) }
         }
+        if let index = arguments.firstIndex(of: "--real-drag"), arguments.count > index + 1 {
+            let parts = arguments[index + 1].split(separator: ",")
+            for part in parts {
+                let kv = part.split(separator: ":")
+                guard kv.count == 2, let delta = Double(kv[1]) else { continue }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                    if String(kv[0]) == "left" { controller.realDragLeft(by: CGFloat(delta)) }
+                    else if String(kv[0]) == "right" { controller.realDragRight(by: CGFloat(delta)) }
+                }
+            }
+        }
         if let index = arguments.firstIndex(of: "--drag"), arguments.count > index + 1 {
             let parts = arguments[index + 1].split(separator: ",")
             for part in parts {
