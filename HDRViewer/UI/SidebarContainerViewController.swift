@@ -109,12 +109,11 @@ final class SidebarContainerViewController: NSViewController {
     func debugDragMetadata(by delta: CGFloat) { dragMetadata(by: delta) }
 
     /// 模拟真实鼠标：在 divider 中心按下、拖动 delta、抬起。
-    func debugRealDrag(by delta: CGFloat, steps: Int = 1) {
+    func debugRealDrag(by delta: CGFloat) {
         guard let window = view.window else { return }
         let center = view.convert(NSPoint(x: divider.frame.midX, y: divider.frame.midY), to: nil)
         let startY = center.y
         let endY = startY + delta
-        _ = steps
         guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: center,
                 modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil,
