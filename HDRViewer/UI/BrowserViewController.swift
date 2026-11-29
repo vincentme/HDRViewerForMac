@@ -1,13 +1,23 @@
 import AppKit
 
-final class BrowserViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
+/// 侧边栏浏览器：按目录层级展示文件夹与图片，文件夹可展开/折叠。
+///
+/// 递归扫描时不再把所有图片摊成一个长列表——文件夹是一个可折叠节点，
+/// 右侧显示该目录（含子目录）里的图片数量。
+final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate {
     var onSelect: ((ImageItem) -> Void)?
-
-    private(set) var items: [ImageItem] = []
-    let tableView = ImageTableView()
     var onTogglePlayback: (() -> Void)?
     var onPreviousFrame: (() -> Void)?
     var onNextFrame: (() -> Void)?
+
+    /// 树深度优先顺序下的全部图片，供「上一张/下一张」使用。
+    private(set) var items: [ImageItem] = []
+
+    let outlineView = ImageOutlineView()
+
+    private let backgroundView = NSVisualEffectView()
+    private let headerTitleLabel = NSTextField(labelWithString: "")
+    private let headerCountLabel = NSTextField(labelWithString: "")
     private let scrollView = NSScrollView()
     private let thumbnailProvider = ThumbnailProvider()
     private var suppressSelectionCallback = false
@@ -16,38 +26,78 @@ final class BrowserViewController: NSViewController, NSTableViewDataSource, NSTa
     private let emptySubtitleLabel = NSTextField(labelWithString: "支持 HEIC、AVIF、JXL、RAW、Ultra HDR 等格式")
     private lazy var emptyStateStack = NSStackView(views: [emptyTitleLabel, emptySubtitleLabel])
 
+    private var rootNode: BrowserNode?
+    private var rootURL: URL?
+    private var scope: FolderScope = .currentFolder
+    private var expandedPaths: Set<String> = []
+    private var nodeByURL: [URL: BrowserNode] = [:]
+    private var nodeByPath: [String: BrowserNode] = [:]
+    /// 选中文件夹时不清空预览，记住最后查看的图片。
+    private var lastSelectedImage: ImageItem?
+
     override func loadView() {
         view = NSView()
 
-        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("image"))
-        column.title = "图像"
-        tableView.addTableColumn(column)
-        tableView.headerView = nil
-        tableView.rowHeight = 48
-        tableView.usesAlternatingRowBackgroundColors = true
-        tableView.allowsMultipleSelection = false
-        tableView.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
-        tableView.delegate = self
-        tableView.dataSource = self
-        tableView.onPrevious = { [weak self] in
+        backgroundView.material = .sidebar
+        backgroundView.blendingMode = .behindWindow
+        backgroundView.state = .followsWindowActiveState
+        backgroundView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(backgroundView)
+
+        headerTitleLabel.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        headerTitleLabel.lineBreakMode = .byTruncatingMiddle
+        headerTitleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        headerCountLabel.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
+        headerCountLabel.textColor = .secondaryLabelColor
+        headerCountLabel.alignment = .right
+        headerCountLabel.setContentHuggingPriority(.required, for: .horizontal)
+        headerCountLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        let header = NSView()
+        header.translatesAutoresizingMaskIntoConstraints = false
+        header.addSubview(headerTitleLabel)
+        header.addSubview(headerCountLabel)
+        view.addSubview(header)
+
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("node"))
+        column.resizingMask = .autoresizingMask
+        outlineView.addTableColumn(column)
+        outlineView.outlineTableColumn = column
+        outlineView.headerView = nil
+        outlineView.style = .sourceList
+        outlineView.selectionHighlightStyle = .sourceList
+        outlineView.rowHeight = 44
+        outlineView.indentationPerLevel = 12
+        outlineView.usesAlternatingRowBackgroundColors = false
+        outlineView.allowsMultipleSelection = false
+        outlineView.allowsEmptySelection = true
+        outlineView.backgroundColor = .clear
+        outlineView.floatsGroupRows = false
+        outlineView.autoresizesOutlineColumn = true
+        outlineView.dataSource = self
+        outlineView.delegate = self
+        outlineView.onPreviousImage = { [weak self] in
             self?.selectRelative(offset: -1)
         }
-        tableView.onNext = { [weak self] in
+        outlineView.onNextImage = { [weak self] in
             self?.selectRelative(offset: 1)
         }
-        tableView.onTogglePlayback = { [weak self] in
+        outlineView.onTogglePlayback = { [weak self] in
             self?.onTogglePlayback?()
         }
-        tableView.onPreviousFrame = { [weak self] in
+        outlineView.onPreviousFrame = { [weak self] in
             self?.onPreviousFrame?()
         }
-        tableView.onNextFrame = { [weak self] in
+        outlineView.onNextFrame = { [weak self] in
             self?.onNextFrame?()
         }
 
-        scrollView.documentView = tableView
+        scrollView.documentView = outlineView
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
+        scrollView.drawsBackground = false
+        scrollView.automaticallyAdjustsContentInsets = false
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scrollView)
 
@@ -68,7 +118,24 @@ final class BrowserViewController: NSViewController, NSTableViewDataSource, NSTa
         view.addSubview(emptyStateStack)
 
         NSLayoutConstraint.activate([
-            scrollView.topAnchor.constraint(equalTo: view.topAnchor),
+            backgroundView.topAnchor.constraint(equalTo: view.topAnchor),
+            backgroundView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            backgroundView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            backgroundView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            header.topAnchor.constraint(equalTo: view.topAnchor),
+            header.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            header.heightAnchor.constraint(equalToConstant: 38),
+
+            headerTitleLabel.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 14),
+            headerTitleLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            headerTitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: headerCountLabel.leadingAnchor, constant: -6),
+
+            headerCountLabel.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -12),
+            headerCountLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+
+            scrollView.topAnchor.constraint(equalTo: header.bottomAnchor),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -82,76 +149,86 @@ final class BrowserViewController: NSViewController, NSTableViewDataSource, NSTa
         showEmptyState(title: "打开一个文件夹开始", subtitle: "支持 HEIC、AVIF、JXL、RAW、Ultra HDR 等格式")
     }
 
-    func setItems(_ items: [ImageItem]) {
+    // MARK: - 数据入口
+
+    func setItems(_ items: [ImageItem], root: URL, scope: FolderScope) {
+        self.rootURL = root
+        self.scope = scope
         self.items = items
-        // 列表刷新可能改变选中行，选中回调由调用方在还原后统一触发。
-        suppressSelectionCallback = true
-        tableView.reloadData()
-        suppressSelectionCallback = false
+        headerTitleLabel.stringValue = root.lastPathComponent.isEmpty ? root.path : root.lastPathComponent
+        headerCountLabel.stringValue = "\(items.count) 张"
 
         if items.isEmpty {
             showEmptyState(title: "没有找到可显示的图像", subtitle: "换一个文件夹，或检查格式是否受支持")
         } else {
             hideEmptyState()
         }
+
+        rebuildTree(preservingSelection: true)
     }
 
-    /// 增量应用 FSEvents 带来的变化：只增删受影响的行动，并尽量保留选中项。
-    func applyDiff(_ newItems: [ImageItem], changedURLs: Set<URL>) {
-        let oldItems = items
-        guard !oldItems.isEmpty, !newItems.isEmpty else {
-            setItems(newItems)
+    /// 增量更新：结构没变时只刷新变化的行，变了才重建树（并保留展开与选中）。
+    func applyDiff(_ newItems: [ImageItem], changedURLs: Set<URL>, root: URL, scope: FolderScope) {
+        let structureChanged = newItems.map(\.url) != items.map(\.url) || root != rootURL || scope != self.scope
+        if structureChanged {
+            setItems(newItems, root: root, scope: scope)
             return
         }
 
-        let oldByURL = Dictionary(oldItems.map { ($0.url, $0) }, uniquingKeysWith: { first, _ in first })
-        let oldURLs = Set(oldByURL.keys)
-        let newURLs = Set(newItems.map(\.url))
-
-        let removedRows = IndexSet(oldItems.indices.filter { !newURLs.contains(oldItems[$0].url) })
-        let insertedRows = IndexSet(newItems.indices.filter { !oldURLs.contains(newItems[$0].url) })
-
-        var reloadRows = IndexSet()
-        for (index, item) in newItems.enumerated() {
-            guard let old = oldByURL[item.url] else { continue }
-            if old != item || changedURLs.contains(item.url) {
-                reloadRows.insert(index)
-            }
-        }
-
-        let selectedURL = selectedItem?.url
-        let selectedFileID = selectedItem?.fileID
-
         items = newItems
-        suppressSelectionCallback = true
-        tableView.beginUpdates()
-        if !removedRows.isEmpty {
-            tableView.removeRows(at: removedRows, withAnimation: [])
-        }
-        if !insertedRows.isEmpty {
-            tableView.insertRows(at: insertedRows, withAnimation: [])
-        }
-        tableView.endUpdates()
-        if !reloadRows.isEmpty {
-            tableView.reloadData(forRowIndexes: reloadRows, columnIndexes: IndexSet(integer: 0))
-        }
-        suppressSelectionCallback = false
-
-        if let selectedURL, let index = newItems.firstIndex(where: { $0.url == selectedURL }) {
-            select(item: newItems[index], notify: false)
-        } else if let selectedFileID, let index = newItems.firstIndex(where: { $0.fileID == selectedFileID }) {
-            // 文件被改名或移动：内容没变，按 fileID 找回选中项，避免重新解码。
-            select(item: newItems[index], notify: false)
-        } else if let first = newItems.first {
-            select(item: first)
+        for url in changedURLs {
+            guard let node = nodeByURL[url], outlineView.row(forItem: node) >= 0 else { continue }
+            outlineView.reloadItem(node)
         }
     }
 
-    /// 重新扫描时保留列表内容，只在列表本来就为空时显示扫描占位。
     func beginScanning() {
         if items.isEmpty {
             showEmptyState(title: "正在扫描…", subtitle: "请稍候")
         }
+    }
+
+    func clear() {
+        items = []
+        rootNode = nil
+        rootURL = nil
+        nodeByURL.removeAll()
+        nodeByPath.removeAll()
+        expandedPaths.removeAll()
+        lastSelectedImage = nil
+        headerTitleLabel.stringValue = ""
+        headerCountLabel.stringValue = ""
+        outlineView.deselectAll(nil)
+        outlineView.reloadData()
+        showEmptyState(title: "打开一个文件夹开始", subtitle: "支持 HEIC、AVIF、JXL、RAW、Ultra HDR 等格式")
+    }
+
+    // MARK: - 选中
+
+    var selectedItem: ImageItem? { lastSelectedImage }
+
+    func select(item: ImageItem, notify: Bool = true) {
+        guard let node = nodeByURL[item.url] ?? nodeByFileID(item.fileID) else { return }
+        select(node: node, notify: notify)
+    }
+
+    /// 在当前可见的图片序列里前后移动。
+    func selectRelative(offset: Int) {
+        guard !items.isEmpty else { return }
+        let currentIndex = lastSelectedImage.flatMap { image in
+            items.firstIndex { $0.url == image.url }
+        }
+        let target: Int
+        if let currentIndex {
+            target = min(max(currentIndex + offset, 0), items.count - 1)
+        } else {
+            target = offset >= 0 ? 0 : items.count - 1
+        }
+        select(item: items[target])
+    }
+
+    func focus() {
+        view.window?.makeFirstResponder(outlineView)
     }
 
     func clearThumbnailCache() {
@@ -162,20 +239,178 @@ final class BrowserViewController: NSViewController, NSTableViewDataSource, NSTa
         thumbnailProvider.diskCacheSize(completion: completion)
     }
 
-    /// 清空缩略图缓存后重载列表，触发生成新缩略图。
     func clearThumbnailDiskCache(completion: @escaping (Int64) -> Void) {
         thumbnailProvider.clearDiskCache { [weak self] released in
-            self?.tableView.reloadData()
+            self?.outlineView.reloadData()
             completion(released)
         }
     }
 
-    func clear() {
-        items = []
-        tableView.deselectAll(nil)
-        tableView.reloadData()
-        showEmptyState(title: "打开一个文件夹开始", subtitle: "支持 HEIC、AVIF、JXL、RAW、Ultra HDR 等格式")
+    // MARK: - 树构建
+
+    private func rebuildTree(preservingSelection: Bool) {
+        guard let root = rootURL else {
+            rootNode = nil
+            outlineView.reloadData()
+            return
+        }
+
+        captureExpansionState()
+        let previousSelection = preservingSelection ? (lastSelectedImage ?? selectedItem) : nil
+        let savedExpanded = expandedPaths
+        let scrollOrigin = scrollView.contentView.bounds.origin
+
+        let node = BrowserTreeBuilder.build(items: items, root: root, scope: scope)
+        rootNode = node
+        indexNodes(node)
+
+        // items 以树顺序为准，保证「上一张/下一张」与视觉顺序一致
+        var imageNodes: [BrowserNode] = []
+        node.collectImages(into: &imageNodes)
+        items = imageNodes.compactMap(\.imageItem)
+        headerCountLabel.stringValue = "\(items.count) 张"
+
+        suppressSelectionCallback = true
+        outlineView.reloadData()
+
+        // 还原展开状态；首次加载保持全折叠，让目录结构先呈现出来
+        if !savedExpanded.isEmpty {
+            for path in savedExpanded.sorted(by: { $0.count < $1.count }) {
+                if let target = nodeByPath[path] {
+                    outlineView.expandItem(target)
+                }
+            }
+        }
+        suppressSelectionCallback = false
+
+        if let previousSelection {
+            select(item: previousSelection, notify: false)
+        } else if let first = items.first {
+            select(item: first, notify: false)
+        }
+
+        scrollView.contentView.scroll(to: scrollOrigin)
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+
     }
+
+    /// 记录当前真实的展开状态（用户可能在两次重建之间展开/折叠过）。
+    private func captureExpansionState() {
+        guard let rootNode else {
+            expandedPaths.removeAll()
+            return
+        }
+        var expanded = Set<String>()
+        func walk(_ node: BrowserNode) {
+            if node.isFolder, node !== rootNode, outlineView.isItemExpanded(node) {
+                expanded.insert(node.relativePath)
+            }
+            for child in node.children where child.isFolder {
+                walk(child)
+            }
+        }
+        walk(rootNode)
+        expandedPaths = expanded
+    }
+    private func indexNodes(_ node: BrowserNode) {
+        if node.isFolder {
+            nodeByPath[node.relativePath] = node
+        } else if let item = node.imageItem {
+            nodeByURL[item.url] = node
+        }
+        for child in node.children {
+            indexNodes(child)
+        }
+    }
+
+    private func nodeByFileID(_ fileID: Data?) -> BrowserNode? {
+        guard let fileID else { return nil }
+        return nodeByURL.values.first { $0.imageItem?.fileID == fileID }
+    }
+
+    private func select(node: BrowserNode, notify: Bool) {
+        reveal(node)
+        let row = outlineView.row(forItem: node)
+        guard row >= 0 else { return }
+
+        suppressSelectionCallback = !notify
+        outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        outlineView.scrollRowToVisible(row)
+        suppressSelectionCallback = false
+        lastSelectedImage = node.imageItem
+    }
+
+    /// 展开祖先目录，让节点可见（根节点本身不在列表里，跳过）。
+    private func reveal(_ node: BrowserNode) {
+        for ancestor in node.ancestorsIncludingSelf where ancestor.isFolder {
+            guard ancestor !== rootNode else { continue }
+            if !outlineView.isItemExpanded(ancestor) {
+                outlineView.expandItem(ancestor)
+            }
+        }
+    }
+
+    // MARK: - NSOutlineViewDataSource
+
+    func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int {
+        if let node = item as? BrowserNode {
+            return node.children.count
+        }
+        return rootNode?.children.count ?? 0
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
+        if let node = item as? BrowserNode {
+            return node.children[index]
+        }
+        guard let rootNode else { return BrowserNode(kind: .folder(URL(fileURLWithPath: "/")), title: "") }
+        return rootNode.children[index]
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
+        (item as? BrowserNode)?.isFolder ?? false
+    }
+
+    // MARK: - NSOutlineViewDelegate
+
+    func outlineView(_ outlineView: NSOutlineView, heightOfRowByItem item: Any) -> CGFloat {
+        (item as? BrowserNode)?.isFolder == true ? 32 : 44
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
+        guard let node = item as? BrowserNode else { return nil }
+
+        if node.isFolder {
+            let cell = (outlineView.makeView(withIdentifier: FolderCellView.identifier, owner: self) as? FolderCellView)
+                ?? FolderCellView(frame: .zero)
+            cell.configure(with: node)
+            return cell
+        }
+
+        guard let imageItem = node.imageItem else { return nil }
+        let cell = (outlineView.makeView(withIdentifier: ImageCellView.identifier, owner: self) as? ImageCellView)
+            ?? ImageCellView(frame: .zero)
+        cell.configure(with: imageItem)
+
+        thumbnailProvider.thumbnail(for: imageItem, maxPixelSize: 96) { [weak cell] image in
+            guard let cell else { return }
+            cell.setThumbnail(image, for: imageItem.url)
+        }
+        return cell
+    }
+
+    func outlineViewSelectionDidChange(_ notification: Notification) {
+        guard !suppressSelectionCallback else { return }
+        guard let node = outlineView.item(atRow: outlineView.selectedRow) as? BrowserNode else { return }
+        guard let item = node.imageItem else {
+            // 选中文件夹时保持当前画面不变
+            return
+        }
+        lastSelectedImage = item
+        onSelect?(item)
+    }
+
+    // MARK: - 空状态
 
     private func showEmptyState(title: String, subtitle: String) {
         emptyTitleLabel.stringValue = title
@@ -185,70 +420,5 @@ final class BrowserViewController: NSViewController, NSTableViewDataSource, NSTa
 
     private func hideEmptyState() {
         emptyStateStack.isHidden = true
-    }
-
-    var selectedItem: ImageItem? {
-        let row = tableView.selectedRow
-        guard row >= 0, row < items.count else { return nil }
-        return items[row]
-    }
-
-    func select(item: ImageItem, notify: Bool = true) {
-        guard let index = items.firstIndex(of: item) else { return }
-        suppressSelectionCallback = !notify
-        tableView.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
-        tableView.scrollRowToVisible(index)
-        suppressSelectionCallback = false
-    }
-
-    func selectRelative(offset: Int) {
-        guard !items.isEmpty else { return }
-
-        let current = tableView.selectedRow
-        let target: Int
-        if current < 0 {
-            target = offset >= 0 ? 0 : items.count - 1
-        } else {
-            target = min(max(current + offset, 0), items.count - 1)
-        }
-
-        tableView.selectRowIndexes(IndexSet(integer: target), byExtendingSelection: false)
-        tableView.scrollRowToVisible(target)
-        view.window?.makeFirstResponder(tableView)
-    }
-
-    func focus() {
-        view.window?.makeFirstResponder(tableView)
-    }
-
-    func numberOfRows(in tableView: NSTableView) -> Int {
-        items.count
-    }
-
-    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let item = items[row]
-        let cell: ImageCellView
-
-        if let reused = tableView.makeView(withIdentifier: ImageCellView.identifier, owner: self) as? ImageCellView {
-            cell = reused
-        } else {
-            cell = ImageCellView(frame: .zero)
-        }
-
-        cell.configure(with: item)
-
-        thumbnailProvider.thumbnail(for: item, maxPixelSize: 96) { [weak cell] image in
-            guard let cell else { return }
-            cell.setThumbnail(image, for: item.url)
-        }
-
-        return cell
-    }
-
-    func tableViewSelectionDidChange(_ notification: Notification) {
-        guard !suppressSelectionCallback else { return }
-        let row = tableView.selectedRow
-        guard row >= 0, row < items.count else { return }
-        onSelect?(items[row])
     }
 }

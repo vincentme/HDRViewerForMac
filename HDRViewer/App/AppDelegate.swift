@@ -19,6 +19,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             controller.openFolder(at: URL(fileURLWithPath: path))
         }
 
+        #if DEBUG
+        // 调试用：把窗口内容渲染成 PNG，便于检查界面。用法：
+        //   HDRViewer <folder> --snapshot /tmp/ui.png
+        if let index = arguments.firstIndex(of: "--snapshot"), arguments.count > index + 1 {
+            let path = arguments[index + 1]
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                controller.captureSnapshot(to: path)
+                NSApp.terminate(nil)
+            }
+        }
+        #endif
+
         NSApp.activate(ignoringOtherApps: true)
     }
 

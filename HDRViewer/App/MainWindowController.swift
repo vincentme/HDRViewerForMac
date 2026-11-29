@@ -41,6 +41,18 @@ final class MainWindowController: NSWindowController {
         mainViewController.setScope(scope)
     }
 
+    #if DEBUG
+    /// 把窗口内容渲染成 PNG（Metal 视图会是黑底，其余界面正常）。
+    func captureSnapshot(to path: String) {
+        guard let window, let content = window.contentView else { return }
+        guard let rep = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { return }
+        content.cacheDisplay(in: content.bounds, to: rep)
+        guard let data = rep.representation(using: .png, properties: [:]) else { return }
+        try? data.write(to: URL(fileURLWithPath: path))
+        NSLog("[HDRViewer] snapshot \(path)")
+    }
+    #endif
+
     @objc func setDecodeDimension(_ sender: NSMenuItem) {
         let value = (sender.representedObject as? NSNumber)?.intValue ?? 0
         mainViewController.setDecodeDimension(value)

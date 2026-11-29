@@ -114,9 +114,15 @@ targets:
       - path: HDRViewer/Services/FrameProvider.swift
       - path: HDRViewer/Model/FrameAnimation.swift
       - path: HDRViewer/Model/AnimationPlayer.swift
+      - path: HDRViewer/Model/ImageItem.swift
+      - path: HDRViewer/Model/FolderScope.swift
+      - path: HDRViewer/UI/BrowserNode.swift
       - path: HDRViewer/Services/FrameProvider.swift
       - path: HDRViewer/Model/FrameAnimation.swift
       - path: HDRViewer/Model/AnimationPlayer.swift
+      - path: HDRViewer/Model/ImageItem.swift
+      - path: HDRViewer/Model/FolderScope.swift
+      - path: HDRViewer/UI/BrowserNode.swift
       - path: HDRViewer/Rendering/GainMapFusion.swift
       - path: HDRViewer/Rendering/ToneMapPipeline.swift
       - path: HDRViewer/Model/ImageMetadata.swift

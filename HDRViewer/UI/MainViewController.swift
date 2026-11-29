@@ -360,7 +360,7 @@ final class MainViewController: NSViewController {
             self.isScanning = false
             self.lastSkippedCount = result.skippedCount
             NSLog("[HDRViewer] scan done items=\(result.items.count) skipped=\(result.skippedCount)")
-            self.browserViewController.setItems(result.items)
+            self.browserViewController.setItems(result.items, root: rootURL, scope: scope)
             self.updateStatus(count: result.items.count)
 
             // 文件监听触发的重扫优先保留当前查看的图像，避免每次变更都重新解码。
@@ -434,6 +434,7 @@ final class MainViewController: NSViewController {
 
     /// 用 diff 结果更新列表，只有当前查看的文件内容变化时才重新解码。
     private func apply(_ diff: FolderDiff) {
+        guard let rootURL else { return }
         guard !diff.removals.isEmpty
             || !diff.removedDirectoryPrefixes.isEmpty
             || !diff.moves.isEmpty
@@ -490,7 +491,7 @@ final class MainViewController: NSViewController {
         let previous = browserViewController.selectedItem
         let previousChanged = previous.map { changedURLs.contains($0.url) } ?? false
 
-        browserViewController.applyDiff(newItems, changedURLs: changedURLs)
+        browserViewController.applyDiff(newItems, changedURLs: changedURLs, root: rootURL, scope: scope)
         updateStatus(count: newItems.count)
 
         if let selected = browserViewController.selectedItem {
