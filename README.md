@@ -20,7 +20,7 @@
    - 打开「系统设置 → 隐私与安全性」，在底部点「仍要打开」；或
    - 终端执行 `xattr -dr com.apple.quarantine /Applications/HDRViewer.app`
 
-压缩包内附 `THIRD_PARTY_NOTICES.md` 与 `Licenses/`，列出随包分发的第三方库与其许可全文。
+压缩包内附 `LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md` 与 `Licenses/`，说明本项目与随包第三方库的许可。
 
 ## 使用
 
@@ -112,5 +112,10 @@ HDRVIEWER_TEST_SAMPLES=~/Pictures/2025/04 xcrun xctest \
 
 ## 许可
 
-本仓库源码尚未声明开源许可证。随包分发的第三方库许可见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)；
-若要以源码形式再分发本项目，请先确认许可证。
+本项目源码采用 **Apache License 2.0**，全文见 [`LICENSE`](LICENSE)，署名与归属声明见 [`NOTICE`](NOTICE)。
+
+随包分发的第三方动态库（libjxl、libultrahdr、Brotli、Highway、Little CMS、libjpeg-turbo）各自保留原许可，
+清单见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)，许可全文随每个发布包放在 `Licenses/` 目录。
+
+Apache-2.0 的要点：可以商用、修改、再分发，需保留版权与许可声明、标注修改、附带 `NOTICE` 文件；
+不提供任何担保，也不授予商标使用权。

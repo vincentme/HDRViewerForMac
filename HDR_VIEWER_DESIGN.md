@@ -1235,6 +1235,9 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 
 ### 12.5 许可证
 
+本项目源码采用 **Apache-2.0**（见 `LICENSE`、`NOTICE`）。下表是随发布包分发的第三方库；
+`scripts/package-release.sh` 会把它们的许可全文收进包内的 `Licenses/`。
+
 | 库 | 许可证 | 备注 |
 |---|---|---|
 | libavif | BSD-2-Clause | 可静态链接 |
@@ -1355,6 +1358,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 解码集成测试 | 完成 | `Tests/DecodePipelineTests.swift`，素材在运行时生成（32×32 / 64×64）：PNG 8/16-bit、JPEG（EXIF 方向）、HEIC、32-bit float TIFF、JXL（无损 sRGB + PQ）、Ultra HDR、EXR、Radiance、JPEG 2000、`rgba16Float` 纹理回读；真实 RAW 通过环境变量做可选回归 |
 | OpenEXR / Radiance / JP2 | 完成 | 三者都走 ImageIO：EXR 保持 32-bit float 与 `extendedLinearSRGB`，Radiance 解为 16-bit half float 线性，JP2 走 `public.jpeg-2000`；扩展名由 ImageIO 的 UTI 自动进入白名单，无需手工维护 |
 | float 容器 headroom | 完成 | EXR / Radiance / float TIFF 的 `CGImageGetContentHeadroom` 恒为 0，新增 `HeadroomEstimator` 用 `CIAreaMaximum` 统计峰值，headroom 从 1.0 修正为实际峰值（实测 EXR 7.66、Radiance 4.24） |
+| 开源许可 | 完成 | 源码采用 **Apache-2.0**（`LICENSE` 全文 + `NOTICE` 署名）；发布包根目录附 `LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md` 与 `Licenses/`，满足 Apache-2.0 的随分发义务 |
 | README 与 Release 打包 | 完成 | `README.md` 覆盖安装（含 Gatekeeper 放行）、命令行/Finder 打开、格式矩阵、构建与测试；`scripts/package-release.sh` 构建 Release、校验 arm64 与签名、收集第三方许可，产出 `dist/HDRViewer-<版本>-macos15-arm64.zip` |
 | ISO 21496-1 端到端 | 完成 | 用 ImageIO 的 `kCGImageDestinationEncodeToISOGainmap` 生成 HEIC/AVIF（float 图 + `CGImageCreateCopyWithContentHeadroom` 标记 headroom），测试覆盖「解析 `HDRToneMap` 元数据 → 取增益图像素 → GPU 融合」，并与 ImageIO 的 HDR 解码逐带对照 |
 
@@ -1489,7 +1493,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 7. 大图内存专项：libjxl 0.13 的 C API 没有输出缩放接口，先验证 `JxlDecoderSetImageOutCallback` 降采样输出能否省掉全尺寸缓冲；否则采用「代理图 + 空闲时全解码」，把三张大图槽位的约 1.8GB 降下来。
 8. universal 二进制（按需求触发）：`scripts/build-deps.sh` 增加 `x86_64-osx-min15` triplet，对 libjxl / brotli / highway / lcms / libjpeg-turbo / libultrahdr 逐个 `lipo -create`，工程加 `ARCHS = arm64 x86_64`。等有 Intel 用户反馈再做，属于「覆盖谁」而不是「能不能用」。
 9. 签名与公证（可选）：Developer ID 证书 + hardened runtime（所有内嵌 dylib 用同一身份重签并带 `--options runtime`）+ `notarytool submit --wait` + `stapler staple`。只在介意首次打开被拦时才做。
-10. 确定并补上仓库的 LICENSE（MIT 或 Apache-2.0；README 的「许可」段落目前写的是「尚未声明」），同时决定是否在 README 里加截图与 demo。
+10. ~~确定并补上仓库的 LICENSE~~ **已完成**：采用 Apache-2.0，补 `LICENSE` 全文与 `NOTICE` 署名，README、打包脚本、12.5 节同步；剩余可选事项是给 README 加截图或 demo。
 11. PFM / DPX：PFM 解析成本低（`PF\n` + 行序标记 + 32-bit float），自研即可直达线性管线；DPX/Cineon 是 10-bit log，需要 OpenImageIO 或自建 log→linear，放在专业格式可选后端里做。
 
 ### 15.6 复现构建

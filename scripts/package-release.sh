@@ -8,7 +8,7 @@
 #   VERSION=0.2 ./scripts/package-release.sh  # 覆盖版本号
 #   OUT=/tmp/dist ./scripts/package-release.sh
 #
-# 包里包含：HDRViewer.app（ad-hoc 签名）、THIRD_PARTY_NOTICES.md、Licenses/。
+# 包里包含：HDRViewer.app（ad-hoc 签名）、LICENSE、NOTICE、THIRD_PARTY_NOTICES.md、Licenses/。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -89,11 +89,17 @@ for license in LICENSE LICENSE-APACHE LICENSE-MIT; do
 done
 
 cp "$ROOT/THIRD_PARTY_NOTICES.md" "$STAGE/THIRD_PARTY_NOTICES.md"
+# Apache-2.0 要求随分发附带 LICENSE 与 NOTICE
+cp "$ROOT/LICENSE" "$STAGE/LICENSE"
+cp "$ROOT/NOTICE" "$STAGE/NOTICE"
+# Apache-2.0 要求随分发附带 LICENSE 与 NOTICE
+cp "$ROOT/LICENSE" "$STAGE/LICENSE"
+cp "$ROOT/NOTICE" "$STAGE/NOTICE"
 
 info "打包"
 mkdir -p "$OUT"
 rm -f "$OUT/$ZIP_NAME"
-# 不带 --keepParent：压缩包根目录直接是 HDRViewer.app、Licenses、THIRD_PARTY_NOTICES.md
+# 不带 --keepParent：压缩包根目录直接是 HDRViewer.app、LICENSE、NOTICE、Licenses、THIRD_PARTY_NOTICES.md
 ditto -c -k "$STAGE" "$OUT/$ZIP_NAME"
 
 SIZE="$(du -h "$OUT/$ZIP_NAME" | awk '{print $1}')"
