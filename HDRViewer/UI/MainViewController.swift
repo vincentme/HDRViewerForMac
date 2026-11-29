@@ -2,7 +2,9 @@ import AppKit
 
 final class MainViewController: NSViewController {
     private let browserViewController = BrowserViewController()
+    private let metadataPanel = MetadataPanelViewController()
     private let imageViewController = ImageViewController()
+    private let filmstripViewController = FilmstripViewController()
     private let scanner = FolderScanner()
     private let loader = ImageLoader()
     private let previewProvider = PreviewProvider()
@@ -13,6 +15,14 @@ final class MainViewController: NSViewController {
     private var prefetchDirection = 1
     private let recentFolders = RecentFoldersStore()
     private let folderWatcher = FolderWatcher()
+    private lazy var sidebarContainer = SidebarContainerViewController(
+        treeViewController: browserViewController,
+        metadataPanel: metadataPanel
+    )
+    private lazy var contentContainer = ContentContainerViewController(
+        imageViewController: imageViewController,
+        filmstripViewController: filmstripViewController
+    )
 
     private let openButton = NSButton(title: "打开文件夹", target: nil, action: nil)
     private let recentButton = NSPopUpButton(frame: .zero, pullsDown: true)
@@ -41,6 +51,11 @@ final class MainViewController: NSViewController {
         view.wantsLayer = true
         view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
         buildUI()
+    }
+
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        browserViewController.focus()
     }
 
     private func buildUI() {
@@ -89,16 +104,21 @@ final class MainViewController: NSViewController {
         topBar.addSubview(stack)
         view.addSubview(topBar)
 
-        let splitViewController = NSSplitViewController()
-        splitViewController.splitView.isVertical = true
-        splitViewController.splitView.dividerStyle = .thin
-
-        let sidebarItem = NSSplitViewItem(sidebarWithViewController: browserViewController)
+        // 左栏：上半目录树、下半元数据；右栏：上半预览、下半胶片条。
+        let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebarContainer)
         sidebarItem.minimumThickness = 240
         sidebarItem.maximumThickness = 520
         sidebarItem.canCollapse = true
+
+        let contentItem = NSSplitViewItem(viewController: contentContainer)
+        contentItem.minimumThickness = 320
+
+        let splitViewController = NSSplitViewController()
+        splitViewController.splitView.isVertical = true
+        splitViewController.splitView.dividerStyle = .thin
+        splitViewController.splitView.autosaveName = "HDRViewer.MainSplit"
         splitViewController.addSplitViewItem(sidebarItem)
-        splitViewController.addSplitViewItem(NSSplitViewItem(viewController: imageViewController))
+        splitViewController.addSplitViewItem(contentItem)
 
         addChild(splitViewController)
         let splitView = splitViewController.view
@@ -146,11 +166,6 @@ final class MainViewController: NSViewController {
 
     deinit {
         folderWatcher.stop()
-    }
-
-    override func viewDidAppear() {
-        super.viewDidAppear()
-        browserViewController.focus()
     }
 
     @objc func openFolder(_ sender: Any?) {
@@ -313,6 +328,11 @@ final class MainViewController: NSViewController {
         imageViewController.stepFrame(by: 1)
     }
 
+    /// 折叠/展开胶片条（供菜单与调试使用）。
+    func toggleFilmstrip() {
+        contentContainer.toggleFilmstrip()
+    }
+
     func selectPreviousImage() {
         browserViewController.selectRelative(offset: -1)
     }
@@ -348,6 +368,7 @@ final class MainViewController: NSViewController {
         if !preserveSelection {
             browserViewController.clear()
             imageViewController.clear()
+            metadataPanel.clear()
         }
         browserViewController.beginScanning()
         statusLabel.stringValue = "扫描中…"
@@ -373,6 +394,7 @@ final class MainViewController: NSViewController {
             } else if let first = result.items.first {
                 self.browserViewController.select(item: first)
             } else {
+                self.metadataPanel.clear()
                 self.imageViewController.showMessage("这个文件夹里没有可显示的图像")
             }
 
@@ -500,12 +522,14 @@ final class MainViewController: NSViewController {
             } else if let previous, selected.fileID == previous.fileID {
                 // 文件只是被改名/移动，画面不变，只更新 HUD 路径。
                 imageViewController.updateFileName(selected.displayPath)
+                metadataPanel.updateFileName(selected.displayPath)
             }
         } else if let first = newItems.first {
             browserViewController.select(item: first)
         } else {
             // 列表被删空时清掉旧纹理，避免残留上一张图像。
             imageViewController.clear()
+            metadataPanel.clear()
             imageViewController.showMessage("这个文件夹里没有可显示的图像")
         }
     }
@@ -519,6 +543,7 @@ final class MainViewController: NSViewController {
         if let loaded = loader.takeImmediate(item: item) {
             previewToken &+= 1
             imageViewController.display(loaded, fileName: item.displayPath)
+            metadataPanel.update(fileName: item.displayPath, metadata: loaded.metadata)
             prefetchAround(item)
             return
         }
@@ -546,8 +571,10 @@ final class MainViewController: NSViewController {
                 switch result {
                 case .success(let loaded):
                     self.imageViewController.display(loaded, fileName: item.displayPath)
+                    self.metadataPanel.update(fileName: item.displayPath, metadata: loaded.metadata)
                 case .failure(let error):
                     if case ImageLoadError.cancelled = error { return }
+                    self.metadataPanel.clear()
                     self.imageViewController.showMessage("无法解码 \(item.displayPath)：\(error.localizedDescription)")
                 }
             }

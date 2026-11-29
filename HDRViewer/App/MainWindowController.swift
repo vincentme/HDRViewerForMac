@@ -11,7 +11,8 @@ final class MainWindowController: NSWindowController {
             defer: false
         )
         window.title = "HDR Viewer"
-        window.minSize = NSSize(width: 900, height: 600)
+        // 胶片条与元数据面板占掉一部分高度，最小窗口相应抬高
+        window.minSize = NSSize(width: 980, height: 660)
         window.isReleasedWhenClosed = false
 
         self.init(window: window)
@@ -42,6 +43,12 @@ final class MainWindowController: NSWindowController {
     }
 
     #if DEBUG
+    /// 调试用：指定窗口内容尺寸，便于在不同窗口大小下检查布局。
+    func setWindowContentSize(_ size: NSSize) {
+        window?.setContentSize(size)
+        window?.center()
+    }
+
     /// 把窗口内容渲染成 PNG（Metal 视图会是黑底，其余界面正常）。
     func captureSnapshot(to path: String) {
         guard let window, let content = window.contentView else { return }
@@ -68,6 +75,10 @@ final class MainWindowController: NSWindowController {
 
     @objc func nextFrame(_ sender: Any?) {
         mainViewController.nextFrame(sender)
+    }
+
+    func toggleFilmstrip() {
+        mainViewController.toggleFilmstrip()
     }
 
     @objc func refresh(_ sender: Any?) {

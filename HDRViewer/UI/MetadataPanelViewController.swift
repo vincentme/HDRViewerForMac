@@ -1,0 +1,192 @@
+import AppKit
+
+/// 侧边栏下半部分：当前图像的文件与图像参数。
+///
+/// 第 1 期先接上已有的 `ImageMetadata`（尺寸、位深、色彩空间、headroom、帧数与方向），
+/// EXIF 采集信息在第 3 期由 `MetadataSummary` 追加一组，面板本身不需要改结构。
+final class MetadataPanelViewController: NSViewController {
+    private let backgroundView = NSVisualEffectView()
+    private let headerLabel = NSTextField(labelWithString: "信息")
+    private let scrollView = NSScrollView()
+    private let documentView = FlippedView()
+    private let contentStack = NSStackView()
+    private let emptyLabel = NSTextField(labelWithString: "选择一张图像查看参数")
+
+    private var lastFileName: String?
+    private var lastMetadata: ImageMetadata?
+
+    override func loadView() {
+        view = NSView()
+
+        backgroundView.material = .sidebar
+        backgroundView.blendingMode = .behindWindow
+        backgroundView.state = .followsWindowActiveState
+        backgroundView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(backgroundView)
+
+        headerLabel.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        headerLabel.textColor = .labelColor
+        headerLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(headerLabel)
+
+        contentStack.orientation = .vertical
+        contentStack.alignment = .leading
+        contentStack.distribution = .fill
+        contentStack.spacing = 5
+        contentStack.translatesAutoresizingMaskIntoConstraints = false
+
+        documentView.addSubview(contentStack)
+        documentView.translatesAutoresizingMaskIntoConstraints = false
+
+        scrollView.documentView = documentView
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.drawsBackground = false
+        scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(scrollView)
+
+        emptyLabel.font = .systemFont(ofSize: 11.5)
+        emptyLabel.textColor = .tertiaryLabelColor
+        emptyLabel.alignment = .center
+        emptyLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(emptyLabel)
+
+        NSLayoutConstraint.activate([
+            backgroundView.topAnchor.constraint(equalTo: view.topAnchor),
+            backgroundView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            backgroundView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            backgroundView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            headerLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
+            headerLabel.topAnchor.constraint(equalTo: view.topAnchor, constant: 10),
+
+            scrollView.topAnchor.constraint(equalTo: headerLabel.bottomAnchor, constant: 6),
+            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            documentView.leadingAnchor.constraint(equalTo: scrollView.contentView.leadingAnchor),
+            documentView.topAnchor.constraint(equalTo: scrollView.contentView.topAnchor),
+            documentView.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
+
+            contentStack.topAnchor.constraint(equalTo: documentView.topAnchor, constant: 4),
+            contentStack.leadingAnchor.constraint(equalTo: documentView.leadingAnchor, constant: 14),
+            contentStack.trailingAnchor.constraint(equalTo: documentView.trailingAnchor, constant: -14),
+            contentStack.bottomAnchor.constraint(equalTo: documentView.bottomAnchor, constant: -14),
+
+            emptyLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            emptyLabel.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            emptyLabel.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 16),
+            emptyLabel.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -16)
+        ])
+
+        rebuild()
+    }
+
+    // MARK: - 数据入口
+
+    func update(fileName: String?, metadata: ImageMetadata?) {
+        lastFileName = fileName
+        lastMetadata = metadata
+        rebuild()
+    }
+
+    /// 文件被改名或移动时只换名称，不重新解码。
+    func updateFileName(_ fileName: String) {
+        lastFileName = fileName
+        rebuild()
+    }
+
+    func clear() {
+        lastFileName = nil
+        lastMetadata = nil
+        rebuild()
+    }
+
+    // MARK: - 渲染
+
+    private func rebuild() {
+        for arranged in contentStack.arrangedSubviews {
+            contentStack.removeArrangedSubview(arranged)
+            arranged.removeFromSuperview()
+        }
+
+        let sections = MetadataSummary.sections(fileName: lastFileName, metadata: lastMetadata)
+        let hasContent = !sections.isEmpty
+        scrollView.isHidden = !hasContent
+        emptyLabel.isHidden = hasContent
+
+        for (sectionIndex, section) in sections.enumerated() {
+            let title = NSTextField(labelWithString: section.title)
+            title.font = .systemFont(ofSize: 11, weight: .medium)
+            title.textColor = .secondaryLabelColor
+            contentStack.addArrangedSubview(title)
+            title.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+            contentStack.setCustomSpacing(4, after: title)
+
+            for row in section.rows {
+                let rowView = MetadataRowView(label: row.label, value: row.value)
+                contentStack.addArrangedSubview(rowView)
+                rowView.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+            }
+
+            if sectionIndex < sections.count - 1 {
+                if let last = contentStack.arrangedSubviews.last {
+                    contentStack.setCustomSpacing(14, after: last)
+                }
+            }
+        }
+    }
+}
+
+/// 面板底部需要一个从顶部开始排布的滚动内容视图。
+private final class FlippedView: NSView {
+    override var isFlipped: Bool { true }
+}
+
+/// 一行「标签 + 值」；值过长时中间截断，悬停看全文，可选中复制。
+private final class MetadataRowView: NSView {
+    private static let labelWidth: CGFloat = 58
+
+    init(label: String, value: String) {
+        super.init(frame: .zero)
+
+        let labelField = NSTextField(labelWithString: label)
+        labelField.font = .systemFont(ofSize: 11.5)
+        labelField.textColor = .secondaryLabelColor
+        labelField.setContentHuggingPriority(.required, for: .horizontal)
+        labelField.setContentCompressionResistancePriority(.required, for: .horizontal)
+        labelField.translatesAutoresizingMaskIntoConstraints = false
+
+        let valueField = NSTextField(labelWithString: value)
+        valueField.font = .systemFont(ofSize: 11.5)
+        valueField.textColor = .labelColor
+        valueField.lineBreakMode = .byTruncatingMiddle
+        valueField.usesSingleLineMode = true
+        valueField.isSelectable = true
+        valueField.toolTip = value
+        valueField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        valueField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        valueField.translatesAutoresizingMaskIntoConstraints = false
+
+        addSubview(labelField)
+        addSubview(valueField)
+
+        NSLayoutConstraint.activate([
+            labelField.leadingAnchor.constraint(equalTo: leadingAnchor),
+            labelField.topAnchor.constraint(equalTo: topAnchor),
+            labelField.widthAnchor.constraint(equalToConstant: Self.labelWidth),
+
+            valueField.leadingAnchor.constraint(equalTo: labelField.trailingAnchor, constant: 8),
+            valueField.trailingAnchor.constraint(equalTo: trailingAnchor),
+            valueField.topAnchor.constraint(equalTo: topAnchor),
+            valueField.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) 未实现")
+    }
+}

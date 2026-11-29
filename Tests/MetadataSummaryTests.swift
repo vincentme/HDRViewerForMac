@@ -1,0 +1,77 @@
+import XCTest
+import ImageIO
+
+/// 侧边栏信息面板的键值组织。
+final class MetadataSummaryTests: XCTestCase {
+    private func rows(_ sections: [MetadataSection], at index: Int) -> [String: String] {
+        Dictionary(uniqueKeysWithValues: sections[index].rows.map { ($0.label, $0.value) })
+    }
+
+    private func metadata(
+        width: Int = 4000,
+        height: Int = 3000,
+        bitDepth: Int = 10,
+        hasAlpha: Bool = false,
+        frameCount: Int = 1,
+        frameDelays: [Double] = [],
+        proxyFactor: Int = 1,
+        colorSpaceName: String = "kCGColorSpaceExtendedLinearSRGB",
+        contentHeadroom: Float = 1,
+        orientation: CGImagePropertyOrientation = .up
+    ) -> ImageMetadata {
+        ImageMetadata(
+            width: width,
+            height: height,
+            bitDepth: bitDepth,
+            hasAlpha: hasAlpha,
+            frameCount: frameCount,
+            frameDelays: frameDelays,
+            loopCount: 0,
+            proxyFactor: proxyFactor,
+            colorSpaceName: colorSpaceName,
+            contentHeadroom: contentHeadroom,
+            orientation: orientation
+        )
+    }
+
+    func testCoreFields() {
+        let sections = MetadataSummary.sections(fileName: "sub/a.png", metadata: metadata())
+
+        XCTAssertEqual(sections.map(\.title), ["文件", "图像"])
+        XCTAssertEqual(sections[0].rows, [MetadataRow(label: "名称", value: "sub/a.png")])
+
+        let imageRows = rows(sections, at: 1)
+        XCTAssertEqual(imageRows["尺寸"], "4000 × 3000")
+        XCTAssertEqual(imageRows["位深"], "10-bit")
+        XCTAssertEqual(imageRows["帧"], "1 帧")
+        XCTAssertEqual(imageRows["色彩空间"], "kCGColorSpaceExtendedLinearSRGB")
+        XCTAssertEqual(imageRows["headroom"], "1.00×")
+        XCTAssertNil(imageRows["方向"], "正向不需要单独显示")
+        XCTAssertNil(imageRows["代理"], "全尺寸不显示代理")
+    }
+
+    func testAnimationOrientationAndProxy() {
+        let sections = MetadataSummary.sections(
+            fileName: "big.jxl",
+            metadata: metadata(
+                width: 10000,
+                height: 5000,
+                frameCount: 12,
+                frameDelays: Array(repeating: 0.1, count: 12),
+                proxyFactor: 2,
+                contentHeadroom: 4.24,
+                orientation: .right
+            )
+        )
+
+        let imageRows = rows(sections, at: 1)
+        XCTAssertEqual(imageRows["帧"], "12 帧 · 10.0 fps")
+        XCTAssertEqual(imageRows["方向"], "→")
+        XCTAssertEqual(imageRows["代理"], "1/2（5000 × 2500）")
+        XCTAssertEqual(imageRows["headroom"], "4.24×")
+    }
+
+    func testMissingMetadataProducesNoSections() {
+        XCTAssertTrue(MetadataSummary.sections(fileName: "a.png", metadata: nil).isEmpty)
+    }
+}

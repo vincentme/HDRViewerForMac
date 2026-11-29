@@ -20,6 +20,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         #if DEBUG
+        // 调试用：指定窗口内容尺寸，例如 --window-size 1100x720。
+        if let index = arguments.firstIndex(of: "--window-size"), arguments.count > index + 1 {
+            let parts = arguments[index + 1].split(separator: "x")
+            if parts.count == 2,
+               let width = Double(parts[0]),
+               let height = Double(parts[1]) {
+                controller.setWindowContentSize(NSSize(width: width, height: height))
+            }
+        }
+
+        // 调试用：折叠胶片条，便于检查收起后的布局。
+        if arguments.contains("--collapse-strip") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                controller.toggleFilmstrip()
+            }
+        }
+
         // 调试用：把窗口内容渲染成 PNG，便于检查界面。用法：
         //   HDRViewer <folder> --snapshot /tmp/ui.png
         if let index = arguments.firstIndex(of: "--snapshot"), arguments.count > index + 1 {

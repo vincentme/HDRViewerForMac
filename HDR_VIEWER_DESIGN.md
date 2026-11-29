@@ -182,6 +182,25 @@
 | `Cmd+[` / `Cmd+]` | 上一张 / 下一张（菜单等价） |
 | `Cmd+R` | 重新扫描当前文件夹 |
 | 鼠标滚轮 / 捏合 | 缩放 |
+
+### 3.4 窗口布局
+
+三段式：左栏「目录树 + 信息」，右栏「预览 + 胶片条」。信息与胶片条高度固定，
+窗口变大时只有目录树和预览吸收空间。
+
+| 区域 | 高度 | 行为 |
+|---|---|---|
+| 顶栏 | 46pt | 打开 / 最近 / 刷新、范围切换、路径与计数 |
+| 目录树 | 自适应 | 吸收剩余高度；递归模式按目录层级展示 |
+| 信息面板 | 236pt 固定 | 名称、尺寸、位深、帧、色彩空间、headroom、方向、代理；EXIF 第 3 期接入 |
+| 预览 | 自适应 | 吸收窗口变化，缩放 / 平移保持不变 |
+| 胶片条 | 112pt（折叠 28pt） | 当前目录的缩略图；第 1 期占位，第 2 期接入 |
+
+实现要点：
+
+- 外层仍用 `NSSplitViewController` 的 sidebar item，保留拖动侧栏宽度。
+- 内层不用 `NSSplitViewController`：`preferredThicknessFraction` 会被 `holdingPriority` 压到最小厚度（实测 120pt），而 `setPosition` 在 Auto Layout 下不生效。改为 `SidebarContainerViewController` / `ContentContainerViewController` 两个容器，用固定高度约束，任何窗口尺寸下比例都稳定。
+- 折叠只收起内容、保留 28pt 标题栏与箭头，避免收起后没有展开入口。
 | 拖拽 | 平移 |
 | 双击 | 复位缩放和平移 |
 
@@ -1389,6 +1408,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 解码集成测试 | 完成 | `Tests/DecodePipelineTests.swift`，素材在运行时生成（32×32 / 64×64）：PNG 8/16-bit、JPEG（EXIF 方向）、HEIC、32-bit float TIFF、JXL（无损 sRGB + PQ）、Ultra HDR、EXR、Radiance、JPEG 2000、`rgba16Float` 纹理回读；真实 RAW 通过环境变量做可选回归 |
 | OpenEXR / Radiance / JP2 | 完成 | 三者都走 ImageIO：EXR 保持 32-bit float 与 `extendedLinearSRGB`，Radiance 解为 16-bit half float 线性，JP2 走 `public.jpeg-2000`；扩展名由 ImageIO 的 UTI 自动进入白名单，无需手工维护 |
 | float 容器 headroom | 完成 | EXR / Radiance / float TIFF 的 `CGImageGetContentHeadroom` 恒为 0，新增 `HeadroomEstimator` 用 `CIAreaMaximum` 统计峰值，headroom 从 1.0 修正为实际峰值（实测 EXR 7.66、Radiance 4.24） |
+| 窗口三段式布局（第 1 期） | 完成 | 左栏目录树 + 236pt 信息面板（名称/尺寸/位深/帧/色彩空间/headroom/方向/代理），右栏预览 + 112pt 胶片条占位（可折叠到 28pt）；外层保留可拖动 sidebar，内层用 Auto Layout 固定高度 |
 | 侧边栏文件夹树 | 完成 | 递归模式不再摊平成一张长列表：`BrowserTreeBuilder` 按 `displayPath` 建树，文件夹节点显示含子目录的图片数；`NSOutlineView` + source list 样式，重建树时保留展开状态与选中项；点击文件夹会把预览跳到该目录的第一张图 |
 | 大图内存 | 完成 | JXL 超过 8192 长边时改用 `JxlDecoderSetImageOutCallback` 按整数倍格点降采样，不再分配全尺寸输出缓冲；菜单「设置 → 大图解码」可在代理/全尺寸间切换。3 张 75MP 实测进程占用 2697MB → 1151MB |
 | HDR 显示验证矩阵 | 完成 | 把 tone mapping 抽成 `ToneMapPipeline`（实时渲染与测试共用同一 shader），用离线 Metal 渲染覆盖「内容 headroom × 显示 headroom」矩阵：SDR/HDR 直通、4× 压到 1×/2×/4×、16× 渐近上限、保色相、单调性；实机项（SDR 屏、HDR 屏、换屏）列入 5.5 的人工清单 |
@@ -1452,6 +1472,8 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 - JPEG 2000 的写入受 ImageIO 限制：float 与 16-bit 输入都会被降成 8-bit sRGB（日志 `Error creating a JP2 color space: falling back to sRGB`），所以 golden 只覆盖 8-bit；外部编码器产出的 16-bit JP2 解码路径不受影响。
 - 侧边栏树：递归扫描一个含 `sub1/nested`、`sub2` 的目录，树为 4 个文件夹节点、6 张图（当前文件夹模式为 2 张、无子节点）；文件夹行 32pt、图片行 44pt，侧边栏最小宽度 240pt。
 - 键盘：文件夹行上 `←`/`→` 折叠展开、图片行上 `←`/`→` 切图，`↑`/`↓` 移动选中行并即时预览，`Return` 切换文件夹展开。
+- 布局在 980×660、1100×720、1440×900 三个尺寸下截图核对：目录树与预览吸收窗口变化，信息面板固定 236pt、胶片条 112pt，折叠后只留 28pt 标题栏与向上箭头。
+- 排查过一次「窗口自己变成 1760×1087」：AeroSpace 之类的窗口管理器会通过 Accessibility API 反复设置窗口 frame。不是应用行为；调试窗口尺寸前需要退出这类工具。
 - 点击文件夹：选中行停在文件夹上，预览切到该目录的第一张图（`sub` 有 `c.heic` 和 `nested/d.jxl` 时跳 `c.heic`；只有 `nested` 时跳 `nested/d.jxl`），`BrowserSelectionTests` 覆盖。
 - 大图内存（75MP / 10000×7500 的 JXL，Debug 构建、三张同目录）：
   - 全尺寸：解码峰值 701MB/张（其中输出缓冲 572MB），三张驻留时进程占用 **2697MB**；
@@ -1517,6 +1539,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 ### 15.4 当前限制
 
 - **格式覆盖**：JXL、RAW（`CIRAWFilter`）、Ultra HDR JPEG、EXR、Radiance、JPEG 2000 已接入；DPX/Cineon、PFM、DICOM、FITS 等仍未接入。Ultra HDR 的 HEIF/AVIF 容器仍走 ImageIO。
+- **界面（第 1 期）**：胶片条只是占位，还没有缩略图；信息面板只有 `ImageMetadata` 的字段，EXIF 第 3 期接入；胶片条折叠状态与面板高度尚未持久化；树里的图片行仍在，第 2 期才移除。
 - **界面**：侧边栏支持展开/折叠与选中跟随，但还没有拖放、右键菜单、多选，展开状态也只保存在本次运行内（未写入磁盘）；顶部栏仍是「打开/最近/刷新/范围选择」的简单布局，没有做统一的工具栏。
 - **大图代理**：目前只对 JXL 生效（ImageIO 容器仍全尺寸解码，后续可用缩略图接口做同样的事）；代理按长边 8192 一次性决定，**不随窗口/缩放变化**；格点采样在高频细节上会有锯齿，放大到 100% 时可在「设置 → 大图解码」切回全尺寸（会清缓存并重新解码）。
 - **显示验证**：tone mapping 的数值行为已用离线 Metal 渲染覆盖；SDR/HDR 实机、EDR 开关与换屏行为仍需人工按 5.5 的清单验证，因为 `NSScreen` 的 headroom 无法在测试进程里伪造。
@@ -1548,7 +1571,10 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 8. universal 二进制（按需求触发）：`scripts/build-deps.sh` 增加 `x86_64-osx-min15` triplet，对 libjxl / brotli / highway / lcms / libjpeg-turbo / libultrahdr 逐个 `lipo -create`，工程加 `ARCHS = arm64 x86_64`。等有 Intel 用户反馈再做，属于「覆盖谁」而不是「能不能用」。
 9. 签名与公证（可选）：Developer ID 证书 + hardened runtime（所有内嵌 dylib 用同一身份重签并带 `--options runtime`）+ `notarytool submit --wait` + `stapler staple`。只在介意首次打开被拦时才做。
 10. ~~确定并补上仓库的 LICENSE~~ **已完成**：采用 Apache-2.0，补 `LICENSE` 全文与 `NOTICE` 署名，README、打包脚本、12.5 节同步；剩余可选事项是给 README 加截图或 demo。
-11. PFM / DPX：PFM 解析成本低（`PF\n` + 行序标记 + 32-bit float），自研即可直达线性管线；DPX/Cineon 是 10-bit log，需要 OpenImageIO 或自建 log→linear，放在专业格式可选后端里做。
+11. 界面第 2 期：树只留文件夹，胶片条接入当前目录缩略图与「每目录上次那张」记忆；移除点击文件夹时跨子目录的 `firstImageNode` 兜底。
+12. 界面第 3 期：EXIF 解析（相机、镜头、光圈、快门、ISO、焦段、拍摄时间），填入信息面板，并支持复制。
+13. 界面第 4 期：树 / 胶片条的键盘焦点、播放条并入胶片条、折叠状态持久化。
+14. PFM / DPX：PFM 解析成本低（`PF\n` + 行序标记 + 32-bit float），自研即可直达线性管线；DPX/Cineon 是 10-bit log，需要 OpenImageIO 或自建 log→linear，放在专业格式可选后端里做。
 
 ### 15.6 复现构建
 

@@ -68,7 +68,6 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         outlineView.outlineTableColumn = column
         outlineView.headerView = nil
         outlineView.style = .sourceList
-        outlineView.selectionHighlightStyle = .sourceList
         outlineView.rowHeight = 44
         outlineView.indentationPerLevel = 12
         outlineView.usesAlternatingRowBackgroundColors = false

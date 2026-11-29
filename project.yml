@@ -132,6 +132,8 @@ targets:
       - path: HDRViewer/Rendering/GainMapFusion.swift
       - path: HDRViewer/Rendering/ToneMapPipeline.swift
       - path: HDRViewer/Model/ImageMetadata.swift
+      - path: HDRViewer/Model/MetadataSummary.swift
+      - path: HDRViewer/Model/MetadataSummary.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.yunlu.HDRViewerTests
