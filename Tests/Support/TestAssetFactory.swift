@@ -228,6 +228,124 @@ enum TestAssetFactory {
         try file.write(to: url)
     }
 
+    // MARK: OpenEXR
+
+    /// ImageIO 可以把 float `CGImage` 写成 OpenEXR，解码端会原样给出 32-bit float。
+    @discardableResult
+    static func writeEXR(
+        colors: [(Float, Float, Float)],
+        to url: URL,
+        width: Int,
+        height: Int
+    ) -> Bool {
+        var pixels = [Float]()
+        pixels.reserveCapacity(width * height * 4)
+        for _ in 0..<height {
+            for x in 0..<width {
+                let band = min(colors.count - 1, x * colors.count / width)
+                let color = colors[band]
+                pixels.append(contentsOf: [color.0, color.1, color.2, 1])
+            }
+        }
+
+        let data = pixels.withUnsafeBufferPointer { Data(buffer: $0) }
+        guard let provider = CGDataProvider(data: data as CFData) else { return false }
+        let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue)
+            .union(.floatComponents)
+            .union(CGBitmapInfo.byteOrder32Little)
+        guard let image = CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 32,
+            bitsPerPixel: 128,
+            bytesPerRow: width * 16,
+            space: TestColorSpaces.linearSRGB,
+            bitmapInfo: bitmapInfo,
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent
+        ) else { return false }
+
+        guard let destination = CGImageDestinationCreateWithURL(
+            url as CFURL,
+            "com.ilm.openexr-image" as CFString,
+            1,
+            nil
+        ) else { return false }
+        CGImageDestinationAddImage(destination, image, nil)
+        return CGImageDestinationFinalize(destination)
+    }
+
+    // MARK: Radiance HDR
+
+    /// ImageIO 只能读 Radiance、不能写，这里手写 RGBE + 新式 RLE 扫描线。
+    static func writeRadianceHDR(
+        linearBands: [Float],
+        to url: URL,
+        width: Int,
+        height: Int
+    ) throws {
+        func rgbe(_ r: Float, _ g: Float, _ b: Float) -> [UInt8] {
+            let peak = max(r, max(g, b))
+            guard peak > 1e-32 else { return [0, 0, 0, 0] }
+            var exponent: Int32 = 0
+            let mantissa = frexp(Double(peak), &exponent)
+            let scale = Float(mantissa * 256.0 / Double(peak))
+            func clamp(_ value: Float) -> UInt8 {
+                UInt8(max(0, min(255, Int(value * scale))))
+            }
+            return [clamp(r), clamp(g), clamp(b), UInt8(max(0, min(255, exponent + 128)))]
+        }
+
+        var output = Data("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\nEXPOSURE=1.0\n\n".utf8)
+        output.append(Data("-Y \(height) +X \(width)\n".utf8))
+
+        for _ in 0..<height {
+            var channels = [[UInt8]](repeating: [], count: 4)
+            for x in 0..<width {
+                let band = min(linearBands.count - 1, x * linearBands.count / width)
+                let value = linearBands[band]
+                let encoded = rgbe(value, value, value)
+                for channel in 0..<4 {
+                    channels[channel].append(encoded[channel])
+                }
+            }
+
+            output.append(contentsOf: [2, 2, UInt8(width >> 8), UInt8(width & 0xFF)])
+            for channel in 0..<4 {
+                var index = 0
+                while index < width {
+                    let run = min(128, width - index)
+                    output.append(UInt8(run))
+                    output.append(contentsOf: channels[channel][index..<(index + run)])
+                    index += run
+                }
+            }
+        }
+
+        try output.write(to: url)
+    }
+
+    // MARK: JPEG 2000
+
+    /// ImageIO 的 JP2 编码只支持 8-bit：float/16-bit 输入会被降到 8-bit sRGB。
+    @discardableResult
+    static func writeJPEG2000(
+        sRGBColors colors: [RGB8],
+        to url: URL,
+        width: Int,
+        height: Int
+    ) -> Bool {
+        guard let image = makeCGImage(
+            pixels: bandedPixels(colors: colors, width: width, height: height),
+            width: width,
+            height: height,
+            colorSpace: TestColorSpaces.srgb
+        ) else { return false }
+        return write(cgImage: image, to: url, type: UTType("public.jpeg-2000") ?? .jpeg)
+    }
+
     // MARK: JPEG XL
 
     /// 用 libjxl 编码无损 JXL。`transfer` 决定解码端应看到的传递函数：

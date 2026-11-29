@@ -123,6 +123,17 @@ enum DecodePipeline {
             contentHeadroom = 1.0
         }
 
+        // float 容器（EXR、Radiance、float TIFF）没有增益图也没有 CICP 元数据，
+        // ImageIO 报 0，动态范围只在像素里；用峰值统计补齐。
+        let ciImage = CIImage(cgImage: cgImage)
+        let isFloatContainer = cgImage.bitmapInfo.contains(.floatComponents)
+        let resolvedHeadroom: Float
+        if isFloatContainer, contentHeadroom <= 1.0 {
+            resolvedHeadroom = HeadroomEstimator.peakHeadroom(of: ciImage)
+        } else {
+            resolvedHeadroom = contentHeadroom
+        }
+
         var gainMapSummary: GainMapSummary?
         if let info = gainMapAuxiliaryInfo(source),
            let cgMetadata = imageMetadata(info[kCGImageAuxiliaryDataInfoMetadata]),
@@ -137,14 +148,14 @@ enum DecodePipeline {
             hasAlpha: hasAlpha,
             frameCount: CGImageSourceGetCount(source),
             colorSpaceName: colorSpaceName(for: cgImage),
-            contentHeadroom: contentHeadroom,
+            contentHeadroom: resolvedHeadroom,
             orientation: orientation,
             gainMap: gainMapSummary
         )
 
-        NSLog("[HDRViewer] decoded \(url.lastPathComponent) \(width)x\(height) depth=\(cgImage.bitsPerComponent) headroom=\(contentHeadroom) space=\(metadata.colorSpaceName)")
+        NSLog("[HDRViewer] decoded \(url.lastPathComponent) \(width)x\(height) depth=\(cgImage.bitsPerComponent) headroom=\(resolvedHeadroom) space=\(metadata.colorSpaceName)")
 
-        return LoadedImage(image: CIImage(cgImage: cgImage), metadata: metadata)
+        return LoadedImage(image: ciImage, metadata: metadata)
     }
 
     /// ISO 21496-1 / HDRToneMap 增益图自融合；没有增益图或融合失败时返回 nil。

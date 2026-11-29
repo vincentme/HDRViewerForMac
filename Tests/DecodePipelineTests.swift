@@ -206,6 +206,12 @@ final class DecodePipelineTests: XCTestCase {
             accuracy: 0.02,
             "float TIFF 高光（4× SDR 白）"
         )
+        XCTAssertEqual(
+            loaded.metadata.contentHeadroom,
+            4.0,
+            accuracy: 0.05,
+            "float TIFF 的 headroom 应由峰值统计补齐"
+        )
     }
 
     // MARK: - JPEG XL
@@ -312,6 +318,133 @@ final class DecodePipelineTests: XCTestCase {
             accuracy: 0.2,
             "4× SDR 白的高光"
         )
+    }
+
+    // MARK: - OpenEXR
+
+    func testEXRKeepsFloatRangeAndEstimatesHeadroom() throws {
+        let width = 32
+        let height = 32
+        let url = directory.appendingPathComponent("extended.exr")
+        guard TestAssetFactory.writeEXR(colors: [(0.5, 0.5, 0.5), (4, 4, 4)], to: url, width: width, height: height) else {
+            throw XCTSkip("当前系统无法写 OpenEXR")
+        }
+
+        let loaded = try DecodePipeline.decode(url: url)
+
+        XCTAssertEqual(loaded.metadata.width, width)
+        XCTAssertEqual(loaded.metadata.height, height)
+        XCTAssertEqual(loaded.metadata.bitDepth, 32, "EXR 应保持 32-bit float")
+        XCTAssertTrue(
+            loaded.metadata.colorSpaceName.lowercased().contains("linear"),
+            "EXR 应被当作线性：\(loaded.metadata.colorSpaceName)"
+        )
+
+        assertColor(
+            probe.sampleBand(loaded.image, band: 0, bandCount: 2, width: CGFloat(width), height: CGFloat(height)),
+            (0.5, 0.5, 0.5),
+            accuracy: 2e-3,
+            "EXR 中灰"
+        )
+        assertColor(
+            probe.sampleBand(loaded.image, band: 1, bandCount: 2, width: CGFloat(width), height: CGFloat(height)),
+            (4, 4, 4),
+            accuracy: 0.02,
+            "EXR 高光"
+        )
+        XCTAssertEqual(
+            loaded.metadata.contentHeadroom,
+            4.0,
+            accuracy: 0.05,
+            "float 容器的 headroom 应由峰值统计补齐"
+        )
+    }
+
+    // MARK: - Radiance HDR
+
+    func testRadianceHDRDecodesLinearly() throws {
+        let width = 32
+        let height = 32
+        let url = directory.appendingPathComponent("bands.hdr")
+        try TestAssetFactory.writeRadianceHDR(
+            linearBands: [0.5, 4.0],
+            to: url,
+            width: width,
+            height: height
+        )
+
+        let loaded = try DecodePipeline.decode(url: url)
+
+        XCTAssertEqual(loaded.metadata.width, width)
+        XCTAssertEqual(loaded.metadata.height, height)
+        XCTAssertTrue(
+            loaded.metadata.colorSpaceName.lowercased().contains("linear"),
+            "Radiance 应被当作线性：\(loaded.metadata.colorSpaceName)"
+        )
+
+        // RGBE 每通道 8 位尾数，误差按 1% 放
+        assertColor(
+            probe.sampleBand(loaded.image, band: 0, bandCount: 2, width: CGFloat(width), height: CGFloat(height)),
+            (0.5, 0.5, 0.5),
+            accuracy: 0.01,
+            "Radiance 中灰"
+        )
+        assertColor(
+            probe.sampleBand(loaded.image, band: 1, bandCount: 2, width: CGFloat(width), height: CGFloat(height)),
+            (4, 4, 4),
+            accuracy: 0.05,
+            "Radiance 高光"
+        )
+        XCTAssertEqual(loaded.metadata.contentHeadroom, 4.0, accuracy: 0.05)
+    }
+
+    // MARK: - JPEG 2000
+
+    func testJPEG2000DecodesToExpectedValues() throws {
+        let width = 32
+        let height = 32
+        let url = directory.appendingPathComponent("bands.jp2")
+        guard TestAssetFactory.writeJPEG2000(
+            sRGBColors: [.gray128, .red],
+            to: url,
+            width: width,
+            height: height
+        ) else {
+            throw XCTSkip("当前系统无法写 JPEG 2000")
+        }
+
+        let loaded = try DecodePipeline.decode(url: url)
+
+        XCTAssertEqual(loaded.metadata.width, width)
+        XCTAssertEqual(loaded.metadata.height, height)
+        XCTAssertEqual(loaded.metadata.bitDepth, 8)
+        XCTAssertEqual(loaded.metadata.contentHeadroom, 1.0, accuracy: 1e-6)
+
+        let gray = TransferMath.srgbToLinear(128.0 / 255.0)
+        assertColor(
+            probe.sampleBand(loaded.image, band: 0, bandCount: 2, width: CGFloat(width), height: CGFloat(height)),
+            (gray, gray, gray),
+            accuracy: 2e-3,
+            "JP2 灰色带"
+        )
+
+        let red = TransferMath.linearSRGBToBT2020((1, 0, 0))
+        assertColor(
+            probe.sampleBand(loaded.image, band: 1, bandCount: 2, width: CGFloat(width), height: CGFloat(height)),
+            red,
+            accuracy: 2e-3,
+            "JP2 红色带"
+        )
+    }
+
+    func testFormatRegistryCoversNewContainers() {
+        let expected = ["exr", "hdr", "jp2", "j2k", "jpx", "jpf"]
+        for ext in expected {
+            XCTAssertTrue(
+                FormatRegistry.imageExtensions.contains(ext),
+                "格式白名单应包含 .\(ext)"
+            )
+        }
     }
 
     // MARK: - 渲染器纹理路径
