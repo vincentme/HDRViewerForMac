@@ -7,11 +7,23 @@ final class ImageViewController: NSViewController {
     private let metalView = InteractiveMTKView()
     private let previewView = NSImageView()
     private let hud = MetadataHUDView()
+    private let playbackBar = PlaybackBarView()
     private let messageLabel = NSTextField(labelWithString: "")
 
     private var renderer: ImageRenderer?
     private var lastMetadata: ImageMetadata?
     private var observerTokens: [NSObjectProtocol] = []
+
+    // 动画/多帧
+    private var player: AnimationPlayer?
+    private var frameProvider: FrameProvider?
+    private let frameCache = FrameCache()
+    /// 单帧解码串行队列：`FrameProvider` 不保证线程安全，同时避免阻塞主线程。
+    private let frameQueue = DispatchQueue(label: "com.yunlu.HDRViewer.frames", qos: .userInitiated)
+    /// 递增令牌，用来丢弃已经过期的帧解码结果。
+    private var frameToken = 0
+    /// 播放条出现时把 HUD 抬高，避免两者在小窗口里重叠。
+    private var hudBottomConstraint: NSLayoutConstraint?
 
     override func loadView() {
         view = NSView()
@@ -34,6 +46,16 @@ final class ImageViewController: NSViewController {
         hud.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(hud)
 
+        playbackBar.translatesAutoresizingMaskIntoConstraints = false
+        playbackBar.isHidden = true
+        playbackBar.onToggle = { [weak self] in
+            self?.togglePlayback()
+        }
+        playbackBar.onSeek = { [weak self] index in
+            self?.seekToFrame(index)
+        }
+        view.addSubview(playbackBar)
+
         messageLabel.translatesAutoresizingMaskIntoConstraints = false
         // 图像区背景恒为黑色，提示文字必须固定为浅色，否则在空状态下不可见。
         messageLabel.textColor = NSColor.white.withAlphaComponent(0.8)
@@ -55,15 +77,22 @@ final class ImageViewController: NSViewController {
             previewView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
             hud.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            hud.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16),
             hud.widthAnchor.constraint(greaterThanOrEqualToConstant: 360),
             hud.widthAnchor.constraint(lessThanOrEqualToConstant: 620),
             hud.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -16),
+
+            playbackBar.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            playbackBar.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16),
+            playbackBar.widthAnchor.constraint(equalToConstant: 420),
 
             messageLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             messageLabel.centerYAnchor.constraint(equalTo: view.centerYAnchor),
             messageLabel.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -80)
         ])
+
+        let hudBottom = hud.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16)
+        hudBottom.isActive = true
+        hudBottomConstraint = hudBottom
     }
 
     override func viewDidLoad() {
@@ -156,10 +185,140 @@ final class ImageViewController: NSViewController {
         previewView.image = nil
         messageLabel.isHidden = true
         hud.isHidden = false
-        lastMetadata = loaded.metadata
         hud.update(fileName: fileName, metadata: loaded.metadata)
+        lastMetadata = loaded.metadata
         renderer?.setImage(loaded.image, metadata: loaded.metadata)
         metalView.setNeedsDisplay(metalView.bounds)
+
+        configurePlayback(for: loaded, fileName: fileName)
+    }
+
+    // MARK: - 动画播放
+
+    private func configurePlayback(for loaded: LoadedImage, fileName: String) {
+        stopPlayback()
+        frameCache.removeAll()
+        frameToken &+= 1
+
+        guard let animation = loaded.metadata.animation, let provider = loaded.frames else {
+            frameProvider = nil
+            setPlaybackBarVisible(false)
+            hud.setPlaybackFrame(nil)
+            return
+        }
+
+        frameProvider = provider
+        frameCache.store(loaded.image, for: 0)
+
+        let player = AnimationPlayer(animation: animation)
+        player.onFrameChange = { [weak self] index in
+            self?.showFrame(index)
+        }
+        self.player = player
+
+        NSLog("[HDRViewer] animation \(fileName) frames=\(animation.count) delay=\(String(format: "%.0f", animation.delay(at: 0) * 1000))ms loop=\(animation.loopCount)")
+        playbackBar.configure(frameCount: animation.count, animation: animation)
+        setPlaybackBarVisible(true)
+        hud.setPlaybackFrame(0)
+
+        // 打开即播放：与常见看图工具一致，用户可以空格暂停。
+        player.play()
+        playbackBar.update(index: 0, animation: animation, isPlaying: player.isPlaying)
+    }
+
+    private func setPlaybackBarVisible(_ visible: Bool) {
+        playbackBar.isHidden = !visible
+        hudBottomConstraint?.constant = visible ? -60 : -16
+    }
+
+    private func stopPlayback() {
+        player?.onFrameChange = nil
+        player?.pause()
+        player = nil
+    }
+
+    func togglePlayback() {
+        guard let player else { return }
+        player.toggle()
+        updatePlaybackBar()
+    }
+
+    func stepFrame(by delta: Int) {
+        guard let player else { return }
+        player.step(by: delta)
+        updatePlaybackBar()
+    }
+
+    func seekToFrame(_ index: Int) {
+        guard let player else { return }
+        player.seek(to: index)
+        updatePlaybackBar()
+    }
+
+    var isAnimated: Bool { player != nil }
+
+    private func updatePlaybackBar() {
+        guard let player else { return }
+        playbackBar.update(
+            index: player.currentIndex,
+            animation: player.animation,
+            isPlaying: player.isPlaying
+        )
+    }
+
+    private func showFrame(_ index: Int) {
+        guard let provider = frameProvider, let metadata = lastMetadata else { return }
+
+        frameToken &+= 1
+        let token = frameToken
+
+        if let cached = frameCache.image(for: index) {
+            applyFrame(cached, index: index, metadata: metadata)
+            return
+        }
+
+        frameQueue.async { [weak self] in
+            guard let self else { return }
+            do {
+                let image = try provider.frame(at: index)
+                self.frameCache.store(image, for: index)
+                DispatchQueue.main.async {
+                    guard self.frameToken == token else { return }
+                    self.applyFrame(image, index: index, metadata: metadata)
+                }
+            } catch {
+                NSLog("[HDRViewer] frame \(index) decode failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// 提前解下一帧放进缓存，播放时不必等解码。
+    private func prefetchFrame(_ index: Int) {
+        guard let provider = frameProvider, player != nil else { return }
+        let count = provider.frameCount
+        guard count > 1 else { return }
+        let target = index % count
+        guard frameCache.image(for: target) == nil else { return }
+
+        frameQueue.async { [weak self] in
+            guard let self else { return }
+            guard let image = try? provider.frame(at: target) else { return }
+            self.frameCache.store(image, for: target)
+        }
+    }
+
+    private func applyFrame(_ image: CIImage, index: Int, metadata: ImageMetadata) {
+        #if DEBUG
+        if index == 0 {
+            NSLog("[HDRViewer] animation loop restart")
+        }
+        #endif
+        renderer?.setImage(image, metadata: metadata, resetView: false)
+        metalView.setNeedsDisplay(metalView.bounds)
+        hud.setPlaybackFrame(index)
+        updatePlaybackBar()
+        // 解码完成后立刻备好下一帧，让播放节奏只受显示延迟影响。
+        prefetchFrame(index + 1)
     }
 
     /// 慢解码格式的过渡预览；传 nil 隐藏。
@@ -184,12 +343,18 @@ final class ImageViewController: NSViewController {
     }
 
     func showLoading(fileName: String) {
+        stopPlayback()
+        frameProvider = nil
+        setPlaybackBarVisible(false)
         messageLabel.isHidden = false
         messageLabel.stringValue = "正在解码 \(fileName)…"
         hud.isHidden = true
     }
 
     func showMessage(_ text: String) {
+        stopPlayback()
+        frameProvider = nil
+        setPlaybackBarVisible(false)
         previewView.isHidden = true
         previewView.image = nil
         messageLabel.isHidden = false
@@ -198,6 +363,9 @@ final class ImageViewController: NSViewController {
     }
 
     func clear() {
+        stopPlayback()
+        frameProvider = nil
+        setPlaybackBarVisible(false)
         previewView.isHidden = true
         previewView.image = nil
         messageLabel.isHidden = false

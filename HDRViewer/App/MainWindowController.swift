@@ -41,6 +41,18 @@ final class MainWindowController: NSWindowController {
         mainViewController.setScope(scope)
     }
 
+    @objc func togglePlayback(_ sender: Any?) {
+        mainViewController.togglePlayback(sender)
+    }
+
+    @objc func previousFrame(_ sender: Any?) {
+        mainViewController.previousFrame(sender)
+    }
+
+    @objc func nextFrame(_ sender: Any?) {
+        mainViewController.nextFrame(sender)
+    }
+
     @objc func refresh(_ sender: Any?) {
         mainViewController.refresh()
     }

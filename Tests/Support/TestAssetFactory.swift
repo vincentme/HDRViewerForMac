@@ -346,6 +346,61 @@ enum TestAssetFactory {
         return write(cgImage: image, to: url, type: UTType("public.jpeg-2000") ?? .jpeg)
     }
 
+    // MARK: 多帧 / 动画容器
+
+    /// 用 ImageIO 写多帧容器：GIF、APNG（PNG）、HEICS。`delays` 为每帧时长（秒）。
+    @discardableResult
+    static func writeAnimated(
+        colors: [RGB8],
+        delays: Double,
+        to url: URL,
+        type: UTType,
+        width: Int = 32,
+        height: Int = 32
+    ) -> Bool {
+        guard !colors.isEmpty,
+              let destination = CGImageDestinationCreateWithURL(
+                  url as CFURL,
+                  type.identifier as CFString,
+                  colors.count,
+                  nil
+              )
+        else { return false }
+
+        for color in colors {
+            guard let image = makeCGImage(
+                pixels: bandedPixels(colors: [color], width: width, height: height),
+                width: width,
+                height: height,
+                colorSpace: TestColorSpaces.srgb
+            ) else { return false }
+
+            var properties: [CFString: Any] = [:]
+            switch type.identifier {
+            case UTType.gif.identifier:
+                properties[kCGImagePropertyGIFDictionary] = [
+                    kCGImagePropertyGIFDelayTime: delays,
+                    kCGImagePropertyGIFLoopCount: 0
+                ] as [CFString: Any]
+            case "public.heics":
+                properties[kCGImagePropertyHEICSDictionary] = [
+                    kCGImagePropertyHEICSDelayTime: delays,
+                    kCGImagePropertyHEICSLoopCount: 0
+                ] as [CFString: Any]
+            case UTType.png.identifier:
+                properties[kCGImagePropertyPNGDictionary] = [
+                    kCGImagePropertyAPNGDelayTime: delays,
+                    kCGImagePropertyAPNGLoopCount: 0
+                ] as [CFString: Any]
+            default:
+                break
+            }
+            CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+        }
+
+        return CGImageDestinationFinalize(destination)
+    }
+
     // MARK: ISO 21496-1 增益图容器
 
     /// 用系统的 HDR 编码请求生成带 ISO 21496-1 增益图的 HEIC/AVIF：
@@ -424,7 +479,7 @@ enum TestAssetFactory {
         var color = JxlColorEncoding()
         JxlColorEncodingSetToSRGB(&color, JXL_FALSE)
         try encodeJXL(
-            pixels: pixels,
+            frames: [(pixels, 0)],
             channels: 3,
             bitsPerSample: 8,
             dataType: JXL_TYPE_UINT8,
@@ -466,7 +521,7 @@ enum TestAssetFactory {
         color.rendering_intent = JXL_RENDERING_INTENT_RELATIVE
 
         try encodeJXL(
-            pixels: pixels,
+            frames: [(pixels, 0)],
             channels: 3,
             bitsPerSample: 16,
             dataType: JXL_TYPE_UINT16,
@@ -478,8 +533,39 @@ enum TestAssetFactory {
         )
     }
 
+    /// JXL 动画：每帧一种纯色，`frameDelay` 秒/帧。
+    static func writeJXLAnimation(
+        sRGBColors colors: [RGB8],
+        frameDelay: Double,
+        to url: URL,
+        width: Int,
+        height: Int
+    ) throws {
+        var color = JxlColorEncoding()
+        JxlColorEncodingSetToSRGB(&color, JXL_FALSE)
+
+        let frames = colors.map { frame -> (pixels: [UInt8], durationMs: UInt32) in
+            let rgba = bandedPixels(colors: [frame], width: width, height: height)
+            let rgb = rgba.enumerated().filter { $0.offset % 4 != 3 }.map { $0.element }
+            return (rgb, UInt32((frameDelay * 1000).rounded()))
+        }
+
+        try encodeJXL(
+            frames: frames,
+            channels: 3,
+            bitsPerSample: 8,
+            dataType: JXL_TYPE_UINT8,
+            colorEncoding: color,
+            intensityTarget: 255,
+            width: width,
+            height: height,
+            animated: true,
+            url: url
+        )
+    }
+
     private static func encodeJXL(
-        pixels: [UInt8],
+        frames: [(pixels: [UInt8], durationMs: UInt32)],
         channels: UInt32,
         bitsPerSample: UInt32,
         dataType: JxlDataType,
@@ -487,6 +573,7 @@ enum TestAssetFactory {
         intensityTarget: Float,
         width: Int,
         height: Int,
+        animated: Bool = false,
         url: URL
     ) throws {
         guard let encoder = JxlEncoderCreate(nil) else {
@@ -503,6 +590,12 @@ enum TestAssetFactory {
         info.alpha_bits = 0
         info.uses_original_profile = JXL_TRUE
         info.intensity_target = intensityTarget
+        if animated {
+            info.have_animation = JXL_TRUE
+            info.animation.tps_numerator = 1000
+            info.animation.tps_denominator = 1
+            info.animation.num_loops = 0
+        }
         guard JxlEncoderSetBasicInfo(encoder, &info) == JXL_ENC_SUCCESS else {
             throw TestAssetError.cannotCreate("JxlEncoderSetBasicInfo 失败")
         }
@@ -512,25 +605,36 @@ enum TestAssetFactory {
             throw TestAssetError.cannotCreate("JxlEncoderSetColorEncoding 失败")
         }
 
-        guard let frame = JxlEncoderFrameSettingsCreate(encoder, nil),
-              JxlEncoderSetFrameLossless(frame, JXL_TRUE) == JXL_ENC_SUCCESS
-        else {
-            throw TestAssetError.cannotCreate("JxlEncoderFrameSettingsCreate 失败")
-        }
-        JxlEncoderFrameSettingsSetOption(frame, JXL_ENC_FRAME_SETTING_EFFORT, 3)
-
         var format = JxlPixelFormat(
             num_channels: channels,
             data_type: dataType,
             endianness: JXL_NATIVE_ENDIAN,
             align: 0
         )
-        let status = pixels.withUnsafeBytes { buffer -> JxlEncoderStatus in
-            guard let base = buffer.baseAddress else { return JXL_ENC_ERROR }
-            return JxlEncoderAddImageFrame(frame, &format, base, buffer.count)
-        }
-        guard status == JXL_ENC_SUCCESS else {
-            throw TestAssetError.cannotCreate("JxlEncoderAddImageFrame 失败")
+
+        for framePixels in frames {
+            guard let frame = JxlEncoderFrameSettingsCreate(encoder, nil),
+                  JxlEncoderSetFrameLossless(frame, JXL_TRUE) == JXL_ENC_SUCCESS
+            else {
+                throw TestAssetError.cannotCreate("JxlEncoderFrameSettingsCreate 失败")
+            }
+            JxlEncoderFrameSettingsSetOption(frame, JXL_ENC_FRAME_SETTING_EFFORT, 3)
+
+            if animated {
+                var header = JxlFrameHeader()
+                header.duration = framePixels.durationMs
+                guard JxlEncoderSetFrameHeader(frame, &header) == JXL_ENC_SUCCESS else {
+                    throw TestAssetError.cannotCreate("JxlEncoderSetFrameHeader 失败")
+                }
+            }
+
+            let status = framePixels.pixels.withUnsafeBytes { buffer -> JxlEncoderStatus in
+                guard let base = buffer.baseAddress else { return JXL_ENC_ERROR }
+                return JxlEncoderAddImageFrame(frame, &format, base, buffer.count)
+            }
+            guard status == JXL_ENC_SUCCESS else {
+                throw TestAssetError.cannotCreate("JxlEncoderAddImageFrame 失败")
+            }
         }
         JxlEncoderCloseInput(encoder)
 

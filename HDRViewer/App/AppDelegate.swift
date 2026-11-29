@@ -93,8 +93,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         refreshItem.target = openFolderTarget
 
+        let playItem = NSMenuItem(
+            title: "播放 / 暂停（空格）",
+            action: #selector(MainWindowController.togglePlayback(_:)),
+            keyEquivalent: ""
+        )
+        playItem.target = openFolderTarget
+
+        let previousFrameItem = NSMenuItem(
+            title: "上一帧",
+            action: #selector(MainWindowController.previousFrame(_:)),
+            keyEquivalent: ","
+        )
+        previousFrameItem.target = openFolderTarget
+
+        let nextFrameItem = NSMenuItem(
+            title: "下一帧",
+            action: #selector(MainWindowController.nextFrame(_:)),
+            keyEquivalent: "."
+        )
+        nextFrameItem.target = openFolderTarget
+
         viewMenu.addItem(previousItem)
         viewMenu.addItem(nextItem)
+        viewMenu.addItem(.separator())
+        viewMenu.addItem(playItem)
+        viewMenu.addItem(previousFrameItem)
+        viewMenu.addItem(nextFrameItem)
         viewMenu.addItem(.separator())
         viewMenu.addItem(refreshItem)
         viewMenuItem.submenu = viewMenu

@@ -31,6 +31,8 @@
 | 从 Finder 打开 | 把文件夹拖到 Dock 图标上，或 `open -a "HDR Viewer" ~/Pictures` |
 | 上一张 / 下一张 | `←` / `→`（`Cmd+[` / `Cmd+]`） |
 | 缩放 / 平移 / 复位 | 滚轮或捏合 / 拖拽 / 双击 |
+| 播放 / 暂停（动画） | `空格`，或底部播放条的按钮 |
+| 上一帧 / 下一帧 | `,` / `.`，或拖动播放条进度 |
 | 重新扫描 | `Cmd+R` |
 | 调试 HUD | `Cmd+D`：内容 / 显示 / 潜在 headroom、色彩空间、位深、增益图参数 |
 | 内存缓存上限 | 菜单「设置 → 内存缓存上限」，默认取物理内存的 1/4（限制 2–8GB） |
@@ -50,7 +52,8 @@
 | JPEG 2000 | ImageIO | 8/16-bit 读取 |
 | RAW | `CIRAWFilter` | DNG / ARW / CR2 / CR3 / NEF / RAF / ORF / RW2 等 |
 
-GIF / APNG / 动画 WebP、JXL 动画、多页 TIFF 目前只显示第一帧；PFM、DPX/Cineon 尚未接入。
+多帧与动画：HEICS、动画 AVIF / WebP、GIF、APNG、多页 TIFF 与动画 JXL 都支持播放，打开即循环；
+播放条可播放/暂停、拖动进度和逐帧（空格、`,`、`.`）。PFM、DPX/Cineon 尚未接入。
 
 ## 从源码构建
 

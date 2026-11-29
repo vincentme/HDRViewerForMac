@@ -8,6 +8,7 @@ final class MetadataHUDView: NSView {
     private var displayHeadroom: Float = 1.0
     private var potentialHeadroom: Float = 1.0
     private var showsDebugInfo = false
+    private var playbackFrame: Int?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -61,6 +62,13 @@ final class MetadataHUDView: NSView {
         rebuildDetails()
     }
 
+    /// 动画当前帧（从 0 开始）；单帧传 nil。
+    func setPlaybackFrame(_ index: Int?) {
+        guard playbackFrame != index else { return }
+        playbackFrame = index
+        rebuildDetails()
+    }
+
     private func rebuildDetails() {
         guard let metadata else {
             detailLabel.stringValue = ""
@@ -72,10 +80,18 @@ final class MetadataHUDView: NSView {
         let potential = String(format: "%.2f×", potentialHeadroom)
         let alpha = metadata.hasAlpha ? "Alpha" : "无 Alpha"
 
+        let frameLine: String
+        if let animation = metadata.animation {
+            let position = playbackFrame.map { "第 \($0 + 1)/\(animation.count) 帧 · " } ?? ""
+            frameLine = "\(position)\(animation.summary)  ·  \(alpha)  ·  \(metadata.orientationName)"
+        } else {
+            frameLine = "1 帧  ·  \(alpha)  ·  \(metadata.orientationName)"
+        }
+
         var text = """
         \(metadata.width) × \(metadata.height)  ·  \(metadata.bitDepth)-bit  ·  \(metadata.colorSpaceName)
         内容 headroom \(content)  ·  显示 headroom \(current) / 潜在 \(potential)
-        \(metadata.frameCount) 帧  ·  \(alpha)  ·  \(metadata.orientationName)
+        \(frameLine)
         """
 
         if showsDebugInfo {

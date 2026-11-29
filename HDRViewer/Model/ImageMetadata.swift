@@ -13,10 +13,20 @@ struct ImageMetadata {
     var bitDepth: Int
     var hasAlpha: Bool
     var frameCount: Int
+    /// 每帧显示时长（秒）。多页 TIFF 这类没有动画时长的容器为空。
+    var frameDelays: [Double] = []
+    /// 0 表示无限循环。
+    var loopCount: Int = 0
     var colorSpaceName: String
     var contentHeadroom: Float
     var orientation: CGImagePropertyOrientation
     var gainMap: GainMapSummary? = nil
+
+    /// 多帧内容的时序信息；单帧返回 nil。
+    var animation: FrameAnimation? {
+        guard frameCount > 1 else { return nil }
+        return FrameAnimation(count: frameCount, delays: frameDelays, loopCount: loopCount)
+    }
 
     var orientationName: String {
         switch orientation {

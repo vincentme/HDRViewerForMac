@@ -5,6 +5,9 @@ final class BrowserViewController: NSViewController, NSTableViewDataSource, NSTa
 
     private(set) var items: [ImageItem] = []
     let tableView = ImageTableView()
+    var onTogglePlayback: (() -> Void)?
+    var onPreviousFrame: (() -> Void)?
+    var onNextFrame: (() -> Void)?
     private let scrollView = NSScrollView()
     private let thumbnailProvider = ThumbnailProvider()
     private var suppressSelectionCallback = false
@@ -31,6 +34,15 @@ final class BrowserViewController: NSViewController, NSTableViewDataSource, NSTa
         }
         tableView.onNext = { [weak self] in
             self?.selectRelative(offset: 1)
+        }
+        tableView.onTogglePlayback = { [weak self] in
+            self?.onTogglePlayback?()
+        }
+        tableView.onPreviousFrame = { [weak self] in
+            self?.onPreviousFrame?()
+        }
+        tableView.onNextFrame = { [weak self] in
+            self?.onNextFrame?()
         }
 
         scrollView.documentView = tableView

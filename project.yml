@@ -111,6 +111,12 @@ targets:
       - path: HDRViewer/Services/UltraHDRImageDecoder.swift
       - path: HDRViewer/Services/HeadroomEstimator.swift
       - path: HDRViewer/Services/FormatRegistry.swift
+      - path: HDRViewer/Services/FrameProvider.swift
+      - path: HDRViewer/Model/FrameAnimation.swift
+      - path: HDRViewer/Model/AnimationPlayer.swift
+      - path: HDRViewer/Services/FrameProvider.swift
+      - path: HDRViewer/Model/FrameAnimation.swift
+      - path: HDRViewer/Model/AnimationPlayer.swift
       - path: HDRViewer/Rendering/GainMapFusion.swift
       - path: HDRViewer/Model/ImageMetadata.swift
     settings:

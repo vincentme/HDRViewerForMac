@@ -128,6 +128,15 @@ final class MainViewController: NSViewController {
         imageViewController.onActivate = { [weak self] in
             self?.browserViewController.focus()
         }
+        browserViewController.onTogglePlayback = { [weak self] in
+            self?.imageViewController.togglePlayback()
+        }
+        browserViewController.onPreviousFrame = { [weak self] in
+            self?.imageViewController.stepFrame(by: -1)
+        }
+        browserViewController.onNextFrame = { [weak self] in
+            self?.imageViewController.stepFrame(by: 1)
+        }
         folderWatcher.onChange = { [weak self] change in
             self?.handleFolderChange(change)
         }
@@ -276,6 +285,18 @@ final class MainViewController: NSViewController {
                 }
             }
         }
+    }
+
+    @objc func togglePlayback(_ sender: Any?) {
+        imageViewController.togglePlayback()
+    }
+
+    @objc func previousFrame(_ sender: Any?) {
+        imageViewController.stepFrame(by: -1)
+    }
+
+    @objc func nextFrame(_ sender: Any?) {
+        imageViewController.stepFrame(by: 1)
     }
 
     func selectPreviousImage() {

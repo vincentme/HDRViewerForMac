@@ -147,7 +147,8 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
         panOffset = .zero
     }
 
-    func setImage(_ image: CIImage, metadata: ImageMetadata) {
+    /// `resetView` 为 false 时保留当前的缩放/平移，用于动画换帧。
+    func setImage(_ image: CIImage, metadata: ImageMetadata, resetView: Bool = true) {
         imageHeadroom = max(metadata.contentHeadroom, 1.0)
 
         var ciImage = image
@@ -198,7 +199,7 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
 
         self.texture = texture
         self.imageSize = CGSize(width: width, height: height)
-        resetTransform()
+        if resetView { resetTransform() }
         NSLog("[HDRViewer] texture \(width)x\(height) headroom=\(imageHeadroom)")
     }
 

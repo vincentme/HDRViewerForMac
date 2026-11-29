@@ -25,7 +25,13 @@ enum JXLDecodeError: LocalizedError {
 /// libjxl C API 封装。
 /// 保留文件原始编码（PQ/HLG/sRGB/linear），交给 Core Image 做色彩管理；
 /// 不再在 Swift 回调里逐像素降采样，避免把 0.5 秒的解码拖成 10 秒。
+///
+/// 动画 JXL 由 libjxl 顺序解出全部帧（解码器默认开启 coalescing，
+/// 每帧都是完整画布），再交给 `StaticFrameProvider` 逐帧取用。
 final class JXLImageDecoder {
+    /// 动画帧全部驻留内存，超过这个量就只保留前若干帧。
+    static let maximumAnimationBytes = 1024 * 1024 * 1024
+
     /// 只读文件头解析尺寸，供预取判断解码后的内存占用。
     static func imageSize(url: URL) -> (width: Int, height: Int)? {
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
@@ -76,9 +82,9 @@ final class JXLImageDecoder {
         }
         defer { JxlDecoderDestroy(decoder) }
 
-        // BASIC_INFO | COLOR_ENCODING | FULL_IMAGE
+        // BASIC_INFO | COLOR_ENCODING | FRAME | FULL_IMAGE
         // NEED_IMAGE_OUT_BUFFER 不需要订阅，会自动返回。
-        let events = Int32(0x40 | 0x100 | 0x1000)
+        let events = Int32(0x40 | 0x100 | 0x400 | 0x1000)
         guard JxlDecoderSubscribeEvents(decoder, events) == JXL_DEC_SUCCESS else {
             throw JXLDecodeError.cannotCreateDecoder
         }
@@ -98,9 +104,11 @@ final class JXLImageDecoder {
         var hasEncodedProfile = false
         var width = 0
         var height = 0
-        var outputBuffer: UnsafeMutableRawPointer?
-        var outputSize = 0
-        var bufferOwnedByData = false
+        var fileColorSpace: CGColorSpace?
+        var frames: [CIImage] = []
+        var frameDelays: [Double] = []
+        var loopCount = 0
+
         var pixelFormat = JxlPixelFormat(
             num_channels: 4,
             data_type: JXL_TYPE_FLOAT16,
@@ -108,10 +116,14 @@ final class JXLImageDecoder {
             align: 0
         )
 
+        // 当前帧的输出缓冲；FULL_IMAGE 时把所有权交给 Data。
+        var pendingBuffer: UnsafeMutableRawPointer?
+        var pendingSize = 0
+        var pendingDurationTicks: UInt32 = 0
+        var maxFrames = Int.max
+
         defer {
-            if !bufferOwnedByData, let outputBuffer {
-                outputBuffer.deallocate()
-            }
+            if let pendingBuffer { pendingBuffer.deallocate() }
         }
 
         try data.withUnsafeBytes { rawBuffer in
@@ -143,6 +155,10 @@ final class JXLImageDecoder {
                     }
                     width = Int(basicInfo.xsize)
                     height = Int(basicInfo.ysize)
+                    loopCount = basicInfo.have_animation != 0 ? Int(basicInfo.animation.num_loops) : 0
+                    if width > 0, height > 0 {
+                        maxFrames = max(1, Self.maximumAnimationBytes / (width * height * 8))
+                    }
 
                 case 0x100: // COLOR_ENCODING
                     hasEncodedProfile = JxlDecoderGetColorAsEncodedProfile(
@@ -150,6 +166,18 @@ final class JXLImageDecoder {
                         JXL_COLOR_PROFILE_TARGET_ORIGINAL,
                         &originalEncoding
                     ) == JXL_DEC_SUCCESS
+                    // 色彩空间要在解码器还处于可查询状态时取到，供每帧复用。
+                    fileColorSpace = colorSpace(
+                        for: originalEncoding,
+                        hasEncodedProfile: hasEncodedProfile,
+                        decoder: decoder
+                    )
+
+                case 0x400: // FRAME
+                    var frameHeader = JxlFrameHeader()
+                    if JxlDecoderGetFrameHeader(decoder, &frameHeader) == JXL_DEC_SUCCESS {
+                        pendingDurationTicks = frameHeader.duration
+                    }
 
                 case 0x5: // NEED_IMAGE_OUT_BUFFER
                     guard width > 0, height > 0 else {
@@ -159,15 +187,39 @@ final class JXLImageDecoder {
                     guard JxlDecoderImageOutBufferSize(decoder, &pixelFormat, &size) == JXL_DEC_SUCCESS else {
                         throw JXLDecodeError.cannotDecode
                     }
-                    outputBuffer?.deallocate()
-                    outputBuffer = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 2)
-                    outputSize = size
-                    guard JxlDecoderSetImageOutBuffer(decoder, &pixelFormat, outputBuffer, size) == JXL_DEC_SUCCESS else {
+                    pendingBuffer?.deallocate()
+                    pendingBuffer = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 2)
+                    pendingSize = size
+                    guard JxlDecoderSetImageOutBuffer(decoder, &pixelFormat, pendingBuffer, size) == JXL_DEC_SUCCESS else {
                         throw JXLDecodeError.cannotDecode
                     }
 
                 case 0x1000: // FULL_IMAGE
-                    break
+                    guard let buffer = pendingBuffer, pendingSize > 0, let colorSpace = fileColorSpace else {
+                        throw JXLDecodeError.cannotDecode
+                    }
+                    let pixelData = Data(
+                        bytesNoCopy: buffer,
+                        count: pendingSize,
+                        deallocator: .custom { pointer, _ in pointer.deallocate() }
+                    )
+                    pendingBuffer = nil
+                    pendingSize = 0
+                    frames.append(CIImage(
+                        bitmapData: pixelData,
+                        bytesPerRow: width * 8,
+                        size: CGSize(width: width, height: height),
+                        format: .RGBAh,
+                        colorSpace: colorSpace
+                    ))
+                    frameDelays.append(Self.seconds(ticks: pendingDurationTicks, animation: basicInfo.animation))
+                    pendingDurationTicks = 0
+
+                    // 动画帧全部驻留内存，超出预算时停在当前帧。
+                    if frames.count >= maxFrames {
+                        NSLog("[HDRViewer] jxl animation truncated at \(frames.count) frames (budget)")
+                        return
+                    }
 
                 case 0: // SUCCESS
                     return
@@ -195,11 +247,11 @@ final class JXLImageDecoder {
             }
         }
 
-        guard let outputBuffer, width > 0, height > 0, outputSize > 0 else {
+        guard let firstFrame = frames.first, width > 0, height > 0 else {
             throw JXLDecodeError.cannotDecode
         }
 
-        let colorSpace = colorSpace(for: originalEncoding, hasEncodedProfile: hasEncodedProfile, decoder: decoder)
+        let colorSpace = fileColorSpace ?? Self.fallbackColorSpace
         let isHDR = originalEncoding.transfer_function == JXL_TRANSFER_FUNCTION_PQ
             || originalEncoding.transfer_function == JXL_TRANSFER_FUNCTION_HLG
         let intensityTarget = basicInfo.intensity_target
@@ -211,34 +263,35 @@ final class JXLImageDecoder {
             headroom = 1.0
         }
 
-        let pixelData = Data(
-            bytesNoCopy: outputBuffer,
-            count: outputSize,
-            deallocator: .custom { pointer, _ in pointer.deallocate() }
-        )
-        bufferOwnedByData = true
-        let image = CIImage(
-            bitmapData: pixelData,
-            bytesPerRow: width * 8,
-            size: CGSize(width: width, height: height),
-            format: .RGBAh,
-            colorSpace: colorSpace
-        )
-
         let metadata = ImageMetadata(
             width: width,
             height: height,
             bitDepth: Int(basicInfo.bits_per_sample),
             hasAlpha: basicInfo.alpha_bits != 0,
-            frameCount: 1,
+            frameCount: frames.count,
+            frameDelays: frames.count > 1 ? frameDelays : [],
+            loopCount: frames.count > 1 ? loopCount : 0,
             colorSpaceName: colorSpace.name as String? ?? "Unknown",
             contentHeadroom: headroom,
             orientation: .up
         )
 
-        NSLog("[HDRViewer] jxl \(url.lastPathComponent) \(width)x\(height) depth=\(basicInfo.bits_per_sample) transfer=\(originalEncoding.transfer_function.rawValue) intensity=\(intensityTarget) headroom=\(headroom)")
-        return LoadedImage(image: image, metadata: metadata)
+        NSLog("[HDRViewer] jxl \(url.lastPathComponent) \(width)x\(height) depth=\(basicInfo.bits_per_sample) frames=\(frames.count) transfer=\(originalEncoding.transfer_function.rawValue) intensity=\(intensityTarget) headroom=\(headroom)")
+
+        return LoadedImage(
+            image: firstFrame,
+            metadata: metadata,
+            frames: frames.count > 1 ? StaticFrameProvider(images: frames) : nil
+        )
     }
+
+    /// JXL 的帧时长单位是 tick，tps 由文件头给出。
+    private static func seconds(ticks: UInt32, animation: JxlAnimationHeader) -> Double {
+        guard animation.tps_numerator > 0, ticks > 0 else { return 0 }
+        return Double(ticks) * Double(animation.tps_denominator) / Double(animation.tps_numerator)
+    }
+
+    private static let fallbackColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
 
     private static func colorSpace(
         for encoding: JxlColorEncoding,
@@ -248,17 +301,18 @@ final class JXLImageDecoder {
         if hasEncodedProfile {
             switch encoding.transfer_function {
             case JXL_TRANSFER_FUNCTION_PQ:
-                return CGColorSpace(name: CGColorSpace.itur_2100_PQ) ?? CGColorSpace(name: CGColorSpace.sRGB)!
+                return CGColorSpace(name: CGColorSpace.itur_2100_PQ) ?? fallbackColorSpace
             case JXL_TRANSFER_FUNCTION_HLG:
-                return CGColorSpace(name: CGColorSpace.itur_2100_HLG) ?? CGColorSpace(name: CGColorSpace.sRGB)!
+                return CGColorSpace(name: CGColorSpace.itur_2100_HLG) ?? fallbackColorSpace
             case JXL_TRANSFER_FUNCTION_LINEAR:
                 if encoding.primaries == JXL_PRIMARIES_2100 {
-                    return CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020) ?? CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
+                    return CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020)
+                        ?? CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
                 }
                 return CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
             case JXL_TRANSFER_FUNCTION_SRGB, JXL_TRANSFER_FUNCTION_709:
                 if encoding.primaries == JXL_PRIMARIES_P3 {
-                    return CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpace(name: CGColorSpace.sRGB)!
+                    return CGColorSpace(name: CGColorSpace.displayP3) ?? fallbackColorSpace
                 }
                 return CGColorSpace(name: CGColorSpace.sRGB)!
             default:
@@ -288,6 +342,6 @@ final class JXLImageDecoder {
             }
         }
 
-        return CGColorSpace(name: CGColorSpace.sRGB)!
+        return fallbackColorSpace
     }
 }

@@ -25,6 +25,8 @@ enum ImageLoadError: LocalizedError {
 struct LoadedImage {
     let image: CIImage
     let metadata: ImageMetadata
+    /// 多帧内容的逐帧来源；单帧为 nil。`image` 始终是第 0 帧。
+    var frames: FrameProvider? = nil
 }
 
 enum DecodePreferences {
@@ -145,12 +147,15 @@ enum DecodePipeline {
             gainMapSummary = GainMapSummary(source: "ISO 21496-1（ImageIO）", metadata: parsed)
         }
 
+        let frameCount = CGImageSourceGetCount(source)
         let metadata = ImageMetadata(
             width: width,
             height: height,
             bitDepth: cgImage.bitsPerComponent,
             hasAlpha: hasAlpha,
-            frameCount: CGImageSourceGetCount(source),
+            frameCount: frameCount,
+            frameDelays: frameDelays(source, count: frameCount),
+            loopCount: animationLoopCount(source),
             colorSpaceName: colorSpaceName(for: cgImage),
             contentHeadroom: resolvedHeadroom,
             orientation: orientation,
@@ -159,7 +164,48 @@ enum DecodePipeline {
 
         NSLog("[HDRViewer] decoded \(url.lastPathComponent) \(width)x\(height) depth=\(cgImage.bitsPerComponent) headroom=\(resolvedHeadroom) space=\(metadata.colorSpaceName)")
 
-        return LoadedImage(image: ciImage, metadata: metadata)
+        return LoadedImage(
+            image: ciImage,
+            metadata: metadata,
+            frames: ImageIOFrameProvider(source: source)
+        )
+    }
+
+    /// 逐帧读取 GIF / APNG / WebP / HEICS 的显示时长（秒）。
+    private static func frameDelays(_ source: CGImageSource, count: Int) -> [Double] {
+        guard count > 1 else { return [] }
+        return (0..<count).map { index in
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
+            return animationDelay(from: properties) ?? 0
+        }
+    }
+
+    private static func animationDelay(from properties: [CFString: Any]?) -> Double? {
+        guard let properties else { return nil }
+        func value(_ dictionary: CFString, _ key: CFString) -> Double? {
+            (properties[dictionary] as? [CFString: Any])?[key] as? Double
+        }
+        // GIF/WebP 的 unclamped 值精度更高；APNG 用 PNG 字典承载。
+        return value(kCGImagePropertyGIFDictionary, kCGImagePropertyGIFUnclampedDelayTime)
+            ?? value(kCGImagePropertyGIFDictionary, kCGImagePropertyGIFDelayTime)
+            ?? value(kCGImagePropertyWebPDictionary, kCGImagePropertyWebPDelayTime)
+            ?? value(kCGImagePropertyPNGDictionary, kCGImagePropertyAPNGUnclampedDelayTime)
+            ?? value(kCGImagePropertyPNGDictionary, kCGImagePropertyAPNGDelayTime)
+            ?? value(kCGImagePropertyHEICSDictionary, kCGImagePropertyHEICSDelayTime)
+    }
+
+    private static func animationLoopCount(_ source: CGImageSource) -> Int {
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
+            return 0
+        }
+        func value(_ dictionary: CFString, _ key: CFString) -> Int? {
+            ((properties[dictionary] as? [CFString: Any])?[key] as? NSNumber)?.intValue
+        }
+        return value(kCGImagePropertyGIFDictionary, kCGImagePropertyGIFLoopCount)
+            ?? value(kCGImagePropertyWebPDictionary, kCGImagePropertyWebPLoopCount)
+            ?? value(kCGImagePropertyPNGDictionary, kCGImagePropertyAPNGLoopCount)
+            ?? value(kCGImagePropertyHEICSDictionary, kCGImagePropertyHEICSLoopCount)
+            ?? 0
     }
 
     /// ISO 21496-1 / HDRToneMap 增益图自融合；没有增益图或融合失败时返回 nil。
@@ -196,12 +242,15 @@ enum DecodePipeline {
         }
 
         let headroom = max(gainMapMetadata.alternateHeadroomLinear, 1)
+        let frameCount = CGImageSourceGetCount(source)
         let metadata = ImageMetadata(
             width: width,
             height: height,
             bitDepth: baseCG.bitsPerComponent,
             hasAlpha: hasAlpha,
-            frameCount: CGImageSourceGetCount(source),
+            frameCount: frameCount,
+            frameDelays: frameDelays(source, count: frameCount),
+            loopCount: animationLoopCount(source),
             colorSpaceName: colorSpaceName(for: baseCG),
             contentHeadroom: headroom,
             orientation: orientation,
@@ -210,7 +259,11 @@ enum DecodePipeline {
 
         NSLog("[HDRViewer] gain map fusion \(url.lastPathComponent) base=\(gainMapMetadata.baseHeadroom) alt=\(gainMapMetadata.alternateHeadroom) min=\(gainMapMetadata.gainMapMin) max=\(gainMapMetadata.gainMapMax) gamma=\(gainMapMetadata.gamma) headroom=\(headroom)")
 
-        return LoadedImage(image: fused, metadata: metadata)
+        return LoadedImage(
+            image: fused,
+            metadata: metadata,
+            frames: ImageIOFrameProvider(source: source)
+        )
     }
 
     private static func gainMapAuxiliaryInfo(_ source: CGImageSource) -> [CFString: Any]? {
