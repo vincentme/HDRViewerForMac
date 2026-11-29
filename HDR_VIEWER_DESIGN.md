@@ -570,6 +570,32 @@ layer.displaySyncEnabled = true
 
 这些信息对调试和用户理解都很重要。
 
+### 5.5 显示验证矩阵
+
+tone mapping 的唯一实现是 `ToneMapPipeline`（Metal shader + 参数），实时渲染与离线测试共用同一份代码，
+因此下表里的「自动」几行测的是真实 shader，而不是另写一份 Swift 参考实现。
+
+曲线：`knee = 0.75 × displayHeadroom`，`mapped = knee + (headroom − knee) × tanh((L − knee) / (headroom − knee))`，
+再按 `mapped / L` 等比缩放 RGB（亮度域，保色相）。内容 headroom ≤ 1.01 时整段跳过。
+
+| 内容 headroom | 显示 headroom | 期望行为 | 覆盖方式 |
+|---|---|---|---|
+| 1.0（SDR） | 1.0 | 原样输出，不做任何映射 | 自动：`testSDRContentOnSDRDisplay` |
+| 1.0（SDR） | 2 / 4 | 原样输出，不因屏幕变亮而提亮 | 自动：`testSDRContentOnHDRDisplay` |
+| 4.0 | 1.0 | 0.75 以下不动；高光压进 [0,1]，4.0 → 1.0 | 自动：`testHDRContentOnSDRDisplay` |
+| 4.0 | 2.0 | 4.0 → 1.98，整体不越过 2.0 | 自动：`testHDRContentOnHeadroom2Display` |
+| 4.0 | 4.0 | 4.0 → 3.76（膝点以上仍压缩），不越过 4.0 | 自动：`testHDRContentOnMatchingDisplay` |
+| 16.0 | 4.0 | 渐近 4.0，不越过显示上限 | 自动：`testExtremeContentOnHDRDisplay` |
+| 彩色高光 (4,2,1) | 1.0 | RGB 比例保持 4:2:1 | 自动：`testHueIsPreserved` |
+| 0 → 8 渐变 | 1.0 | 输出单调不反转 | 自动：`testToneMapIsMonotonic` |
+| 任意 | 任意 | headroom < 1 时按 1.0 兜底 | 自动：shader 里 `max(params.z, 1.0)` |
+| SDR 面板实机 | 1.0 | 高光不发灰、不偏色 | 人工：SDR 显示器或「参考模式」 |
+| HDR 面板实机 | 2–16 | 高光不过曝、暗部不发亮、EDR 开关切换正常 | 人工：HDR 显示器 + 系统「高动态范围」开关 |
+| 换屏 / 改显示模式 | 变化 | 画面随 `maximumExtendedDynamicRangeColorComponentValue` 重算，无需重新解码 | 人工：拖动窗口到另一块屏 |
+
+人工项之所以留着：headroom 来自 `NSScreen`，无法在测试进程里伪造；离线测试能保证「给定 headroom 时的映射正确」，
+实机验证的是「headroom 读得对、切换及时」。
+
 ---
 
 ## 6. 格式与解码器
@@ -1358,6 +1384,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 解码集成测试 | 完成 | `Tests/DecodePipelineTests.swift`，素材在运行时生成（32×32 / 64×64）：PNG 8/16-bit、JPEG（EXIF 方向）、HEIC、32-bit float TIFF、JXL（无损 sRGB + PQ）、Ultra HDR、EXR、Radiance、JPEG 2000、`rgba16Float` 纹理回读；真实 RAW 通过环境变量做可选回归 |
 | OpenEXR / Radiance / JP2 | 完成 | 三者都走 ImageIO：EXR 保持 32-bit float 与 `extendedLinearSRGB`，Radiance 解为 16-bit half float 线性，JP2 走 `public.jpeg-2000`；扩展名由 ImageIO 的 UTI 自动进入白名单，无需手工维护 |
 | float 容器 headroom | 完成 | EXR / Radiance / float TIFF 的 `CGImageGetContentHeadroom` 恒为 0，新增 `HeadroomEstimator` 用 `CIAreaMaximum` 统计峰值，headroom 从 1.0 修正为实际峰值（实测 EXR 7.66、Radiance 4.24） |
+| HDR 显示验证矩阵 | 完成 | 把 tone mapping 抽成 `ToneMapPipeline`（实时渲染与测试共用同一 shader），用离线 Metal 渲染覆盖「内容 headroom × 显示 headroom」矩阵：SDR/HDR 直通、4× 压到 1×/2×/4×、16× 渐近上限、保色相、单调性；实机项（SDR 屏、HDR 屏、换屏）列入 5.5 的人工清单 |
 | 多帧 / 动画 | 完成 | ImageIO 容器（HEICS、动画 AVIF/WebP、GIF、APNG、多页 TIFF）按需逐帧解码；JXL 动画由 libjxl 顺序解出全部帧。播放条支持播放/暂停、拖动进度、上一帧/下一帧（空格、`,`、`.`），HUD 显示「第 k/N 帧 · fps」 |
 | 逐帧缓存 | 完成 | `FrameCache` 按字节预算做 LRU（默认 256MB），播放时提前解下一帧；`ImageIOFrameProvider` 内存里只留缓存中的几帧 |
 | 开源许可 | 完成 | 源码采用 **Apache-2.0**（`LICENSE` 全文 + `NOTICE` 署名）；发布包根目录附 `LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md` 与 `Licenses/`，满足 Apache-2.0 的随分发义务 |
@@ -1416,6 +1443,8 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 - EXR / Radiance / JP2 在 App 内实测（2048×1024 EXR、1024×512 HDR、2048×1024 JP2）：三者都进入列表，解码结果分别为 `depth=32 headroom=7.66`、`depth=16 headroom=4.24`、`depth=8 headroom=1.0`，色彩空间均为 `kCGColorSpaceExtendedLinearSRGB`（JP2 为 sRGB），纹理上传正常。
 - 三者在解码阶段都不受 `kCGImageSourceDecodeToHDR` 请求影响：EXR/HDR 的 4.0 不会被 tone map 或裁切，ImageIO 只做解码。
 - JPEG 2000 的写入受 ImageIO 限制：float 与 16-bit 输入都会被降成 8-bit sRGB（日志 `Error creating a JP2 color space: falling back to sRGB`），所以 golden 只覆盖 8-bit；外部编码器产出的 16-bit JP2 解码路径不受影响。
+- tone mapping 矩阵：9 个离线渲染用例覆盖 5.5 的自动行，全部通过；4× 内容在 SDR 屏上 0.5 保持不变、4.0 压到 1.0，2× 屏上 4.0 → 1.98，4× 屏上 4.0 → 3.76，(4,2,1) 压缩后 R:G:B 仍为 4:2:1。
+- 重构后 App 冒烟运行通过：EXR / Radiance / HEIC 增益图 / AVIF 照常解码与上屏，`first draw`、`texture` 日志正常。
 - 多帧解码：HEICS / GIF / APNG / 动画 JXL 各 3 帧的素材，`frameCount` 与逐帧时长（0.12–0.2 秒）都被正确读出，逐帧取色的误差 <0.02；多页 TIFF 无动画时长，按 100ms 兜底。
 - 播放节奏：3 帧 × 120ms 的 GIF 实测每轮 0.363 秒（理论 0.36），改用 `DispatchSourceTimer`（leeway 1ms）并把「排下一拍」放在换帧之前，消除了原本 ~5% 的累积漂移。
 - 动画帧全部走 `FrameCache`：解码完当前帧就预取下一帧，播放时不再等解码；单帧超过预算则不缓存，避免挤空整个缓存。
@@ -1472,6 +1501,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 ### 15.4 当前限制
 
 - **格式覆盖**：JXL、RAW（`CIRAWFilter`）、Ultra HDR JPEG、EXR、Radiance、JPEG 2000 已接入；DPX/Cineon、PFM、DICOM、FITS 等仍未接入。Ultra HDR 的 HEIF/AVIF 容器仍走 ImageIO。
+- **显示验证**：tone mapping 的数值行为已用离线 Metal 渲染覆盖；SDR/HDR 实机、EDR 开关与换屏行为仍需人工按 5.5 的清单验证，因为 `NSScreen` 的 headroom 无法在测试进程里伪造。
 - **动画**：ImageIO 容器（HEICS、动画 AVIF/WebP、GIF、APNG、多页 TIFF）与 JXL 动画都支持，默认打开即循环播放；HEIC/AVIF/WebP 的动画素材无法用系统 API 生成，测试用 GIF/APNG/HEICS 覆盖同一解码路径。JXL 动画帧全部驻留内存（上限 1GB，超出截断），ImageIO 容器则按需解码。每帧都会重建 `rgba16Float` 纹理，4K 动画的每帧上传开销尚未优化。
 - **JXL**：动画/多帧未做；缩略图由系统 Quick Look 异步生成，失败时回退占位图。77MP 全量解码约 1.2 秒（4 worker 线程），单张峰值缓冲约 617MB；预取 2 路并发加用户解码时最多 3 份缓冲，约 1.8GB。纹理最长边 8192，覆盖 6K 显示。解码输入按 1MB 分块喂给 libjxl，配合 `JxlDecoderReleaseInput` 才能在解码途中响应取消。
 - **RAW**：content headroom 暂按 4.0 估计，尚未按实际高光统计；`CIRAWFilter` 的解码质量/速度依赖系统版本。
@@ -1495,7 +1525,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 3. ~~补 README 与 arm64 Release 打包~~ **已完成**：`README.md` 写清安装与 Gatekeeper 放行、命令行/Finder 打开、格式矩阵、构建/测试/打包；`scripts/package-release.sh` 一条命令产出 `dist/HDRViewer-<版本>-macos15-arm64.zip`（6.0MB app / 2.2MB zip），内含 `Licenses/` 与 `THIRD_PARTY_NOTICES.md`。
 4. ~~补 HEIF/AVIF 增益图的端到端 golden~~ **已完成**：用 ImageIO 的 `kCGImageDestinationEncodeToISOGainmap` 现场生成 HEIC/AVIF（float 图 + `CGImageCreateCopyWithContentHeadroom` 标记 headroom），覆盖元数据解析、增益图取像素与 GPU 融合，并与 ImageIO 的 HDR 解码逐带对照；不引入第三方样本，也不需要 libheif。
 5. ~~支持多帧/动画（JXL、HEIC、AVIF、WebP 与多页图像）~~ **已完成**：ImageIO 容器逐帧按需解码 + JXL 动画顺序解码；播放条支持播放/暂停、拖动、逐帧（空格 / `,` / `.`）；`FrameCache` 按字节预算 LRU 并预取下一帧。
-6. 建立 HDR 显示验证矩阵：SDR/HDR 屏幕、EDR headroom 变化、tone mapping 与真实素材/合成素材对照，可与第 3 项并行。
+6. ~~建立 HDR 显示验证矩阵~~ **已完成**：`ToneMapPipeline` 抽出后，9 个离线渲染用例覆盖内容/显示 headroom 组合、保色相与单调性；实机项整理成 5.5 的人工清单。
 7. 大图内存专项：libjxl 0.13 的 C API 没有输出缩放接口，先验证 `JxlDecoderSetImageOutCallback` 降采样输出能否省掉全尺寸缓冲；否则采用「代理图 + 空闲时全解码」，把三张大图槽位的约 1.8GB 降下来。
 8. universal 二进制（按需求触发）：`scripts/build-deps.sh` 增加 `x86_64-osx-min15` triplet，对 libjxl / brotli / highway / lcms / libjpeg-turbo / libultrahdr 逐个 `lipo -create`，工程加 `ARCHS = arm64 x86_64`。等有 Intel 用户反馈再做，属于「覆盖谁」而不是「能不能用」。
 9. 签名与公证（可选）：Developer ID 证书 + hardened runtime（所有内嵌 dylib 用同一身份重签并带 `--options runtime`）+ `notarytool submit --wait` + `stapler staple`。只在介意首次打开被拦时才做。

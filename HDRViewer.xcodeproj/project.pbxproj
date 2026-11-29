@@ -8,9 +8,11 @@
 
 /* Begin PBXBuildFile section */
 		01676D9405B9E9A77B8E2150 /* FrameProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B12379D89B64B807CE0C2D6 /* FrameProvider.swift */; };
+		01B606515B22D04C3E438194 /* ToneMappingMatrixTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B462A9949E0B168C5DF763F1 /* ToneMappingMatrixTests.swift */; };
 		14D3F8143C43C8D4E58F898E /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7589590145A4D56A1DF3CF1A /* AppDelegate.swift */; };
 		20311C16F5D888A34D748E36 /* AnimationPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D90EE8B6B52992571A8B277C /* AnimationPlayer.swift */; };
 		2499BE5F7B416C60F845A7E2 /* ThumbnailDiskCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF801E09EAA5D91204A41830 /* ThumbnailDiskCache.swift */; };
+		26689F6EF3A7DD7581A0956B /* ToneMapPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAE84DA10D72F63BD6A45AA7 /* ToneMapPipeline.swift */; };
 		282CCED84A4CBE3BE8EFCF87 /* PreviewProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = D459F2E4DCE4F615399D5C61 /* PreviewProvider.swift */; };
 		28E9C99A53183867BC9D7B1E /* ThumbnailProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B0F05B04B16068B5C0E0D35 /* ThumbnailProvider.swift */; };
 		2D798ABE1BC570B68A508D0F /* FrameAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8570C3B409B059F1EB5BB0E /* FrameAnimation.swift */; };
@@ -49,6 +51,7 @@
 		B7C2EB2E247B3A04641EC2A1 /* ImageMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1EE0EF4296EF0A46191C67B /* ImageMetadata.swift */; };
 		BB71C7DAA22B31A6C28F4AEF /* MetadataHUDView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31530BF22142B8BD4EA59681 /* MetadataHUDView.swift */; };
 		C7FD6F35A7B25451667E74F6 /* DecodePipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD35AF435B02B2537413FF03 /* DecodePipeline.swift */; };
+		CA7007803D0287A8389B5548 /* ToneMapPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAE84DA10D72F63BD6A45AA7 /* ToneMapPipeline.swift */; };
 		D0A9B9219A0F2ABA4790CC16 /* PlaybackBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 611954F729B1C46A8D8E500C /* PlaybackBarView.swift */; };
 		DB49F562C6479DFE84ABEB89 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3761E06A91C26BBE26220111 /* main.swift */; };
 		E4FD8DA939DCCC8D712CEF3F /* ImageRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31809D2847CEA5715014CEFF /* ImageRenderer.swift */; };
@@ -87,6 +90,7 @@
 		A1EE0EF4296EF0A46191C67B /* ImageMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageMetadata.swift; sourceTree = "<group>"; };
 		AF801E09EAA5D91204A41830 /* ThumbnailDiskCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailDiskCache.swift; sourceTree = "<group>"; };
 		B1B89732BF774583BFE10BDD /* InteractiveMTKView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InteractiveMTKView.swift; sourceTree = "<group>"; };
+		B462A9949E0B168C5DF763F1 /* ToneMappingMatrixTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToneMappingMatrixTests.swift; sourceTree = "<group>"; };
 		B48082432F7995507599A4A4 /* FolderScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderScanner.swift; sourceTree = "<group>"; };
 		BD35AF435B02B2537413FF03 /* DecodePipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecodePipeline.swift; sourceTree = "<group>"; };
 		C0F82B6F38E55FA273B2A16C /* UltraHDRImageDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltraHDRImageDecoder.swift; sourceTree = "<group>"; };
@@ -95,6 +99,7 @@
 		D90EE8B6B52992571A8B277C /* AnimationPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimationPlayer.swift; sourceTree = "<group>"; };
 		E5C5F0A59C59B5E38E02633E /* DecodePipelineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecodePipelineTests.swift; sourceTree = "<group>"; };
 		E8570C3B409B059F1EB5BB0E /* FrameAnimation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameAnimation.swift; sourceTree = "<group>"; };
+		EAE84DA10D72F63BD6A45AA7 /* ToneMapPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToneMapPipeline.swift; sourceTree = "<group>"; };
 		FAEE1AE3EEF26F7ECD4F5C29 /* GainMapFusionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GainMapFusionTests.swift; sourceTree = "<group>"; };
 		FF92AF59357EBCC7AA0E07A6 /* FolderWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderWatcher.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -115,6 +120,7 @@
 				E5C5F0A59C59B5E38E02633E /* DecodePipelineTests.swift */,
 				FAEE1AE3EEF26F7ECD4F5C29 /* GainMapFusionTests.swift */,
 				1F45124088488CA5D43BF65F /* HDRViewerTests-Bridging-Header.h */,
+				B462A9949E0B168C5DF763F1 /* ToneMappingMatrixTests.swift */,
 				427A99F364A7FF0CBA3C4910 /* Support */,
 			);
 			path = Tests;
@@ -167,6 +173,7 @@
 			children = (
 				7DFBEEF234E9A6B0AEAE4C39 /* GainMapFusion.swift */,
 				31809D2847CEA5715014CEFF /* ImageRenderer.swift */,
+				EAE84DA10D72F63BD6A45AA7 /* ToneMapPipeline.swift */,
 			);
 			path = Rendering;
 			sourceTree = "<group>";
@@ -356,6 +363,8 @@
 				3EC191DEDE2CB0E1541760E7 /* JXLImageDecoder.swift in Sources */,
 				B0AECD7963BDAD7F371C267E /* RawImageDecoder.swift in Sources */,
 				62EEC27F0B57EA815485C2ED /* TestAssetFactory.swift in Sources */,
+				26689F6EF3A7DD7581A0956B /* ToneMapPipeline.swift in Sources */,
+				01B606515B22D04C3E438194 /* ToneMappingMatrixTests.swift in Sources */,
 				850F6EBFFF1D573F9EAAED27 /* UltraHDRImageDecoder.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -394,6 +403,7 @@
 				8BFF0B62ACDA8DC5CE598529 /* RecentFoldersStore.swift in Sources */,
 				2499BE5F7B416C60F845A7E2 /* ThumbnailDiskCache.swift in Sources */,
 				28E9C99A53183867BC9D7B1E /* ThumbnailProvider.swift in Sources */,
+				CA7007803D0287A8389B5548 /* ToneMapPipeline.swift in Sources */,
 				57B3321D47B39C2EAC177C6E /* UltraHDRImageDecoder.swift in Sources */,
 				DB49F562C6479DFE84ABEB89 /* main.swift in Sources */,
 			);

@@ -118,6 +118,7 @@ targets:
       - path: HDRViewer/Model/FrameAnimation.swift
       - path: HDRViewer/Model/AnimationPlayer.swift
       - path: HDRViewer/Rendering/GainMapFusion.swift
+      - path: HDRViewer/Rendering/ToneMapPipeline.swift
       - path: HDRViewer/Model/ImageMetadata.swift
     settings:
       base:
