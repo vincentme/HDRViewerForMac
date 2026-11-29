@@ -53,6 +53,7 @@
 - 矢量/文档格式（SVG、PDF）不做完整支持；如需只做栅格化预览。
 - 系统照片库（Photos.app/PhotoKit）集成与云相册同步；首版只浏览本地文件夹。
 - 应用内相册/收藏夹管理；不建立自己的图库数据库。
+- Mac App Store 上架与沙盒化改造：发布形态是 GitHub（源码 + 预编译包），不启用 App Sandbox；签名与公证按需，详见 12.4。
 
 ---
 
@@ -163,7 +164,7 @@
 - 枚举在后台进行，结果增量返回，可取消；不要在主线程遍历大目录。
 - 无权限的子目录跳过并计数，不中断整个枚举。
 - 排序默认按文件名自然排序；可切换修改时间/拍摄时间。
-- 沙盒下用 security-scoped bookmark 保存根文件夹；根文件夹内的子目录随根授权可读。
+- 不启用 App Sandbox（发布形态是 GitHub 直发，见 12.4），根文件夹直接持久化路径；若将来上架 Mac App Store，改为 security-scoped bookmark，根目录内的子目录随根授权可读。
 - 首版用“手动刷新”；文件系统监听（FSEvents）作为后续增强。
 
 ### 3.3 键盘与鼠标约定
@@ -1214,10 +1215,23 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 
 ### 12.4 沙盒与权限
 
-- 开启 App Sandbox。
-- 文件访问用 `com.apple.security.files.user-selected.read-only`。
-- 文件夹浏览用 security-scoped bookmark。
-- 不需要网络权限。
+发布形态决定了这一节的范围：目标是 **GitHub 直发（源码 + 预编译包）**，不进入 Mac App Store。
+
+| 发布形态 | 沙盒 | universal | 签名 | 公证 | 首次打开体验 |
+|---|---|---|---|---|---|
+| 只发源码（clone + `build-deps.sh` + Xcode） | 否 | 否 | ad-hoc | 否 | 自行编译，无 Gatekeeper 问题 |
+| Release 附 arm64 预编译包 | 否 | 否 | ad-hoc | 否 | 需在「系统设置 → 隐私与安全性」点「仍要打开」 |
+| Release 附 universal 预编译包 | 否 | 是 | ad-hoc | 否 | 同上；Intel 用户才能运行 |
+| 追求「下载双击就开」 | 否 | 视情况 | Developer ID | 是（$99/年） | 无警告 |
+
+结论：
+
+- **不开启 App Sandbox**。沙盒是 MAS 的上架要求，不是 macOS 的运行要求。对一个「浏览任意目录」的工具，沙盒只会增加授权链路：打开面板、最近文件夹、FSEvents 监听根目录三处都要保存并续授权，还要处理授权失效，收益为零。
+- **ad-hoc 签名足够分发**。未公证的包会带 quarantine 标记，macOS 15 起已移除「右键 → 打开」的绕过方式，用户需要去系统设置里点一次「仍要打开」；能用，但需要在 README 里写清楚。
+- **arm64 不能靠 Rosetta 兜底**。Rosetta 只做 x86_64 → arm64 的翻译，方向不可逆，所以 Intel 用户必须等 universal 版本。
+- **公证不要求沙盒，但要求 hardened runtime + Developer ID 证书**；自签证书对 Gatekeeper 无效。公证只消除警告，不影响功能，因此放在最后。
+- 若将来改变主意要上架 MAS，需要补：App Sandbox、`com.apple.security.files.user-selected.read-only`、所有持久化目录改用 security-scoped bookmark。代码里 `FolderScope` 已把「根目录」收成单一入口，改动集中在这一层。
+- 网络权限：不需要。
 
 ### 12.5 许可证
 
@@ -1280,7 +1294,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 
 - 大图 tile、性能优化。
 - 错误处理与格式矩阵测试。
-- 打包、签名、公证。
+- 打包 arm64 Release（`ditto` zip）并补 README；签名与公证按需求推迟（见 12.4）。
 - 许可证核对。
 
 ---
@@ -1293,6 +1307,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | gain map 格式碎片化 | 融合错误 | 按 ISO/Apple/Ultra HDR 分开实现；优先系统合成 |
 | HEVC 专利与许可 | 分发风险 | 优先 ImageIO；必要时法务评估 |
 | LGPL 静态链接 | App Store 风险 | 动态链接或替换实现；法务核对 |
+| 未公证的预编译包 | 首次打开被 Gatekeeper 拦截 | README 写明「仍要打开」步骤；介意体验再上 Developer ID + 公证 |
 | 面板只有 P3 | BT.2020 被映射 | 接受系统映射；需要时先转显示器空间 |
 | 大图内存 | OOM | tile、降采样、字节级 LRU |
 | 双重色彩管理 | 颜色错误 | 显式状态机；每层只转一次 |
@@ -1439,10 +1454,10 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 - **JXL**：动画/多帧未做；缩略图由系统 Quick Look 异步生成，失败时回退占位图。77MP 全量解码约 1.2 秒（4 worker 线程），单张峰值缓冲约 617MB；预取 2 路并发加用户解码时最多 3 份缓冲，约 1.8GB。纹理最长边 8192，覆盖 6K 显示。解码输入按 1MB 分块喂给 libjxl，配合 `JxlDecoderReleaseInput` 才能在解码途中响应取消。
 - **RAW**：content headroom 暂按 4.0 估计，尚未按实际高光统计；`CIRAWFilter` 的解码质量/速度依赖系统版本。
 - **增益图**：JPEG Ultra HDR 用 libultrahdr；HEIC/HEIF 的 ISO 21496-1 增益图已自融合（ImageIO 读元数据 + Core Image 取增益图）；AVIF 等容器若拿不到增益图或元数据不完整，仍回退 ImageIO 的 HDR 解码。
-- **依赖分发**：libjxl / libultrahdr 已用源码编到 `minos 15.0` 并嵌入 `Contents/Frameworks`；当前只编了 arm64，尚未做 universal、签名和公证。
+- **依赖分发**：libjxl / libultrahdr 已用源码编到 `minos 15.0` 并嵌入 `Contents/Frameworks`，App 只引用 `@rpath`，不依赖 `/opt/homebrew`。当前只编了 arm64，Release 以 ad-hoc 签名分发、未公证；Intel 用户需要先做 universal（Rosetta 不能反向翻译）。
 - **浏览体验**：目录改名依赖 FSEvents 同时给出旧、新两条事件，且该目录在本次扫描时被记录过；跨卷移动会换文件 ID，退化成「删除 + 子树补扫」。缩略图磁盘缓存只支持全量清理，没有按文件夹清理的入口。
 - **浏览性能**：内存缓存总预算可配，默认「自动」= 物理内存的 1/4（限制 2–8GB），也可固定 2/4/8/16GB；约 1/4 给 `NSCache`、其余给大图 LRU。每张按 `宽×高×8` 估算，不是硬性内存上限；77MP JXL 每张约 589MB，自动 8GB 时最多约 12 张。预算调大后 RSS 会相应升高，16GB 物理内存的机器不建议选 16GB。预取窗口为前进 3 张 + 后退 1 张，最多 2 路并发；按 0.3 秒/张连续切换时仍可能短暂落后，由 Quick Look 预览兜底。JXL 无 alpha 时本想降到 3 通道省内存，但 Core Image 没有 3×half 的 `CIFormat`（`kCIFormatRGBXh` 仍是 4 通道），该优化未做。
-- **沙盒**：M0 关闭 App Sandbox；发布前需要 security-scoped bookmark。
+- **沙盒**：不启用 App Sandbox。发布形态是 GitHub 直发、不进 MAS，沙盒只会带来 bookmark 授权链路；`FolderScope` 已把根目录收成单一入口，将来上架再补。
 - **Metal Toolchain**：当前命令行 `xcrun metal` 仍报缺失，shader 使用 `device.makeLibrary(source:)` 运行时编译；工程不依赖 `.metal` 编译阶段。
 - **扫描**：首次打开和手动刷新仍是一次性全量扫描；`ScanTask` 已支持取消，暂未做进度 UI。
 - **测试**：已有 `GainMapFusionTests`（元数据、融合数学、内核 golden 值）与 `DecodePipelineTests`（23 个用例，覆盖 PNG/JPEG/HEIC/float TIFF/JXL/Ultra HDR/EXR/Radiance/JP2 与纹理回读）。仍未覆盖：HEIF/AVIF 的 ISO 21496-1 增益图（无法用系统 API 合成素材，只能靠真实文件人工验证）、DPX/PFM（格式尚未接入）、动画与多帧、以及 4K/8K 大图的内存峰值。
@@ -1451,16 +1466,18 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 
 ### 15.5 下一步
 
-1. ~~补解码管线集成测试~~ **已完成**：`DecodePipelineTests` 用运行时生成的 32×32 / 64×64 素材做 golden，覆盖 JXL、HEIC、JPEG、float TIFF、Ultra HDR 与纹理路径，校验线性 BT.2020 数值、headroom、方向与色彩空间；RAW 走 `HDRVIEWER_TEST_SAMPLES` 的真实素材回归。
+> 发布形态定为 GitHub 直发（源码 + 预编译包），不进入 Mac App Store，所以沙盒不在关键路径上，公证也只是体验问题（见 12.4）。
+
+1. ~~补解码管线集成测试~~ **已完成**：`DecodePipelineTests` 用运行时生成的 32×32 / 64×64 素材做 golden，覆盖 JXL、HEIC、JPEG、float TIFF、Ultra HDR、EXR、Radiance、JP2 与纹理路径，校验线性 BT.2020 数值、headroom、方向与色彩空间；RAW 走 `HDRVIEWER_TEST_SAMPLES` 的真实素材回归。
 2. ~~用 ImageIO 接入 EXR、Radiance HDR 和 JPEG 2000~~ **已完成**：三者都走 ImageIO，扩展名由 UTI 自动进白名单；实测 EXR 为 32-bit float + 线性、Radiance 为 16-bit half float + 线性、JP2 为 8-bit sRGB，`contentHeadroom` 恒为 0，已由 `HeadroomEstimator` 按峰值补齐。测试素材由 ImageIO 写 EXR/JP2、手写 Radiance。
-3. 开启 App Sandbox，并为打开面板、最近文件夹和目录监听接入 security-scoped bookmark；尽早验证文件访问架构，避免发布前返工。
+3. 补 README 与 arm64 Release 打包：README 写清构建步骤（Xcode / XcodeGen / `scripts/build-deps.sh`）、系统要求（macOS 15+、Apple Silicon）、支持的格式与已知限制，以及 Gatekeeper「仍要打开」的放行步骤；打包用 `ditto -c -k --keepParent`，zip 附到 GitHub Release。
 4. 补 HEIF/AVIF 增益图的端到端 golden：用 libheif 写一个带辅助图的小样本入库，或引入一份可再分发的 Tiny HEIC gain map 素材，把「元数据解析 + 增益图取像素 + 融合」整条链路纳入自动测试。
 5. 支持多帧/动画：JXL、HEIC、AVIF、WebP 的动画与多页图像，补齐帧选择、播放控制和逐帧缓存策略。
 6. 建立 HDR 显示验证矩阵：SDR/HDR 屏幕、EDR headroom 变化、tone mapping 与真实素材/合成素材对照，可与第 4 项并行。
 7. 大图内存专项：libjxl 0.13 的 C API 没有输出缩放接口，先验证 `JxlDecoderSetImageOutCallback` 降采样输出能否省掉全尺寸缓冲；否则采用「代理图 + 空闲时全解码」，把三张大图槽位的约 1.8GB 降下来。
-8. 处理 universal 二进制、签名、公证和分发：vendor 里的 libjxl / libultrahdr 需要补 x86_64 或 universal 构建，发布前完成签名与公证。
-9. PFM / DPX：PFM 解析成本低（`PF\n` + 行序标记 + 32-bit float），自研即可直达线性管线；DPX/Cineon 是 10-bit log，需要 OpenImageIO 或自建 log→linear，放在专业格式可选后端里做。
-
+8. universal 二进制（按需求触发）：`scripts/build-deps.sh` 增加 `x86_64-osx-min15` triplet，对 libjxl / brotli / highway / lcms / libjpeg-turbo / libultrahdr 逐个 `lipo -create`，工程加 `ARCHS = arm64 x86_64`。等有 Intel 用户反馈再做，属于「覆盖谁」而不是「能不能用」。
+9. 签名与公证（可选）：Developer ID 证书 + hardened runtime（所有内嵌 dylib 用同一身份重签并带 `--options runtime`）+ `notarytool submit --wait` + `stapler staple`。只在介意首次打开被拦时才做。
+10. PFM / DPX：PFM 解析成本低（`PF\n` + 行序标记 + 32-bit float），自研即可直达线性管线；DPX/Cineon 是 10-bit log，需要 OpenImageIO 或自建 log→linear，放在专业格式可选后端里做。
 
 ### 15.6 复现构建
 
