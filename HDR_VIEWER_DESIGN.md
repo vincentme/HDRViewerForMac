@@ -1415,10 +1415,13 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 
 ### 15.5 下一步
 
-1. 接入 EXR / DPX / PFM / JPEG 2000，评估 OpenImageIO。
-2. 开启 App Sandbox，处理 universal 二进制、签名、公证和分发。
-3. 补解码管线集成测试，用真实素材做 golden image 对比。
-4. 超大图改为解码时直接降采样（libjxl 输出缩放或分块解码），不再先分配全尺寸缓冲，把三张大图槽位的约 1.8GB 降下来。
+1. 补解码管线集成测试：用手工构造的小尺寸素材（16×16 / 64×64）做 golden image，覆盖现有 JXL、HEIC、JPEG、RAW、Ultra HDR，校验线性 BT.2020 数值、headroom、方向和色彩空间；随后再用真实素材做回归。
+2. 用 ImageIO 接入 EXR 和 JPEG 2000：先验证 ImageIO 解码 EXR 时是否保留 float 与线性范围，JPEG 2000 主要补格式白名单和 HDR 验证；之后再评估 PFM（自写 reader）和 DPX（现成 reader 或 OpenImageIO）。
+3. 开启 App Sandbox，并为打开面板、最近文件夹和目录监听接入 security-scoped bookmark；尽早验证文件访问架构，避免发布前返工。
+4. 支持多帧/动画：JXL、HEIC、AVIF、WebP 的动画与多页图像，补齐帧选择、播放控制和逐帧缓存策略。
+5. 建立 HDR 显示验证矩阵：SDR/HDR 屏幕、EDR headroom 变化、tone mapping 与真实素材/合成素材对照，可与第 1、2 项并行。
+6. 大图内存专项：libjxl 0.13 的 C API 没有输出缩放接口，先验证 `JxlDecoderSetImageOutCallback` 降采样输出能否省掉全尺寸缓冲；否则采用「代理图 + 空闲时全解码」，把三张大图槽位的约 1.8GB 降下来。
+7. 处理 universal 二进制、签名、公证和分发：vendor 里的 libjxl / libultrahdr 需要补 x86_64 或 universal 构建，发布前完成签名与公证。
 
 ### 15.6 复现构建
 
