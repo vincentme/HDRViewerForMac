@@ -1355,6 +1355,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 解码集成测试 | 完成 | `Tests/DecodePipelineTests.swift`，素材在运行时生成（32×32 / 64×64）：PNG 8/16-bit、JPEG（EXIF 方向）、HEIC、32-bit float TIFF、JXL（无损 sRGB + PQ）、Ultra HDR、EXR、Radiance、JPEG 2000、`rgba16Float` 纹理回读；真实 RAW 通过环境变量做可选回归 |
 | OpenEXR / Radiance / JP2 | 完成 | 三者都走 ImageIO：EXR 保持 32-bit float 与 `extendedLinearSRGB`，Radiance 解为 16-bit half float 线性，JP2 走 `public.jpeg-2000`；扩展名由 ImageIO 的 UTI 自动进入白名单，无需手工维护 |
 | float 容器 headroom | 完成 | EXR / Radiance / float TIFF 的 `CGImageGetContentHeadroom` 恒为 0，新增 `HeadroomEstimator` 用 `CIAreaMaximum` 统计峰值，headroom 从 1.0 修正为实际峰值（实测 EXR 7.66、Radiance 4.24） |
+| ISO 21496-1 端到端 | 完成 | 用 ImageIO 的 `kCGImageDestinationEncodeToISOGainmap` 生成 HEIC/AVIF（float 图 + `CGImageCreateCopyWithContentHeadroom` 标记 headroom），测试覆盖「解析 `HDRToneMap` 元数据 → 取增益图像素 → GPU 融合」，并与 ImageIO 的 HDR 解码逐带对照 |
 
 ### 15.2 已验证
 
@@ -1391,6 +1392,8 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | EXR | ImageIO 写 32-bit float，0.5 / 4.0 | 位深 32、`extendedLinearSRGB`、值原样保留、headroom 由峰值补到 4.0 |
 | Radiance | 手写 RGBE + 新式 RLE 扫描线，0.5 / 4.0 | 位深 16（half float）、线性色彩空间、误差 <1%、headroom 4.0 |
 | JPEG 2000 | ImageIO 写 8-bit sRGB，灰 128 / 红 255 | 位深 8、headroom 1.0、色值与 PNG 一致（误差 <0.002） |
+| HEIC 增益图 | ImageIO 写 ISO 21496-1，base 8-bit + 增益图 32×32 | 元数据 base 0 / alt 2.0、headroom 4.0；自融合 0.4965 / 3.3878，ImageIO 0.4986 / 3.3742 |
+| AVIF 增益图 | 同上，AVIF 容器 | 与 HEIC 数值一致（同一编码器） |
 | 渲染器纹理 | 4×1 的 0.25 / 1.0 / 4.0 / 8.0 | `CIContext` → `rgba16Float`（`.private`）回读误差 <0.5%，扩展范围未被裁 |
 
 - Core Image 的 PQ 线性化基准是 **1.0 = 203 nits**：PQ 码值 0.5 → 0.4544、码值 0.7518（1000 nits）→ 4.93。这与 §4.1 的 203 nits 归一化约定、以及 JXL 路径按 `intensity_target / 203` 估算 headroom 完全一致，不需要额外缩放。
@@ -1399,6 +1402,10 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 - JXL PQ 素材由 libjxl 编码器在测试里生成（16-bit、`JXL_PRIMARIES_2100`、`JXL_TRANSFER_FUNCTION_PQ`、`intensity_target = 1000`），解码后 `metadata.colorSpaceName` 为 `kCGColorSpaceITUR_2100_PQ`。
 - Ultra HDR 素材用 libultrahdr 编码器生成（同时给 HDR/SDR intent，`target_display_peak_brightness = 1000`），解码端 `max_content_boost = 4.0`，在 16× 显示 boost 下取回完整 1.0 / 4.0。
 - 真实素材回归：`HDRVIEWER_TEST_SAMPLES=~/Pictures/2025/04` 下取首个 ARW，解码约 5.5 秒，尺寸/方向/headroom（4.0）与元数据一致，中心像素非全黑/全白。
+- ISO 21496-1 增益图端到端：自融合与 ImageIO 的 HDR 解码在 SDR 带差 0.002、高光带差 0.014（0.4%），HUD 与渲染器都拿到 headroom 4.0；App 日志为 `gain map fusion gainmap.heic base=0.0 alt=2.0 min=0.0 max=2.0 gamma=1.0 headroom=4.0`。
+- 关键前提：float 图如果不带 headroom 标记，ImageIO 会当成 SDR 编码，写出的增益图全为 0（`AlternateHeadroom = 0`）；必须先用 `CGImageCreateCopyWithContentHeadroom` 打上 4.0 的 headroom。
+- 系统写出的增益图是半分辨率 32×32、`L008`（PixelFormat 1278226488）、`BytesPerRow` 带 5 字节对齐；解码端 `CIImage(contentsOf:options:)` 能直接取到，`GainMapFusion.apply` 会缩放到 base 尺寸。
+- macOS 26 起有 `CGImage.calculatedContentHeadroom`：对 0.5/4.0 的 float 图和 EXR 都返回 4.0，与 `HeadroomEstimator` 的 CI 峰值统计一致；当前保留 CI 实现，保证 macOS 15 上行为一致。
 - EXR / Radiance / JP2 在 App 内实测（2048×1024 EXR、1024×512 HDR、2048×1024 JP2）：三者都进入列表，解码结果分别为 `depth=32 headroom=7.66`、`depth=16 headroom=4.24`、`depth=8 headroom=1.0`，色彩空间均为 `kCGColorSpaceExtendedLinearSRGB`（JP2 为 sRGB），纹理上传正常。
 - 三者在解码阶段都不受 `kCGImageSourceDecodeToHDR` 请求影响：EXR/HDR 的 4.0 不会被 tone map 或裁切，ImageIO 只做解码。
 - JPEG 2000 的写入受 ImageIO 限制：float 与 16-bit 输入都会被降成 8-bit sRGB（日志 `Error creating a JP2 color space: falling back to sRGB`），所以 golden 只覆盖 8-bit；外部编码器产出的 16-bit JP2 解码路径不受影响。
@@ -1453,14 +1460,14 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 - **格式覆盖**：JXL、RAW（`CIRAWFilter`）、Ultra HDR JPEG、EXR、Radiance、JPEG 2000 已接入；DPX/Cineon、PFM、DICOM、FITS 等仍未接入。Ultra HDR 的 HEIF/AVIF 容器仍走 ImageIO。
 - **JXL**：动画/多帧未做；缩略图由系统 Quick Look 异步生成，失败时回退占位图。77MP 全量解码约 1.2 秒（4 worker 线程），单张峰值缓冲约 617MB；预取 2 路并发加用户解码时最多 3 份缓冲，约 1.8GB。纹理最长边 8192，覆盖 6K 显示。解码输入按 1MB 分块喂给 libjxl，配合 `JxlDecoderReleaseInput` 才能在解码途中响应取消。
 - **RAW**：content headroom 暂按 4.0 估计，尚未按实际高光统计；`CIRAWFilter` 的解码质量/速度依赖系统版本。
-- **增益图**：JPEG Ultra HDR 用 libultrahdr；HEIC/HEIF 的 ISO 21496-1 增益图已自融合（ImageIO 读元数据 + Core Image 取增益图）；AVIF 等容器若拿不到增益图或元数据不完整，仍回退 ImageIO 的 HDR 解码。
+- **增益图**：JPEG Ultra HDR 用 libultrahdr；HEIC/AVIF 的 ISO 21496-1 增益图已自融合（ImageIO 读元数据 + Core Image 取增益图），并有系统生成的 golden 覆盖；拿不到增益图或元数据不完整时仍回退 ImageIO 的 HDR 解码。
 - **依赖分发**：libjxl / libultrahdr 已用源码编到 `minos 15.0` 并嵌入 `Contents/Frameworks`，App 只引用 `@rpath`，不依赖 `/opt/homebrew`。当前只编了 arm64，Release 以 ad-hoc 签名分发、未公证；Intel 用户需要先做 universal（Rosetta 不能反向翻译）。
 - **浏览体验**：目录改名依赖 FSEvents 同时给出旧、新两条事件，且该目录在本次扫描时被记录过；跨卷移动会换文件 ID，退化成「删除 + 子树补扫」。缩略图磁盘缓存只支持全量清理，没有按文件夹清理的入口。
 - **浏览性能**：内存缓存总预算可配，默认「自动」= 物理内存的 1/4（限制 2–8GB），也可固定 2/4/8/16GB；约 1/4 给 `NSCache`、其余给大图 LRU。每张按 `宽×高×8` 估算，不是硬性内存上限；77MP JXL 每张约 589MB，自动 8GB 时最多约 12 张。预算调大后 RSS 会相应升高，16GB 物理内存的机器不建议选 16GB。预取窗口为前进 3 张 + 后退 1 张，最多 2 路并发；按 0.3 秒/张连续切换时仍可能短暂落后，由 Quick Look 预览兜底。JXL 无 alpha 时本想降到 3 通道省内存，但 Core Image 没有 3×half 的 `CIFormat`（`kCIFormatRGBXh` 仍是 4 通道），该优化未做。
 - **沙盒**：不启用 App Sandbox。发布形态是 GitHub 直发、不进 MAS，沙盒只会带来 bookmark 授权链路；`FolderScope` 已把根目录收成单一入口，将来上架再补。
 - **Metal Toolchain**：当前命令行 `xcrun metal` 仍报缺失，shader 使用 `device.makeLibrary(source:)` 运行时编译；工程不依赖 `.metal` 编译阶段。
 - **扫描**：首次打开和手动刷新仍是一次性全量扫描；`ScanTask` 已支持取消，暂未做进度 UI。
-- **测试**：已有 `GainMapFusionTests`（元数据、融合数学、内核 golden 值）与 `DecodePipelineTests`（23 个用例，覆盖 PNG/JPEG/HEIC/float TIFF/JXL/Ultra HDR/EXR/Radiance/JP2 与纹理回读）。仍未覆盖：HEIF/AVIF 的 ISO 21496-1 增益图（无法用系统 API 合成素材，只能靠真实文件人工验证）、DPX/PFM（格式尚未接入）、动画与多帧、以及 4K/8K 大图的内存峰值。
+- **测试**：已有 `GainMapFusionTests`（元数据、融合数学、内核 golden 值）与 `DecodePipelineTests`（25 个用例，覆盖 PNG/JPEG/HEIC/AVIF 增益图/float TIFF/JXL/Ultra HDR/EXR/Radiance/JP2 与纹理回读）。仍未覆盖：DPX/PFM（格式尚未接入）、动画与多帧、以及 4K/8K 大图的内存峰值。
 - **float TIFF**：ImageIO 能解出 32 位浮点与正确像素，但返回的 `CGImage` 不带色彩空间（`properties` 里仍有 `ProfileName = sRGB IEC61966-2.1 Linear`）。当前 Core Image 按「无标记」直通，数值上等价于线性，但属于依赖系统默认行为；要严格色彩管理需要按 `ProfileName` 自行附加 profile。
 
 
@@ -1471,9 +1478,9 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 1. ~~补解码管线集成测试~~ **已完成**：`DecodePipelineTests` 用运行时生成的 32×32 / 64×64 素材做 golden，覆盖 JXL、HEIC、JPEG、float TIFF、Ultra HDR、EXR、Radiance、JP2 与纹理路径，校验线性 BT.2020 数值、headroom、方向与色彩空间；RAW 走 `HDRVIEWER_TEST_SAMPLES` 的真实素材回归。
 2. ~~用 ImageIO 接入 EXR、Radiance HDR 和 JPEG 2000~~ **已完成**：三者都走 ImageIO，扩展名由 UTI 自动进白名单；实测 EXR 为 32-bit float + 线性、Radiance 为 16-bit half float + 线性、JP2 为 8-bit sRGB，`contentHeadroom` 恒为 0，已由 `HeadroomEstimator` 按峰值补齐。测试素材由 ImageIO 写 EXR/JP2、手写 Radiance。
 3. 补 README 与 arm64 Release 打包：README 写清构建步骤（Xcode / XcodeGen / `scripts/build-deps.sh`）、系统要求（macOS 15+、Apple Silicon）、支持的格式与已知限制，以及 Gatekeeper「仍要打开」的放行步骤；打包用 `ditto -c -k --keepParent`，zip 附到 GitHub Release。
-4. 补 HEIF/AVIF 增益图的端到端 golden：用 libheif 写一个带辅助图的小样本入库，或引入一份可再分发的 Tiny HEIC gain map 素材，把「元数据解析 + 增益图取像素 + 融合」整条链路纳入自动测试。
+4. ~~补 HEIF/AVIF 增益图的端到端 golden~~ **已完成**：用 ImageIO 的 `kCGImageDestinationEncodeToISOGainmap` 现场生成 HEIC/AVIF（float 图 + `CGImageCreateCopyWithContentHeadroom` 标记 headroom），覆盖元数据解析、增益图取像素与 GPU 融合，并与 ImageIO 的 HDR 解码逐带对照；不引入第三方样本，也不需要 libheif。
 5. 支持多帧/动画：JXL、HEIC、AVIF、WebP 的动画与多页图像，补齐帧选择、播放控制和逐帧缓存策略。
-6. 建立 HDR 显示验证矩阵：SDR/HDR 屏幕、EDR headroom 变化、tone mapping 与真实素材/合成素材对照，可与第 4 项并行。
+6. 建立 HDR 显示验证矩阵：SDR/HDR 屏幕、EDR headroom 变化、tone mapping 与真实素材/合成素材对照，可与第 3 项并行。
 7. 大图内存专项：libjxl 0.13 的 C API 没有输出缩放接口，先验证 `JxlDecoderSetImageOutCallback` 降采样输出能否省掉全尺寸缓冲；否则采用「代理图 + 空闲时全解码」，把三张大图槽位的约 1.8GB 降下来。
 8. universal 二进制（按需求触发）：`scripts/build-deps.sh` 增加 `x86_64-osx-min15` triplet，对 libjxl / brotli / highway / lcms / libjpeg-turbo / libultrahdr 逐个 `lipo -create`，工程加 `ARCHS = arm64 x86_64`。等有 Intel 用户反馈再做，属于「覆盖谁」而不是「能不能用」。
 9. 签名与公证（可选）：Developer ID 证书 + hardened runtime（所有内嵌 dylib 用同一身份重签并带 `--options runtime`）+ `notarytool submit --wait` + `stapler staple`。只在介意首次打开被拦时才做。

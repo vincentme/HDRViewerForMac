@@ -346,6 +346,66 @@ enum TestAssetFactory {
         return write(cgImage: image, to: url, type: UTType("public.jpeg-2000") ?? .jpeg)
     }
 
+    // MARK: ISO 21496-1 增益图容器
+
+    /// 用系统的 HDR 编码请求生成带 ISO 21496-1 增益图的 HEIC/AVIF：
+    /// 传入线性 float 图（含 >1 的高光）并标记 headroom，ImageIO 负责写
+    /// SDR base + 增益图 + `HDRToneMap` 元数据（`BaseHeadroom` / `AlternateHeadroom`）。
+    @discardableResult
+    static func writeISO1961GainMap(
+        linearBands: [Float],
+        to url: URL,
+        width: Int,
+        height: Int,
+        headroom: Float,
+        type: UTType
+    ) -> Bool {
+        var pixels = [Float]()
+        pixels.reserveCapacity(width * height * 4)
+        for _ in 0..<height {
+            for x in 0..<width {
+                let band = min(linearBands.count - 1, x * linearBands.count / width)
+                let value = linearBands[band]
+                pixels.append(contentsOf: [value, value, value, 1])
+            }
+        }
+
+        let data = pixels.withUnsafeBufferPointer { Data(buffer: $0) }
+        guard let provider = CGDataProvider(data: data as CFData) else { return false }
+
+        let bitmapInfo = CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue)
+            .union(.floatComponents)
+            .union(CGBitmapInfo.byteOrder32Little)
+        guard let source = CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 32,
+            bitsPerPixel: 128,
+            bytesPerRow: width * 16,
+            space: TestColorSpaces.linearSRGB,
+            bitmapInfo: bitmapInfo,
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent
+        ) else { return false }
+
+        // 不带 headroom 的 float 图会被 ImageIO 当成 SDR，写出的增益图全为 0。
+        guard let hdr = CGImageCreateCopyWithContentHeadroom(headroom, source) else { return false }
+
+        guard let destination = CGImageDestinationCreateWithURL(
+            url as CFURL,
+            type.identifier as CFString,
+            1,
+            nil
+        ) else { return false }
+
+        CGImageDestinationAddImage(destination, hdr, [
+            kCGImageDestinationEncodeRequest: kCGImageDestinationEncodeToISOGainmap
+        ] as CFDictionary)
+        return CGImageDestinationFinalize(destination)
+    }
+
     // MARK: JPEG XL
 
     /// 用 libjxl 编码无损 JXL。`transfer` 决定解码端应看到的传递函数：

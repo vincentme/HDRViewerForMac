@@ -36,10 +36,14 @@ enum DecodePreferences {
     }
 }
 
-/// 与缓存、UI 无关的单次解码入口：格式探测 → 选择解码器 → 解码 → 元数据。
-/// 集成测试直接调用这里，避免把 `ImageLoader` 的缓存与队列带进测试。
 enum DecodePipeline {
-    static func decode(url: URL, isCancelled: @escaping () -> Bool = { false }) throws -> LoadedImage {
+    /// 与缓存、UI 无关的单次解码入口。
+    /// `preferSelfFusion` 默认跟随设置；测试用它对比「自融合」与「ImageIO HDR 解码」。
+    static func decode(
+        url: URL,
+        isCancelled: @escaping () -> Bool = { false },
+        preferSelfFusion: Bool = DecodePreferences.useSelfFusion
+    ) throws -> LoadedImage {
         let ext = url.pathExtension.lowercased()
 
         if ext == "jxl" {
@@ -57,7 +61,7 @@ enum DecodePipeline {
                 return try RawImageDecoder.decode(url: url)
             } catch {
                 NSLog("[HDRViewer] raw decode failed \(url.lastPathComponent): \(error.localizedDescription); fallback to ImageIO")
-                return try decodeWithImageIO(url: url)
+                return try decodeWithImageIO(url: url, preferSelfFusion: preferSelfFusion)
             }
         }
 
@@ -68,17 +72,17 @@ enum DecodePipeline {
         }
 
         if isCancelled() { throw ImageLoadError.cancelled }
-        return try decodeWithImageIO(url: url)
+        return try decodeWithImageIO(url: url, preferSelfFusion: preferSelfFusion)
     }
 
     // MARK: - ImageIO
 
-    private static func decodeWithImageIO(url: URL) throws -> LoadedImage {
+    private static func decodeWithImageIO(url: URL, preferSelfFusion: Bool) throws -> LoadedImage {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
             throw ImageLoadError.cannotOpen
         }
 
-        if DecodePreferences.useSelfFusion, let fused = decodeWithGainMapFusion(url: url, source: source) {
+        if preferSelfFusion, let fused = decodeWithGainMapFusion(url: url, source: source) {
             return fused
         }
 

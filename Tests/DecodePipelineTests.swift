@@ -2,6 +2,8 @@ import XCTest
 import CoreImage
 import CoreGraphics
 import Metal
+import UniformTypeIdentifiers
+import UniformTypeIdentifiers
 
 /// 解码管线集成测试：素材在运行时生成（32×32 / 64×64），
 /// 断言解码结果的线性 BT.2020 数值、headroom、方向和色彩空间。
@@ -445,6 +447,55 @@ final class DecodePipelineTests: XCTestCase {
                 "格式白名单应包含 .\(ext)"
             )
         }
+    }
+
+    // MARK: - ISO 21496-1 增益图容器（HEIC / AVIF）
+
+    func testHEICGainMapEndToEnd() throws {
+        try assertISO1961RoundTrip(ext: "heic", type: .heic)
+    }
+
+    func testAVIFGainMapEndToEnd() throws {
+        try assertISO1961RoundTrip(ext: "avif", type: UTType("public.avif") ?? .heic)
+    }
+
+    /// 整条链路：ImageIO 写出的增益图 → 解析 `HDRToneMap` 元数据 → 取增益图像素 → GPU 融合，
+    /// 再与 ImageIO 自己的 HDR 解码逐带对照。
+    private func assertISO1961RoundTrip(ext: String, type: UTType) throws {
+        let width = TestAssetFactory.hdrWidth
+        let height = TestAssetFactory.hdrHeight
+        let url = directory.appendingPathComponent("gainmap.\(ext)")
+        guard TestAssetFactory.writeISO1961GainMap(
+            linearBands: [0.5, 4.0],
+            to: url,
+            width: width,
+            height: height,
+            headroom: 4,
+            type: type
+        ) else {
+            throw XCTSkip("当前系统无法写 \(ext) 增益图")
+        }
+
+        let fused = try DecodePipeline.decode(url: url, preferSelfFusion: true)
+        let summary = try XCTUnwrap(fused.metadata.gainMap, "\(ext) 应解析出 ISO 21496-1 增益图")
+        XCTAssertEqual(summary.metadata.baseHeadroom, 0, accuracy: 0.01)
+        XCTAssertEqual(summary.metadata.alternateHeadroom, 2, accuracy: 0.01, "2 EV = 4× 提亮")
+        XCTAssertEqual(fused.metadata.contentHeadroom, 4, accuracy: 0.05)
+
+        let selfLeft = probe.sampleBand(fused.image, band: 0, bandCount: 2, width: CGFloat(width), height: CGFloat(height))
+        let selfRight = probe.sampleBand(fused.image, band: 1, bandCount: 2, width: CGFloat(width), height: CGFloat(height))
+
+        XCTAssertEqual(selfLeft.0, 0.5, accuracy: 0.03, "SDR 参考带应仍在 0.5 附近")
+        XCTAssertGreaterThan(selfRight.0, selfLeft.0 * 4, "增益图应把高光提亮 4 倍以上")
+
+        // 与 ImageIO 的 HDR 解码逐带对照：两条实现应落在同一亮度上
+        let reference = try DecodePipeline.decode(url: url, preferSelfFusion: false)
+        let refLeft = probe.sampleBand(reference.image, band: 0, bandCount: 2, width: CGFloat(width), height: CGFloat(height))
+        let refRight = probe.sampleBand(reference.image, band: 1, bandCount: 2, width: CGFloat(width), height: CGFloat(height))
+
+        XCTAssertEqual(reference.metadata.contentHeadroom, 4, accuracy: 0.05)
+        XCTAssertEqual(selfLeft.0, refLeft.0, accuracy: 0.02, "SDR 带与 ImageIO 不一致")
+        XCTAssertEqual(selfRight.0, refRight.0, accuracy: 0.06, "高光带与 ImageIO 不一致")
     }
 
     // MARK: - 渲染器纹理路径
