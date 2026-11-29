@@ -1355,6 +1355,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 解码集成测试 | 完成 | `Tests/DecodePipelineTests.swift`，素材在运行时生成（32×32 / 64×64）：PNG 8/16-bit、JPEG（EXIF 方向）、HEIC、32-bit float TIFF、JXL（无损 sRGB + PQ）、Ultra HDR、EXR、Radiance、JPEG 2000、`rgba16Float` 纹理回读；真实 RAW 通过环境变量做可选回归 |
 | OpenEXR / Radiance / JP2 | 完成 | 三者都走 ImageIO：EXR 保持 32-bit float 与 `extendedLinearSRGB`，Radiance 解为 16-bit half float 线性，JP2 走 `public.jpeg-2000`；扩展名由 ImageIO 的 UTI 自动进入白名单，无需手工维护 |
 | float 容器 headroom | 完成 | EXR / Radiance / float TIFF 的 `CGImageGetContentHeadroom` 恒为 0，新增 `HeadroomEstimator` 用 `CIAreaMaximum` 统计峰值，headroom 从 1.0 修正为实际峰值（实测 EXR 7.66、Radiance 4.24） |
+| README 与 Release 打包 | 完成 | `README.md` 覆盖安装（含 Gatekeeper 放行）、命令行/Finder 打开、格式矩阵、构建与测试；`scripts/package-release.sh` 构建 Release、校验 arm64 与签名、收集第三方许可，产出 `dist/HDRViewer-<版本>-macos15-arm64.zip` |
 | ISO 21496-1 端到端 | 完成 | 用 ImageIO 的 `kCGImageDestinationEncodeToISOGainmap` 生成 HEIC/AVIF（float 图 + `CGImageCreateCopyWithContentHeadroom` 标记 headroom），测试覆盖「解析 `HDRToneMap` 元数据 → 取增益图像素 → GPU 融合」，并与 ImageIO 的 HDR 解码逐带对照 |
 
 ### 15.2 已验证
@@ -1409,6 +1410,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 - EXR / Radiance / JP2 在 App 内实测（2048×1024 EXR、1024×512 HDR、2048×1024 JP2）：三者都进入列表，解码结果分别为 `depth=32 headroom=7.66`、`depth=16 headroom=4.24`、`depth=8 headroom=1.0`，色彩空间均为 `kCGColorSpaceExtendedLinearSRGB`（JP2 为 sRGB），纹理上传正常。
 - 三者在解码阶段都不受 `kCGImageSourceDecodeToHDR` 请求影响：EXR/HDR 的 4.0 不会被 tone map 或裁切，ImageIO 只做解码。
 - JPEG 2000 的写入受 ImageIO 限制：float 与 16-bit 输入都会被降成 8-bit sRGB（日志 `Error creating a JP2 color space: falling back to sRGB`），所以 golden 只覆盖 8-bit；外部编码器产出的 16-bit JP2 解码路径不受影响。
+- 发布包实测：Release app 6.0MB（10 个 dylib）、zip 2.2MB；解压后 `codesign --verify --deep --strict` 通过，运行 EXR / Radiance / HEIC 增益图 / AVIF / JXL 五种样本全部正常，扫描、纹理上传、自融合日志齐全。
 - 重构后 App 冒烟运行通过：5 张样本扫描、HEIC/PNG/JPEG 解码、`3840x2160` 纹理上传、预取均正常。
 
 - 缓存手动清理：菜单「文件 → 清理缩略图缓存…」弹出确认（显示当前占用），清理后状态栏提示释放大小、4 秒后恢复张数，列表缩略图自动重建。
@@ -1453,6 +1455,9 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 | 删空文件夹后残留上一张图像、提示文字看不见 | 增量路径只显示提示文本，没有清纹理；提示用的动态灰色在黑色背景上不可见 | 列表清空时先 `clear()`；图像区提示文字固定为浅色 |
 | 目录改名会丢选中并重新解码 | 改名被拆成「旧路径删除 + 新目录补扫」，选中项按 URL 找不到 | 扫描时记录目录的 `fileResourceIdentifier`，改名配对后按前缀迁移 URL/displayPath；选中项在 URL 失配时按文件 ID 找回 |
 | 增益图自融合静默回退 | `GainMapFusion` 的 Core Image 内核源码被误改成 `clamp(g£ain.r, ...)`，内核编译失败后 `apply` 返回 nil，自融合一直悄悄走 ImageIO | 源码恢复为 `gain.r`；内核编译失败时打印日志，把「内核不可用」与「文件没有增益图」区分开 |
+| Frameworks 里每个 dylib 存了三份 | post-build 用 `cp -f *.dylib` 复制会把 vendor 的符号链接解引用，`libjxl` / `libjxl.0.13` / `libjxl.0.13.0` 各存一份，包体 16MB | 复制后按「被引用的 soname」去重（dylib 的 `otool -L` 首条是自身的 install name，必须跳过），只留 10 个真实依赖，包体降到 6.0MB / zip 2.2MB |
+| 删除副本后签名失效 | 该脚本排在 Xcode 的 CodeSign 之后，`_CodeSignature/CodeResources` 仍引用已删除的文件，`codesign --verify` 报 `file missing` | 脚本末尾对 dylib 与 app 重新 ad-hoc 签名并封包，`codesign --verify --deep --strict` 通过 |
+| Release 版忽略命令行目录 | 打开目录的逻辑被 `#if DEBUG` 包住，打包后无法脚本化验收 | 放开到所有配置，并补 `application(_:open:)` 支持 `open -a` 与拖拽到 Dock |
 | float 容器的 headroom 被压成 1 | EXR / Radiance / float TIFF 的 `contentHeadroom` 为 0，取 `max(0, 1.0)` 后 HUD 显示 1.0、渲染器也不做 tone mapping，4× 高光直接顶到 EDR 上限 | 新增 `HeadroomEstimator`：float 容器且 headroom ≤ 1 时用 `CIAreaMaximum` 统计峰值通道（转成线性 BT.2020 后取值），按文件路径缓存，上限 64 |
 
 ### 15.4 当前限制
@@ -1461,7 +1466,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 - **JXL**：动画/多帧未做；缩略图由系统 Quick Look 异步生成，失败时回退占位图。77MP 全量解码约 1.2 秒（4 worker 线程），单张峰值缓冲约 617MB；预取 2 路并发加用户解码时最多 3 份缓冲，约 1.8GB。纹理最长边 8192，覆盖 6K 显示。解码输入按 1MB 分块喂给 libjxl，配合 `JxlDecoderReleaseInput` 才能在解码途中响应取消。
 - **RAW**：content headroom 暂按 4.0 估计，尚未按实际高光统计；`CIRAWFilter` 的解码质量/速度依赖系统版本。
 - **增益图**：JPEG Ultra HDR 用 libultrahdr；HEIC/AVIF 的 ISO 21496-1 增益图已自融合（ImageIO 读元数据 + Core Image 取增益图），并有系统生成的 golden 覆盖；拿不到增益图或元数据不完整时仍回退 ImageIO 的 HDR 解码。
-- **依赖分发**：libjxl / libultrahdr 已用源码编到 `minos 15.0` 并嵌入 `Contents/Frameworks`，App 只引用 `@rpath`，不依赖 `/opt/homebrew`。当前只编了 arm64，Release 以 ad-hoc 签名分发、未公证；Intel 用户需要先做 universal（Rosetta 不能反向翻译）。
+- **依赖分发**：libjxl / libultrahdr 已用源码编到 `minos 15.0` 并嵌入 `Contents/Frameworks`，App 只引用 `@rpath`，不依赖 `/opt/homebrew`。当前只编了 arm64，Release 以 ad-hoc 签名分发、未公证；Intel 用户需要先做 universal（Rosetta 不能反向翻译）。`scripts/package-release.sh` 负责构建、架构/签名校验与许可收集。
 - **浏览体验**：目录改名依赖 FSEvents 同时给出旧、新两条事件，且该目录在本次扫描时被记录过；跨卷移动会换文件 ID，退化成「删除 + 子树补扫」。缩略图磁盘缓存只支持全量清理，没有按文件夹清理的入口。
 - **浏览性能**：内存缓存总预算可配，默认「自动」= 物理内存的 1/4（限制 2–8GB），也可固定 2/4/8/16GB；约 1/4 给 `NSCache`、其余给大图 LRU。每张按 `宽×高×8` 估算，不是硬性内存上限；77MP JXL 每张约 589MB，自动 8GB 时最多约 12 张。预算调大后 RSS 会相应升高，16GB 物理内存的机器不建议选 16GB。预取窗口为前进 3 张 + 后退 1 张，最多 2 路并发；按 0.3 秒/张连续切换时仍可能短暂落后，由 Quick Look 预览兜底。JXL 无 alpha 时本想降到 3 通道省内存，但 Core Image 没有 3×half 的 `CIFormat`（`kCIFormatRGBXh` 仍是 4 通道），该优化未做。
 - **沙盒**：不启用 App Sandbox。发布形态是 GitHub 直发、不进 MAS，沙盒只会带来 bookmark 授权链路；`FolderScope` 已把根目录收成单一入口，将来上架再补。
@@ -1477,7 +1482,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 
 1. ~~补解码管线集成测试~~ **已完成**：`DecodePipelineTests` 用运行时生成的 32×32 / 64×64 素材做 golden，覆盖 JXL、HEIC、JPEG、float TIFF、Ultra HDR、EXR、Radiance、JP2 与纹理路径，校验线性 BT.2020 数值、headroom、方向与色彩空间；RAW 走 `HDRVIEWER_TEST_SAMPLES` 的真实素材回归。
 2. ~~用 ImageIO 接入 EXR、Radiance HDR 和 JPEG 2000~~ **已完成**：三者都走 ImageIO，扩展名由 UTI 自动进白名单；实测 EXR 为 32-bit float + 线性、Radiance 为 16-bit half float + 线性、JP2 为 8-bit sRGB，`contentHeadroom` 恒为 0，已由 `HeadroomEstimator` 按峰值补齐。测试素材由 ImageIO 写 EXR/JP2、手写 Radiance。
-3. 补 README 与 arm64 Release 打包：README 写清构建步骤（Xcode / XcodeGen / `scripts/build-deps.sh`）、系统要求（macOS 15+、Apple Silicon）、支持的格式与已知限制，以及 Gatekeeper「仍要打开」的放行步骤；打包用 `ditto -c -k --keepParent`，zip 附到 GitHub Release。
+3. ~~补 README 与 arm64 Release 打包~~ **已完成**：`README.md` 写清安装与 Gatekeeper 放行、命令行/Finder 打开、格式矩阵、构建/测试/打包；`scripts/package-release.sh` 一条命令产出 `dist/HDRViewer-<版本>-macos15-arm64.zip`（6.0MB app / 2.2MB zip），内含 `Licenses/` 与 `THIRD_PARTY_NOTICES.md`。
 4. ~~补 HEIF/AVIF 增益图的端到端 golden~~ **已完成**：用 ImageIO 的 `kCGImageDestinationEncodeToISOGainmap` 现场生成 HEIC/AVIF（float 图 + `CGImageCreateCopyWithContentHeadroom` 标记 headroom），覆盖元数据解析、增益图取像素与 GPU 融合，并与 ImageIO 的 HDR 解码逐带对照；不引入第三方样本，也不需要 libheif。
 5. 支持多帧/动画：JXL、HEIC、AVIF、WebP 的动画与多页图像，补齐帧选择、播放控制和逐帧缓存策略。
 6. 建立 HDR 显示验证矩阵：SDR/HDR 屏幕、EDR headroom 变化、tone mapping 与真实素材/合成素材对照，可与第 3 项并行。
@@ -1508,6 +1513,17 @@ open build/Build/Products/Debug/HDRViewer.app
 HDRVIEWER_TEST_SAMPLES=~/Pictures/2025/04 xcrun xctest \
   build/Build/Products/Debug/HDRViewerTests.xctest
 ```
+
+发布包：
+
+```bash
+./scripts/package-release.sh                 # 输出 dist/HDRViewer-<版本>-macos15-arm64.zip
+VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
+```
+
+脚本会构建 Release、逐个校验 Mach-O 的 arm64 切片、`codesign --verify --deep --strict`、
+把 vendor 里的第三方许可收进 `Licenses/`，最后用 `ditto -c -k` 压缩（zip 根目录直接是
+`HDRViewer.app`、`Licenses/`、`THIRD_PARTY_NOTICES.md`），并打印体积与 SHA256。
 
 
 ### 15.7 版本管理

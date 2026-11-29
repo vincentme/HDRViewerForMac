@@ -9,7 +9,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         buildMenu(openFolderTarget: controller)
         controller.showWindow(nil)
 
-        #if DEBUG
+        // 命令行传目录：`HDRViewer.app/Contents/MacOS/HDRViewer ~/Pictures [--recursive]`
+        // Release 版同样生效，便于脚本化冒烟与打包后验证。
         let arguments = Array(CommandLine.arguments.dropFirst())
         if let path = arguments.first, !path.hasPrefix("-") {
             if arguments.contains("--recursive") {
@@ -17,9 +18,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             controller.openFolder(at: URL(fileURLWithPath: path))
         }
-        #endif
 
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// 支持 `open -a HDR Viewer ~/Pictures`、把文件夹拖到 Dock 图标上。
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard let url = urls.first, let windowController else { return }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
+              isDirectory.boolValue
+        else { return }
+        windowController.openFolder(at: url)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

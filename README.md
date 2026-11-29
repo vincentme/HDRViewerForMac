@@ -1,0 +1,116 @@
+# HDR Viewer for macOS
+
+一个用 macOS EDR 显示 HDR 图像的原生浏览器。所有内容统一转到**线性 BT.2020**（`extendedLinearITUR_2020`）浮点工作空间，
+完成增益图融合与 tone mapping 后以 `rgba16Float` 写入 `CAMetalLayer`，交给系统合成器输出。
+
+- 不做色彩裁切：P3 / sRGB / Adobe RGB / PQ / HLG / 场景线性都能进入同一工作空间
+- 峰值超过 SDR 参考白的内容按真实 headroom 输出，SDR 屏上自动做亮度域 tone mapping
+- 本地文件夹浏览，支持「仅当前文件夹」与「包含所有子目录」两种范围
+
+## 系统要求
+
+- macOS 15.0 或更新
+- Apple Silicon（当前 Release 包为 arm64；Intel 需要自行构建 universal，见下）
+
+## 安装
+
+1. 从 [Releases](../../releases) 下载 `HDRViewer-<版本>-macos15-arm64.zip`
+2. 解压，把 `HDRViewer.app` 拖进 `/Applications`
+3. 首次打开会被 Gatekeeper 拦截——应用以 ad-hoc 签名分发、未做公证：
+   - 打开「系统设置 → 隐私与安全性」，在底部点「仍要打开」；或
+   - 终端执行 `xattr -dr com.apple.quarantine /Applications/HDRViewer.app`
+
+压缩包内附 `THIRD_PARTY_NOTICES.md` 与 `Licenses/`，列出随包分发的第三方库与其许可全文。
+
+## 使用
+
+| 操作 | 方式 |
+|---|---|
+| 打开文件夹 | 菜单「文件 → 打开文件夹…」（`Cmd+O`） |
+| 从命令行打开 | `HDRViewer.app/Contents/MacOS/HDRViewer ~/Pictures [--recursive]` |
+| 从 Finder 打开 | 把文件夹拖到 Dock 图标上，或 `open -a "HDR Viewer" ~/Pictures` |
+| 上一张 / 下一张 | `←` / `→`（`Cmd+[` / `Cmd+]`） |
+| 缩放 / 平移 / 复位 | 滚轮或捏合 / 拖拽 / 双击 |
+| 重新扫描 | `Cmd+R` |
+| 调试 HUD | `Cmd+D`：内容 / 显示 / 潜在 headroom、色彩空间、位深、增益图参数 |
+| 内存缓存上限 | 菜单「设置 → 内存缓存上限」，默认取物理内存的 1/4（限制 2–8GB） |
+
+## 格式支持
+
+| 格式 | 解码路径 | HDR |
+|---|---|---|
+| HEIC / HEIF | ImageIO | ISO 21496-1 增益图自融合；也可回退系统 HDR 解码 |
+| AVIF | ImageIO | 同上 |
+| JPEG XL | libjxl（保留原始编码） | PQ / HLG 原样进入管线 |
+| JPEG | ImageIO；Ultra HDR 走 libultrahdr | Ultra HDR 增益图 |
+| PNG | ImageIO | 8/16-bit |
+| TIFF | ImageIO | 含 32-bit float |
+| OpenEXR | ImageIO | 32-bit float，headroom 按峰值估算 |
+| Radiance HDR | ImageIO | RGBE |
+| JPEG 2000 | ImageIO | 8/16-bit 读取 |
+| RAW | `CIRAWFilter` | DNG / ARW / CR2 / CR3 / NEF / RAF / ORF / RW2 等 |
+
+GIF / APNG / 动画 WebP、JXL 动画、多页 TIFF 目前只显示第一帧；PFM、DPX/Cineon 尚未接入。
+
+## 从源码构建
+
+依赖：Xcode 16+（macOS 15 SDK）、[XcodeGen](https://github.com/yonaskolb/XcodeGen)、CMake / Ninja / pkg-config。
+
+```bash
+brew install xcodegen cmake ninja pkg-config
+git clone <this repo> && cd hdviewer_mac
+./scripts/build-deps.sh      # vcpkg 编译 libjxl / brotli / highway / lcms / libjpeg-turbo + libultrahdr
+xcodegen generate
+open HDRViewer.xcodeproj
+```
+
+`build-deps.sh` 首次运行会 clone vcpkg 并源码编译依赖，约 10–20 分钟、占用约 3GB；产物在 `vendor/`，已被 git 忽略。
+之后 `xcodegen generate` 会生成 `HDRViewer.xcodeproj`（工程文件也不入库）。
+
+命令行构建：
+
+```bash
+xcodebuild -project HDRViewer.xcodeproj -scheme HDRViewer -configuration Release build
+```
+
+### 打包 Release
+
+```bash
+./scripts/package-release.sh                 # 输出 dist/HDRViewer-<版本>-macos15-arm64.zip
+VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
+```
+
+脚本会构建 Release、校验每个 Mach-O 的 arm64 切片与 ad-hoc 签名、收集第三方许可并压缩；
+结束时打印体积与 SHA256，可直接贴到 Release 说明里。
+
+### 测试
+
+```bash
+xcodebuild test -project HDRViewer.xcodeproj -scheme HDRViewer -derivedDataPath build
+```
+
+测试素材全部在运行时生成（PNG / JPEG / HEIC / AVIF 增益图 / float TIFF / JXL / Ultra HDR / EXR / Radiance / JP2），
+覆盖线性 BT.2020 数值、headroom、EXIF 方向与 `rgba16Float` 纹理回读。
+真实 RAW 素材不入库，需要时指定目录：
+
+```bash
+HDRVIEWER_TEST_SAMPLES=~/Pictures/2025/04 xcrun xctest \
+  build/Build/Products/Debug/HDRViewerTests.xctest
+```
+
+## 已知限制
+
+- 未开启 App Sandbox、未公证：发布形态是 GitHub 直发，不走 Mac App Store
+- 仅 arm64：Intel 需要 `x86_64-osx-min15` triplet + `lipo` 出 universal
+- RAW 的内容 headroom 固定按 4.0 估计，没有按实际高光统计
+- float TIFF 经 ImageIO 解码后不带色彩空间，按线性直通
+- 单张图像解码后整体进入内存，超大图（77MP 以上）依赖内存缓存预算
+
+## 设计文档
+
+完整技术方案见 [`HDR_VIEWER_DESIGN.md`](HDR_VIEWER_DESIGN.md)：色彩管线、EDR 输出、格式矩阵、缓存策略、实现进展与路线图。
+
+## 许可
+
+本仓库源码尚未声明开源许可证。随包分发的第三方库许可见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)；
+若要以源码形式再分发本项目，请先确认许可证。

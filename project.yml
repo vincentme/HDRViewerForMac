@@ -52,15 +52,19 @@ targets:
         script: |
           set -e
           DEST="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH"
+          BIN="$TARGET_BUILD_DIR/$EXECUTABLE_PATH"
           mkdir -p "$DEST"
+
+          # cp 会把 vendor 里的符号链接解引用，产生 libjxl.dylib / libjxl.0.13.dylib /
+          # libjxl.0.13.0.dylib 三份副本；复制后按实际引用的 soname 去重。
           cp -f "$VENDOR_PREFIX/lib/"*.dylib "$DEST/" 2>/dev/null || true
           cp -f "$VCPKG_PREFIX/lib/"*.dylib "$DEST/" 2>/dev/null || true
 
           for f in "$DEST"/*.dylib; do
+            [ -f "$f" ] || continue
             install_name_tool -id "@rpath/$(basename "$f")" "$f"
           done
 
-          BIN="$TARGET_BUILD_DIR/$EXECUTABLE_PATH"
           for target in "$BIN" "$DEST"/*.dylib; do
             [ -f "$target" ] || continue
             otool -L "$target" | tail -n +2 | awk '{print $1}' | while read -r dep; do
@@ -72,9 +76,27 @@ targets:
             done
           done
 
+          # 删掉没有任何 Mach-O 引用的副本（Xcode 已把重签名放在最后一步）
+          # 可执行文件的首行是文件名，dylib 的首行后面还多一条自身的 install name，
+          # 都要剔除，否则每个副本都会「引用自己」而无法去重。
+          referenced="$( { otool -L "$BIN" | tail -n +2; \
+                          for f in "$DEST"/*.dylib; do [ -f "$f" ] && otool -L "$f" | tail -n +3; done; } \
+            | awk '{print $1}' | sed -n 's|^@rpath/||p' | sort -u )"
+          for f in "$DEST"/*.dylib; do
+            [ -f "$f" ] || continue
+            if ! printf '%s\n' "$referenced" | grep -qx "$(basename "$f")"; then
+              rm -f "$f"
+            fi
+          done
+
+          # 本脚本排在 Xcode 的 CodeSign 之后，删掉副本后必须重新签名并把 bundle 重新封包，
+          # 否则 _CodeSignature/CodeResources 会引用已删除的文件。
           if [ "${CODE_SIGNING_ALLOWED:-YES}" != "NO" ]; then
             IDENTITY="${EXPANDED_CODE_SIGN_IDENTITY:--}"
-            codesign --force --sign "$IDENTITY" "$DEST"/*.dylib || true
+            for f in "$DEST"/*.dylib; do
+              codesign --force --sign "$IDENTITY" "$f"
+            done
+            codesign --force --sign "$IDENTITY" "$TARGET_BUILD_DIR/$WRAPPER_NAME"
           fi
 
   HDRViewerTests:
@@ -106,6 +128,7 @@ targets:
         script: |
           set -e
           DEST="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH"
+          BIN="$TARGET_BUILD_DIR/$EXECUTABLE_PATH"
           mkdir -p "$DEST"
           cp -f "$VENDOR_PREFIX/lib/"*.dylib "$DEST/" 2>/dev/null || true
           cp -f "$VCPKG_PREFIX/lib/"*.dylib "$DEST/" 2>/dev/null || true
@@ -124,6 +147,18 @@ targets:
                   ;;
               esac
             done
+          done
+
+          # 可执行文件的首行是文件名，dylib 的首行后面还多一条自身的 install name，
+          # 都要剔除，否则每个副本都会「引用自己」而无法去重。
+          referenced="$( { otool -L "$BIN" | tail -n +2; \
+                          for f in "$DEST"/*.dylib; do [ -f "$f" ] && otool -L "$f" | tail -n +3; done; } \
+            | awk '{print $1}' | sed -n 's|^@rpath/||p' | sort -u )"
+          for f in "$DEST"/*.dylib; do
+            [ -f "$f" ] || continue
+            if ! printf '%s\n' "$referenced" | grep -qx "$(basename "$f")"; then
+              rm -f "$f"
+            fi
           done
 
 schemes:
