@@ -7,6 +7,11 @@ final class BrowserViewController: NSViewController, NSTableViewDataSource, NSTa
     let tableView = ImageTableView()
     private let scrollView = NSScrollView()
     private let thumbnailProvider = ThumbnailProvider()
+    private var suppressSelectionCallback = false
+
+    private let emptyTitleLabel = NSTextField(labelWithString: "打开一个文件夹开始")
+    private let emptySubtitleLabel = NSTextField(labelWithString: "支持 HEIC、AVIF、JXL、RAW、Ultra HDR 等格式")
+    private lazy var emptyStateStack = NSStackView(views: [emptyTitleLabel, emptySubtitleLabel])
 
     override func loadView() {
         view = NSView()
@@ -34,29 +39,91 @@ final class BrowserViewController: NSViewController, NSTableViewDataSource, NSTa
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scrollView)
 
+        emptyTitleLabel.font = .systemFont(ofSize: 15, weight: .medium)
+        emptyTitleLabel.alignment = .center
+        emptyTitleLabel.textColor = .labelColor
+
+        emptySubtitleLabel.font = .systemFont(ofSize: 12)
+        emptySubtitleLabel.alignment = .center
+        emptySubtitleLabel.textColor = .secondaryLabelColor
+        emptySubtitleLabel.lineBreakMode = .byWordWrapping
+        emptySubtitleLabel.maximumNumberOfLines = 0
+
+        emptyStateStack.orientation = .vertical
+        emptyStateStack.alignment = .centerX
+        emptyStateStack.spacing = 6
+        emptyStateStack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(emptyStateStack)
+
         NSLayoutConstraint.activate([
             scrollView.topAnchor.constraint(equalTo: view.topAnchor),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            emptyStateStack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            emptyStateStack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            emptyStateStack.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 20),
+            emptyStateStack.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -20)
         ])
+
+        showEmptyState(title: "打开一个文件夹开始", subtitle: "支持 HEIC、AVIF、JXL、RAW、Ultra HDR 等格式")
     }
 
     func setItems(_ items: [ImageItem]) {
         self.items = items
+        // 列表刷新可能改变选中行，选中回调由调用方在还原后统一触发。
+        suppressSelectionCallback = true
         tableView.reloadData()
+        suppressSelectionCallback = false
+
+        if items.isEmpty {
+            showEmptyState(title: "没有找到可显示的图像", subtitle: "换一个文件夹，或检查格式是否受支持")
+        } else {
+            hideEmptyState()
+        }
+    }
+
+    /// 重新扫描时保留列表内容，只在列表本来就为空时显示扫描占位。
+    func beginScanning() {
+        if items.isEmpty {
+            showEmptyState(title: "正在扫描…", subtitle: "请稍候")
+        }
+    }
+
+    func clearThumbnailCache() {
+        thumbnailProvider.removeAll()
     }
 
     func clear() {
         items = []
         tableView.deselectAll(nil)
         tableView.reloadData()
+        showEmptyState(title: "打开一个文件夹开始", subtitle: "支持 HEIC、AVIF、JXL、RAW、Ultra HDR 等格式")
     }
 
-    func select(item: ImageItem) {
+    private func showEmptyState(title: String, subtitle: String) {
+        emptyTitleLabel.stringValue = title
+        emptySubtitleLabel.stringValue = subtitle
+        emptyStateStack.isHidden = false
+    }
+
+    private func hideEmptyState() {
+        emptyStateStack.isHidden = true
+    }
+
+    var selectedItem: ImageItem? {
+        let row = tableView.selectedRow
+        guard row >= 0, row < items.count else { return nil }
+        return items[row]
+    }
+
+    func select(item: ImageItem, notify: Bool = true) {
         guard let index = items.firstIndex(of: item) else { return }
+        suppressSelectionCallback = !notify
         tableView.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
         tableView.scrollRowToVisible(index)
+        suppressSelectionCallback = false
     }
 
     func selectRelative(offset: Int) {
@@ -104,6 +171,7 @@ final class BrowserViewController: NSViewController, NSTableViewDataSource, NSTa
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
+        guard !suppressSelectionCallback else { return }
         let row = tableView.selectedRow
         guard row >= 0, row < items.count else { return }
         onSelect?(items[row])

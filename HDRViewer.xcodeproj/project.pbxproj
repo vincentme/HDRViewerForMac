@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		14D3F8143C43C8D4E58F898E /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7589590145A4D56A1DF3CF1A /* AppDelegate.swift */; };
 		28E9C99A53183867BC9D7B1E /* ThumbnailProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B0F05B04B16068B5C0E0D35 /* ThumbnailProvider.swift */; };
+		34C695EDF388BC61D78C3432 /* FolderWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF92AF59357EBCC7AA0E07A6 /* FolderWatcher.swift */; };
 		3F311BE7EC30BF150F1E4448 /* ImageItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AC281AA24E236147DB88019 /* ImageItem.swift */; };
 		40764F808DA87B9133404CAA /* InteractiveMTKView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1B89732BF774583BFE10BDD /* InteractiveMTKView.swift */; };
 		4099CF37DF5F897BD0B6334D /* RawImageDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A6D6E045F8C6FA3504BE787 /* RawImageDecoder.swift */; };
@@ -56,6 +57,7 @@
 		B48082432F7995507599A4A4 /* FolderScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderScanner.swift; sourceTree = "<group>"; };
 		C0F82B6F38E55FA273B2A16C /* UltraHDRImageDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltraHDRImageDecoder.swift; sourceTree = "<group>"; };
 		D660F30349057E59DEE3A407 /* ImageLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageLoader.swift; sourceTree = "<group>"; };
+		FF92AF59357EBCC7AA0E07A6 /* FolderWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderWatcher.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -81,6 +83,7 @@
 			isa = PBXGroup;
 			children = (
 				B48082432F7995507599A4A4 /* FolderScanner.swift */,
+				FF92AF59357EBCC7AA0E07A6 /* FolderWatcher.swift */,
 				19E21709C34F1DEF36AB3CE4 /* FormatRegistry.swift */,
 				D660F30349057E59DEE3A407 /* ImageLoader.swift */,
 				93FC291D66D55CBBF7E0A3BD /* JXLImageDecoder.swift */,
@@ -231,6 +234,7 @@
 				B6C794AEA0624332003871A6 /* BrowserViewController.swift in Sources */,
 				56AB161698CB2C0285A1D22F /* FolderScanner.swift in Sources */,
 				49E020F350AF3941AB26F5CD /* FolderScope.swift in Sources */,
+				34C695EDF388BC61D78C3432 /* FolderWatcher.swift in Sources */,
 				5143B00885E7E0CE4C88C9EE /* FormatRegistry.swift in Sources */,
 				4DC4B2C3D2B4A7234B9FB4DB /* ImageCellView.swift in Sources */,
 				3F311BE7EC30BF150F1E4448 /* ImageItem.swift in Sources */,

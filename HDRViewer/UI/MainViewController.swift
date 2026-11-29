@@ -6,6 +6,7 @@ final class MainViewController: NSViewController {
     private let scanner = FolderScanner()
     private let loader = ImageLoader()
     private let recentFolders = RecentFoldersStore()
+    private let folderWatcher = FolderWatcher()
 
     private let openButton = NSButton(title: "打开文件夹", target: nil, action: nil)
     private let recentButton = NSPopUpButton(frame: .zero, pullsDown: true)
@@ -116,7 +117,14 @@ final class MainViewController: NSViewController {
         imageViewController.onActivate = { [weak self] in
             self?.browserViewController.focus()
         }
+        folderWatcher.onChange = { [weak self] in
+            self?.handleFolderChange()
+        }
         imageViewController.clear()
+    }
+
+    deinit {
+        folderWatcher.stop()
     }
 
     override func viewDidAppear() {
@@ -156,7 +164,9 @@ final class MainViewController: NSViewController {
         refreshButton.isEnabled = true
         recentFolders.add(url)
         rebuildRecentMenu()
-        startScan()
+        browserViewController.clearThumbnailCache()
+        folderWatcher.start(url: url)
+        startScan(preserveSelection: false)
     }
 
     @objc private func openRecent(_ sender: NSMenuItem) {
@@ -222,15 +232,19 @@ final class MainViewController: NSViewController {
         }
     }
 
-    private func startScan() {
+    private func startScan(preserveSelection: Bool = true) {
         guard let rootURL else { return }
 
         scanTask?.cancel()
         scanGeneration &+= 1
         let generation = scanGeneration
+        let previous = preserveSelection ? browserViewController.selectedItem : nil
 
-        browserViewController.clear()
-        imageViewController.clear()
+        if !preserveSelection {
+            browserViewController.clear()
+            imageViewController.clear()
+        }
+        browserViewController.beginScanning()
         statusLabel.stringValue = "扫描中…"
         NSLog("[HDRViewer] scan \(rootURL.path) mode=\(scope == .currentFolder ? "current" : "recursive")")
 
@@ -242,7 +256,14 @@ final class MainViewController: NSViewController {
             let suffix = result.skippedCount > 0 ? "，跳过 \(result.skippedCount) 项" : ""
             self.statusLabel.stringValue = "\(result.items.count) 张\(suffix)"
 
-            if let first = result.items.first {
+            // 文件监听触发的重扫优先保留当前查看的图像，避免每次变更都重新解码。
+            if let previous, let restored = result.items.first(where: { $0.url == previous.url }) {
+                let changed = restored.modificationDate != previous.modificationDate
+                self.browserViewController.select(item: restored, notify: false)
+                if changed {
+                    self.loadImage(restored)
+                }
+            } else if let first = result.items.first {
                 self.browserViewController.select(item: first)
             } else {
                 self.imageViewController.showMessage("这个文件夹里没有可显示的图像")
@@ -250,6 +271,12 @@ final class MainViewController: NSViewController {
         }
 
         browserViewController.focus()
+    }
+
+    private func handleFolderChange() {
+        guard let rootURL else { return }
+        NSLog("[HDRViewer] FSEvents change \(rootURL.path)")
+        startScan()
     }
 
     private func loadImage(_ item: ImageItem) {
