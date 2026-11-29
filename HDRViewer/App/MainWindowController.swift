@@ -52,4 +52,8 @@ final class MainWindowController: NSWindowController {
     @objc func nextImage(_ sender: Any?) {
         mainViewController.selectNextImage()
     }
+
+    @objc func clearThumbnailCache(_ sender: Any?) {
+        mainViewController.clearThumbnailCache()
+    }
 }

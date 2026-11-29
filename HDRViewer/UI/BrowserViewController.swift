@@ -146,6 +146,18 @@ final class BrowserViewController: NSViewController, NSTableViewDataSource, NSTa
         thumbnailProvider.removeAll()
     }
 
+    func thumbnailCacheSize(completion: @escaping (Int64) -> Void) {
+        thumbnailProvider.diskCacheSize(completion: completion)
+    }
+
+    /// 清空缩略图缓存后重载列表，触发生成新缩略图。
+    func clearThumbnailDiskCache(completion: @escaping (Int64) -> Void) {
+        thumbnailProvider.clearDiskCache { [weak self] released in
+            self?.tableView.reloadData()
+            completion(released)
+        }
+    }
+
     func clear() {
         items = []
         tableView.deselectAll(nil)

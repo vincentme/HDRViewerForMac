@@ -25,6 +25,7 @@ final class MainViewController: NSViewController {
     private var isScanning = false
     private var pendingRescan = false
     private var lastSkippedCount = 0
+    private var statusResetWorkItem: DispatchWorkItem?
     private var rootURL: URL?
     private var scope: FolderScope = .currentFolder
 
@@ -214,6 +215,33 @@ final class MainViewController: NSViewController {
         startScan()
     }
 
+    /// 菜单入口：清理缩略图磁盘缓存。
+    func clearThumbnailCache() {
+        guard let window = view.window else { return }
+
+        browserViewController.thumbnailCacheSize { [weak self] bytes in
+            guard let self else { return }
+            let sizeText = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+
+            let alert = NSAlert()
+            alert.messageText = "清理缩略图缓存？"
+            alert.informativeText = "当前占用 \(sizeText)。清理后列表缩略图会重新生成，原图不受影响。"
+            alert.addButton(withTitle: "清理")
+            alert.addButton(withTitle: "取消")
+
+            alert.beginSheetModal(for: window) { response in
+                guard response == .alertFirstButtonReturn else { return }
+
+                self.browserViewController.clearThumbnailDiskCache { [weak self] released in
+                    guard let self else { return }
+                    let freedText = ByteCountFormatter.string(fromByteCount: released, countStyle: .file)
+                    self.showTransientStatus("已清理缩略图缓存 \(freedText)")
+                    NSLog("[HDRViewer] thumbnail cache cleared by user: \(released) bytes")
+                }
+            }
+        }
+    }
+
     func selectPreviousImage() {
         browserViewController.selectRelative(offset: -1)
     }
@@ -286,6 +314,19 @@ final class MainViewController: NSViewController {
     private func updateStatus(count: Int) {
         let suffix = lastSkippedCount > 0 ? "，跳过 \(lastSkippedCount) 项" : ""
         statusLabel.stringValue = "\(count) 张\(suffix)"
+    }
+
+    /// 在状态栏短暂显示提示，几秒后恢复成张数。
+    private func showTransientStatus(_ text: String) {
+        statusResetWorkItem?.cancel()
+        statusLabel.stringValue = text
+
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.updateStatus(count: self.browserViewController.items.count)
+        }
+        statusResetWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: workItem)
     }
 
     private func handleFolderChange(_ change: FolderChange) {

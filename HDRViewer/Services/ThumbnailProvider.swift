@@ -77,10 +77,21 @@ final class ThumbnailProvider {
         }
     }
 
-    /// 只清内存缓存；磁盘缓存按 mtime 作废，可继续复用。
+    /// 只清内存缓存；磁盘缓存按文件 ID/mtime 作废，可继续复用。
     func removeAll() {
         generation &+= 1
         cache.removeAllObjects()
+    }
+
+    func diskCacheSize(completion: @escaping (Int64) -> Void) {
+        diskCache.size(completion: completion)
+    }
+
+    /// 清空内存和磁盘缓存，回调返回释放的磁盘字节数。
+    func clearDiskCache(completion: @escaping (Int64) -> Void) {
+        generation &+= 1
+        cache.removeAllObjects()
+        diskCache.removeAll(completion: completion)
     }
 
     private func cacheImage(_ cgImage: CGImage, key: NSString) -> NSImage {

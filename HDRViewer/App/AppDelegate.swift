@@ -47,6 +47,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         openItem.target = openFolderTarget
         fileMenu.addItem(openItem)
+
+        let clearCacheItem = NSMenuItem(
+            title: "清理缩略图缓存…",
+            action: #selector(MainWindowController.clearThumbnailCache(_:)),
+            keyEquivalent: ""
+        )
+        clearCacheItem.target = openFolderTarget
+        fileMenu.addItem(.separator())
+        fileMenu.addItem(clearCacheItem)
         fileMenuItem.submenu = fileMenu
 
         let viewMenuItem = NSMenuItem(title: "浏览", action: nil, keyEquivalent: "")

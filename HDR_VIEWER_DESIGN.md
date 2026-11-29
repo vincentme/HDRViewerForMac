@@ -1306,7 +1306,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | EDR 输出 | 完成 | `CAMetalLayer`、`extendedLinearITUR_2020`、`rgba16Float` |
 | Tone mapping | 完成 | 亮度域 shoulder；SDR 内容直接输出；HDR 内容按显示 headroom 压缩 |
 | 缩略图 | 完成 | 异步生成 + `NSCache`；JXL 走系统 Quick Look，其他走 ImageIO；带 EXIF 方向 |
-| 缩略图缓存 | 完成 | 内存 `NSCache` 上限 600 张 / 256MB（按像素字节计 cost）；磁盘缓存 key 为 `文件 ID + mtime + 尺寸`（拿不到 ID 时退回路径），上限 512MB，超过后裁到 256MB，60 天过期 |
+| 缩略图缓存 | 完成 | 内存 `NSCache` 上限 600 张 / 256MB（按像素字节计 cost）；磁盘缓存 key 为 `文件 ID + mtime + 尺寸`（拿不到 ID 时退回路径），文件名带 `v2-` 前缀，旧 key 条目启动时清理；上限 512MB，超过后裁到 256MB，60 天过期；菜单「文件 → 清理缩略图缓存…」可手动清空 |
 | 文件夹监听 | 完成 | FSEvents 递归监听当前根目录，0.3 秒去抖，按事件路径增量更新列表；目录改名用文件 ID 配对后按前缀迁移，不重新枚举；只在当前图像内容变化时重新解码 |
 | 空状态 | 完成 | 未打开文件夹、扫描中、无匹配图像三种提示 |
 | 最近文件夹 | 完成 | `UserDefaults` 持久化，顶部“最近”下拉 |
@@ -1334,6 +1334,8 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 - 文件改名：走 `removals + upserts`，选中项同样按文件 ID 跟随，缩略图磁盘缓存文件数不变（key 用文件 ID），HUD 路径同步更新。
 - 目录移出/移入监视根：移出走前缀删除（选中项消失时落到下一张），移入走子树补扫。
 - 缩略图磁盘缓存：写入 `~/Library/Caches/com.yunlu.HDRViewer/Thumbnails`；二次启动命中磁盘后不再重写文件，也不再调用 Quick Look。
+- 缓存手动清理：菜单「文件 → 清理缩略图缓存…」弹出确认（显示当前占用），清理后状态栏提示释放大小、4 秒后恢复张数，列表缩略图自动重建。
+- 旧缓存迁移：启动时删除无 `v2-` 前缀的旧条目（实测清掉 1806 个 / 20MB），之后目录里的文件全部由新 key 方案生成。
 - 空状态：启动未选目录显示“打开一个文件夹开始”，空目录显示“没有找到可显示的图像”，扫描期间显示“正在扫描…”。
 - 源码依赖构建通过：vcpkg `arm64-osx-min15` 编译的 libjxl / brotli / highway / lcms / libjpeg-turbo 以及 libultrahdr 全部为 `minos 15.0`。
 - App 二进制只引用 `@rpath/libjxl*`、`@rpath/libuhdr*`；运行时从 `HDRViewer.app/Contents/Frameworks` 加载，不再依赖 `/opt/homebrew`。
@@ -1369,7 +1371,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 - **RAW**：content headroom 暂按 4.0 估计，尚未按实际高光统计；`CIRAWFilter` 的解码质量/速度依赖系统版本。
 - **增益图**：JPEG Ultra HDR 用 libultrahdr；ISO 21496-1 自融合、Apple HEIF/AVIF gain map 仍依赖 ImageIO。
 - **依赖分发**：libjxl / libultrahdr 已用源码编到 `minos 15.0` 并嵌入 `Contents/Frameworks`；当前只编了 arm64，尚未做 universal、签名和公证。
-- **浏览体验**：目录改名依赖 FSEvents 同时给出旧、新两条事件，且该目录在本次扫描时被记录过；跨卷移动会换文件 ID，退化成「删除 + 子树补扫」。缩略图磁盘缓存只按容量/时间淘汰，没有手动清理入口；改 key 之前按路径写入的旧条目要等过期或容量淘汰才会释放。
+- **浏览体验**：目录改名依赖 FSEvents 同时给出旧、新两条事件，且该目录在本次扫描时被记录过；跨卷移动会换文件 ID，退化成「删除 + 子树补扫」。缩略图磁盘缓存只支持全量清理，没有按文件夹清理的入口。
 - **沙盒**：M0 关闭 App Sandbox；发布前需要 security-scoped bookmark。
 - **Metal Toolchain**：当前命令行 `xcrun metal` 仍报缺失，shader 使用 `device.makeLibrary(source:)` 运行时编译；工程不依赖 `.metal` 编译阶段。
 - **扫描**：首次打开和手动刷新仍是一次性全量扫描；`ScanTask` 已支持取消，暂未做进度 UI。
@@ -1377,10 +1379,9 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 
 ### 15.5 下一步
 
-1. 给缩略图磁盘缓存加手动清理入口，并清掉改 key 前遗留的旧条目。
-2. 实现 ISO 21496-1 gain map 自融合，加入 headroom 调试面板和 golden tests。
-3. 接入 EXR / DPX / PFM / JPEG 2000，评估 OpenImageIO。
-4. 开启 App Sandbox，处理 universal 二进制、签名、公证和分发。
+1. 实现 ISO 21496-1 gain map 自融合，加入 headroom 调试面板和 golden tests。
+2. 接入 EXR / DPX / PFM / JPEG 2000，评估 OpenImageIO。
+3. 开启 App Sandbox，处理 universal 二进制、签名、公证和分发。
 
 ### 15.6 复现构建
 

@@ -3,8 +3,12 @@ import ImageIO
 import UniformTypeIdentifiers
 import CryptoKit
 
-/// 缩略图磁盘缓存：按「路径 + mtime + 尺寸」取 key，跨启动复用。
+/// 缩略图磁盘缓存：按「文件 ID + mtime + 尺寸」取 key，跨启动复用。
 final class ThumbnailDiskCache {
+    /// 文件名前缀带版本号：换 key 方案时旧文件不会命中，启动时统一清掉。
+    private static let fileNamePrefix = "v2-"
+    private static let fileExtension = "thumb"
+
     private let ioQueue = DispatchQueue(label: "com.yunlu.HDRViewer.thumbnail.disk", qos: .utility)
     private let directory: URL
     private let totalLimit: Int64 = 512 * 1024 * 1024
@@ -23,6 +27,7 @@ final class ThumbnailDiskCache {
         NSLog("[HDRViewer] thumbnail cache \(directory.path)")
 
         ioQueue.async { [weak self] in
+            self?.removeLegacyEntries()
             self?.trimIfNeeded()
         }
     }
@@ -40,8 +45,7 @@ final class ThumbnailDiskCache {
 
     /// 同步读盘，调用方需自行保证在后台队列执行。
     func load(_ key: String) -> CGImage? {
-        let url = directory.appendingPathComponent(key).appendingPathExtension("thumb")
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        guard let source = CGImageSourceCreateWithURL(fileURL(for: key) as CFURL, nil) else { return nil }
         let options: [CFString: Any] = [kCGImageSourceShouldCacheImmediately: true]
         return CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary)
     }
@@ -49,7 +53,7 @@ final class ThumbnailDiskCache {
     func store(_ image: CGImage, key: String) {
         ioQueue.async { [weak self] in
             guard let self else { return }
-            let url = self.directory.appendingPathComponent(key).appendingPathExtension("thumb")
+            let url = self.fileURL(for: key)
             let hasAlpha = Self.hasAlpha(image)
             let type = hasAlpha ? UTType.png.identifier : UTType.jpeg.identifier
 
@@ -72,6 +76,81 @@ final class ThumbnailDiskCache {
             if self.writeCount % 64 == 0 {
                 self.trimIfNeeded()
             }
+        }
+    }
+
+    /// 统计当前磁盘占用。
+    func size(completion: @escaping (Int64) -> Void) {
+        ioQueue.async {
+            let total = Self.directorySize(self.directory)
+            DispatchQueue.main.async {
+                completion(total)
+            }
+        }
+    }
+
+    /// 清空缓存目录，回调返回释放的字节数。
+    func removeAll(completion: ((Int64) -> Void)? = nil) {
+        ioQueue.async { [weak self] in
+            guard let self else { return }
+            let fileManager = FileManager.default
+            var released: Int64 = 0
+
+            if let enumerator = fileManager.enumerator(
+                at: self.directory,
+                includingPropertiesForKeys: [.fileSizeKey],
+                options: [.skipsHiddenFiles]
+            ) {
+                for case let url as URL in enumerator {
+                    let size = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+                    if (try? fileManager.removeItem(at: url)) != nil {
+                        released += size
+                    }
+                }
+            }
+
+            self.writeCount = 0
+            NSLog("[HDRViewer] thumbnail cache cleared \(released / 1024 / 1024) MB")
+            DispatchQueue.main.async {
+                completion?(released)
+            }
+        }
+    }
+
+    private func fileURL(for key: String) -> URL {
+        directory
+            .appendingPathComponent(Self.fileNamePrefix + key)
+            .appendingPathExtension(Self.fileExtension)
+    }
+
+    /// 删除旧 key 方案（无版本前缀）留下的文件。
+    private func removeLegacyEntries() {
+        let fileManager = FileManager.default
+        guard let enumerator = fileManager.enumerator(
+            at: directory,
+            includingPropertiesForKeys: [.fileSizeKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return
+        }
+
+        var count = 0
+        var released: Int64 = 0
+
+        for case let url as URL in enumerator {
+            guard url.pathExtension == Self.fileExtension,
+                  !url.lastPathComponent.hasPrefix(Self.fileNamePrefix)
+            else { continue }
+
+            let size = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+            if (try? fileManager.removeItem(at: url)) != nil {
+                count += 1
+                released += size
+            }
+        }
+
+        if count > 0 {
+            NSLog("[HDRViewer] thumbnail cache removed \(count) legacy entries (\(released / 1024 / 1024) MB)")
         }
     }
 
@@ -113,6 +192,22 @@ final class ThumbnailDiskCache {
         }
 
         NSLog("[HDRViewer] thumbnail cache trimmed to \(total / 1024 / 1024) MB")
+    }
+
+    private static func directorySize(_ directory: URL) -> Int64 {
+        guard let enumerator = FileManager.default.enumerator(
+            at: directory,
+            includingPropertiesForKeys: [.fileSizeKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return 0
+        }
+
+        var total: Int64 = 0
+        for case let url as URL in enumerator {
+            total += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+        }
+        return total
     }
 
     private static func hasAlpha(_ image: CGImage) -> Bool {
