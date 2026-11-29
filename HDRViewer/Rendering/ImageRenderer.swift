@@ -147,10 +147,10 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
         panOffset = .zero
     }
 
-    func setImage(_ cgImage: CGImage, metadata: ImageMetadata) {
+    func setImage(_ image: CIImage, metadata: ImageMetadata) {
         imageHeadroom = max(metadata.contentHeadroom, 1.0)
 
-        var ciImage = CIImage(cgImage: cgImage)
+        var ciImage = image
         if metadata.orientation != .up {
             ciImage = ciImage.oriented(forExifOrientation: Int32(metadata.orientation.rawValue))
         }

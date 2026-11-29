@@ -142,7 +142,7 @@ final class ImageViewController: NSViewController {
         messageLabel.isHidden = true
         hud.isHidden = false
         hud.update(fileName: fileName, metadata: loaded.metadata)
-        renderer?.setImage(loaded.cgImage, metadata: loaded.metadata)
+        renderer?.setImage(loaded.image, metadata: loaded.metadata)
         metalView.setNeedsDisplay(metalView.bounds)
     }
 

@@ -1,6 +1,7 @@
 import Foundation
 import ImageIO
 import CoreGraphics
+import CoreImage
 
 enum ImageLoadError: LocalizedError {
     case cannotOpen
@@ -17,7 +18,7 @@ enum ImageLoadError: LocalizedError {
 }
 
 struct LoadedImage {
-    let cgImage: CGImage
+    let image: CIImage
     let metadata: ImageMetadata
 }
 
@@ -40,6 +41,29 @@ final class ImageLoader {
     }
 
     private static func decode(url: URL) throws -> LoadedImage {
+        let ext = url.pathExtension.lowercased()
+
+        if ext == "jxl" {
+            return try JXLImageDecoder.decode(url: url)
+        }
+        if RawImageDecoder.supportedExtensions.contains(ext) {
+            do {
+                return try RawImageDecoder.decode(url: url)
+            } catch {
+                NSLog("[HDRViewer] raw decode failed \(url.lastPathComponent): \(error.localizedDescription); fallback to ImageIO")
+                return try decodeWithImageIO(url: url)
+            }
+        }
+        if ext == "jpg" || ext == "jpeg" {
+            if let ultraHDR = try? UltraHDRImageDecoder.decode(url: url) {
+                return ultraHDR
+            }
+        }
+
+        return try decodeWithImageIO(url: url)
+    }
+
+    private static func decodeWithImageIO(url: URL) throws -> LoadedImage {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
             throw ImageLoadError.cannotOpen
         }
@@ -98,7 +122,7 @@ final class ImageLoader {
 
         NSLog("[HDRViewer] decoded \(url.lastPathComponent) \(width)x\(height) depth=\(cgImage.bitsPerComponent) headroom=\(contentHeadroom) space=\(metadata.colorSpaceName)")
 
-        return LoadedImage(cgImage: cgImage, metadata: metadata)
+        return LoadedImage(image: CIImage(cgImage: cgImage), metadata: metadata)
     }
 
     private static func colorSpaceName(for cgImage: CGImage) -> String {

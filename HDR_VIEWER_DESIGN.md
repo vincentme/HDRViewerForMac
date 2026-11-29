@@ -2,9 +2,9 @@
 
 > 版本：0.1（Draft）
 >
-> 日期：2026-11-28
+> 日期：2026-11-29
 >
-> 目标平台：macOS 15+（最低 macOS 14，HDR 解码路径建议 15+）
+> 目标平台：设计目标 macOS 15+；当前 Homebrew 依赖构建最低 macOS 27.2
 >
 > 核心输出色彩空间：`extendedLinearITUR_2020`
 
@@ -71,7 +71,7 @@
 | 增益图 | 自研融合（Metal），参考 ISO 21496-1 | 需要按显示器 headroom 实时变化 |
 | Tone mapping | 自研 Metal，BT.2390 EETF 为参考 | `CAMetalLayer` 不会自动 tone map |
 | 色彩管理 | ICC 走 ColorSync/Core Image，简单矩阵走 shader | 兼顾准确性与性能 |
-| 最低系统 | macOS 15 | `kCGImageSourceDecodeToHDR`、ISO gain map 等 API |
+| 最低系统 | macOS 15（设计目标）；当前构建 27.2 | `kCGImageSourceDecodeToHDR` 需要 15+；Homebrew libjxl 要求 27.2 |
 
 ---
 
@@ -1141,7 +1141,7 @@ struct BrowserState {
 
 - Xcode（完整版）：Swift、AppKit、Metal、SwiftUI、打包工具。
 - Command Line Tools 只能满足部分构建；`.app` 打包和 Metal 工具建议完整 Xcode。
-- macOS 15+ 部署目标；最低可设 macOS 14，但 HDR 路径需要运行时判断。
+- macOS 15+ 是设计目标；当前 Homebrew libjxl 最低要求 macOS 27.2，工程暂时把部署目标设为 27.2。若要恢复 15+ 兼容，需要自行用 `-mmacosx-version-min=15.0` 编译 libjxl / libultrahdr 及其依赖。
 
 ### 12.2 依赖
 
@@ -1284,7 +1284,7 @@ LIBRARY_SEARCH_PATHS = /opt/homebrew/lib
 
 ## 15. 实现进展（M0）
 
-> 更新时间：2026-11-28
+> 更新时间：2026-11-29
 >
 > 代码位置：`hdviewer_mac/HDRViewer/`
 >
@@ -1294,10 +1294,13 @@ LIBRARY_SEARCH_PATHS = /opt/homebrew/lib
 
 | 模块 | 状态 | 说明 |
 |---|---|---|
-| Xcode 工程 | 完成 | Swift 5、AppKit 纯代码 UI、macOS 15+ |
+| Xcode 工程 | 完成 | Swift 5、AppKit 纯代码 UI；设计目标 macOS 15+，当前构建 27.2 |
 | 本地文件夹浏览 | 完成 | 当前文件夹 / 递归子目录两种范围 |
 | 扫描规则 | 完成 | 跳过隐藏文件、package、符号链接；递归模式显示相对路径；自然排序 |
 | ImageIO 解码 | 完成 | `kCGImageSourceDecodeToHDR`；macOS 26+ 开启 `kCGComputeHDRStats` |
+| JXL 解码 | 完成 | libjxl；线性 BT.2020 半浮点；超大图行回调降采样到 4096 |
+| RAW 解码 | 完成 | `CIRAWFilter`；`extendedDynamicRangeAmount = 1.0`；方向统一 |
+| Ultra HDR | 完成 | libultrahdr；JPEG gain map 融合；失败回退 ImageIO |
 | 元数据 | 完成 | 尺寸、位深、色彩空间、content headroom、帧数、alpha、方向 |
 | 线性 BT.2020 | 完成 | Core Image → `rgba16Float` 纹理 |
 | EDR 输出 | 完成 | `CAMetalLayer`、`extendedLinearITUR_2020`、`rgba16Float` |
@@ -1316,6 +1319,10 @@ LIBRARY_SEARCH_PATHS = /opt/homebrew/lib
 - JPEG EXIF orientation 1–8、HEIF orientation 8、ARW orientation 8：与 `CIImage(contentsOf:options:[.applyOrientationProperty: true])` 参考结果比对，方向一致。
 - 缩略图、刷新按钮、`Cmd+R`、`Cmd+[` / `Cmd+]` 已接入；←/→ 切换，↑/↓ 不参与图像切换；点击图像后焦点回到列表。
 - 最近文件夹已写入 `UserDefaults`；Debug 启动后可用“最近”下拉重新打开。
+- JXL：10147×7610（77MP）样本解码为 4096×3072，16-bit 源，headroom 1.0；行回调降采样避免全量缓冲。
+- RAW：ARW 4240×2832、orientation 8，经 `CIRAWFilter` 输出后纹理为 2832×4240，headroom 4.0。
+- Ultra HDR：Apple gain map JPEG 经 libultrahdr 解码，384×512，headroom 8.0，Display P3 线性输出。
+- 普通 JPEG 回归通过，仍走 ImageIO 路径。
 - Debug 构建和运行通过。
 - Debug/Release 均可构建；Debug 支持命令行参数：
 
@@ -1330,11 +1337,16 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 | 选图后黑屏 | `CIContext.render` 使用 `CIRenderDestination`，目标纹理 usage 缺少 `.shaderWrite`，渲染目标为 nil | 纹理 usage 改为 `[.shaderRead, .shaderWrite, .renderTarget]` |
 | 图像上下方向不对（部分图片更明显） | `CIContext.render` 写入 Metal 纹理时相对 `CGImage` 上下翻转；shader 的 V 方向按未翻转处理 | 顶点 UV 的 V 翻转，屏幕顶部采样纹理底部行 |
 | 大量 headroom 日志 | 每次屏幕参数变化都打印 | 移除调试日志 |
+| JXL 解码器初始化失败 | `JxlDecoderSubscribeEvents` 只能订阅 informative 事件；把 `NEED_IMAGE_OUT_BUFFER` 混进订阅会导致返回错误 | 只订阅 `BASIC_INFO | FULL_IMAGE` |
+| 77MP JXL 内存过高 | 全量 RGBA 半浮点缓冲约 617MB，再加复制和纹理容易触发内存压力 | 改用 `JxlDecoderSetImageOutCallback`，解码时直接降采样到最长边 4096 |
 
 ### 15.4 当前限制
 
-- **格式覆盖**：只列出 ImageIO 能解码的格式；JXL、EXR、DPX、PFM、Ultra HDR 专项尚未接入。RAW 目前走 ImageIO 默认路径，`CIRAWFilter` 路径尚未接入。
-- **增益图**：Apple Adaptive HDR / Ultra HDR 当前依赖 ImageIO 的 decode-to-HDR；ISO 21496-1 自融合尚未实现。
+- **格式覆盖**：JXL、RAW（`CIRAWFilter`）、Ultra HDR JPEG 已接入；EXR、DPX、PFM、JPEG 2000 仍未接入。Ultra HDR 的 HEIF/AVIF 容器仍走 ImageIO。
+- **JXL**：动画/多帧、缩略图未做；列表里 JXL 使用占位图，避免对 77MP 文件逐张全量解码。超大图解码约 10 秒。
+- **RAW**：content headroom 暂按 4.0 估计，尚未按实际高光统计；`CIRAWFilter` 的解码质量/速度依赖系统版本。
+- **增益图**：JPEG Ultra HDR 用 libultrahdr；ISO 21496-1 自融合、Apple HEIF/AVIF gain map 仍依赖 ImageIO。
+- **依赖分发**：libjxl / libultrahdr 通过 Homebrew 动态链接，libjxl 最低要求 macOS 27.2，因此工程部署目标暂时设为 27.2；尚未打包进 `.app`，也无法在 macOS 15–27.1 上直接运行。
 - **浏览体验**：还没有 FSEvents 文件监听和空状态；缩略图缓存上限/清理策略还需要打磨。
 - **沙盒**：M0 关闭 App Sandbox；发布前需要 security-scoped bookmark。
 - **Metal Toolchain**：当前命令行 `xcrun metal` 仍报缺失，shader 使用 `device.makeLibrary(source:)` 运行时编译；工程不依赖 `.metal` 编译阶段。
@@ -1343,20 +1355,23 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 
 ### 15.5 下一步
 
-1. 接入 `libjxl`、`libultrahdr`、`CIRAWFilter`，补齐 JXL / Ultra HDR / RAW。
-2. 增加 FSEvents 文件监听和空状态，完善缩略图缓存策略。
-3. 实现 ISO 21496-1 gain map 自融合，加入 headroom 调试面板和 golden tests。
-4. 开启 App Sandbox，处理文件夹书签、签名、公证和打包。
+1. 增加 FSEvents 文件监听和空状态，完善缩略图缓存策略；为 JXL 增加预览图/缩略图路径。
+2. 实现 ISO 21496-1 gain map 自融合，加入 headroom 调试面板和 golden tests。
+3. 接入 EXR / DPX / PFM / JPEG 2000，评估 OpenImageIO。
+4. 开启 App Sandbox，打包 libjxl / libultrahdr，处理签名、公证和分发。
 
 ### 15.6 复现构建
 
 ```bash
+brew install jpeg-xl libultrahdr
 cd hdviewer_mac
 xcodegen generate
 xcodebuild -project HDRViewer.xcodeproj -scheme HDRViewer \
   -configuration Debug -derivedDataPath build build CODE_SIGNING_ALLOWED=NO
 open build/Build/Products/Debug/HDRViewer.app
 ```
+
+当前工程使用 `/opt/homebrew` 下的 libjxl / libultrahdr 头文件和动态库；换机器时需要重新安装依赖或改为打包后的 XCFramework。Homebrew 的 libjxl 要求 macOS 27.2，因此工程部署目标设为 27.2；若目标是 macOS 15+，需要源码编译依赖并降低 `MACOSX_DEPLOYMENT_TARGET`。
 
 ### 15.7 版本管理
 

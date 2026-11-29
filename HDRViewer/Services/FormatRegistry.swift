@@ -19,10 +19,18 @@ enum FormatRegistry {
         extensions.remove("svg")
         extensions.remove("pdf")
 
+        // 自定义解码器补充：libjxl 与 RAW。
+        extensions.insert("jxl")
+        extensions.formUnion([
+            "dng", "cr2", "cr3", "nef", "arw", "raf", "orf", "rw2",
+            "pef", "srw", "3fr", "erf", "kdc", "mef", "mos", "nrw",
+            "sr2", "srf", "x3f"
+        ])
+
         if extensions.isEmpty {
             extensions = [
                 "jpg", "jpeg", "png", "heic", "heif", "avif", "webp",
-                "tif", "tiff", "gif", "bmp", "jp2", "psd"
+                "tif", "tiff", "gif", "bmp", "jp2", "psd", "jxl"
             ]
         }
 

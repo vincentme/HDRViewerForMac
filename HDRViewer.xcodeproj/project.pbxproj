@@ -11,12 +11,15 @@
 		28E9C99A53183867BC9D7B1E /* ThumbnailProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B0F05B04B16068B5C0E0D35 /* ThumbnailProvider.swift */; };
 		3F311BE7EC30BF150F1E4448 /* ImageItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AC281AA24E236147DB88019 /* ImageItem.swift */; };
 		40764F808DA87B9133404CAA /* InteractiveMTKView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1B89732BF774583BFE10BDD /* InteractiveMTKView.swift */; };
+		4099CF37DF5F897BD0B6334D /* RawImageDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A6D6E045F8C6FA3504BE787 /* RawImageDecoder.swift */; };
 		49E020F350AF3941AB26F5CD /* FolderScope.swift in Sources */ = {isa = PBXBuildFile; fileRef = 367C16B3C613F2F765D5923E /* FolderScope.swift */; };
 		4DC4B2C3D2B4A7234B9FB4DB /* ImageCellView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66DEBF40F19A98122C8D953C /* ImageCellView.swift */; };
 		5143B00885E7E0CE4C88C9EE /* FormatRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E21709C34F1DEF36AB3CE4 /* FormatRegistry.swift */; };
 		56AB161698CB2C0285A1D22F /* FolderScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = B48082432F7995507599A4A4 /* FolderScanner.swift */; };
+		57B3321D47B39C2EAC177C6E /* UltraHDRImageDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0F82B6F38E55FA273B2A16C /* UltraHDRImageDecoder.swift */; };
 		5B88D7BE986095C84D694BF2 /* ImageLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = D660F30349057E59DEE3A407 /* ImageLoader.swift */; };
 		73D2BCA4DB47EBF9AD38DFD4 /* ImageTableView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 026B4DB7F61FC7EA1762945E /* ImageTableView.swift */; };
+		7C1F31082148CE977FCACCB2 /* JXLImageDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93FC291D66D55CBBF7E0A3BD /* JXLImageDecoder.swift */; };
 		8AB380BAFD620672CAE5DC01 /* MainWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C3DB19D201058AD20CD1D6E /* MainWindowController.swift */; };
 		8BFF0B62ACDA8DC5CE598529 /* RecentFoldersStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6575633111694BF1F4111894 /* RecentFoldersStore.swift */; };
 		8EC4C697682B10D400D30BEC /* ImageViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6275912A64F2915C5CE3D8F3 /* ImageViewController.swift */; };
@@ -40,14 +43,18 @@
 		3761E06A91C26BBE26220111 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		38D3082C01F3A5B227583C5D /* HDRViewer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HDRViewer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4B0F05B04B16068B5C0E0D35 /* ThumbnailProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailProvider.swift; sourceTree = "<group>"; };
+		5A6D6E045F8C6FA3504BE787 /* RawImageDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RawImageDecoder.swift; sourceTree = "<group>"; };
 		6275912A64F2915C5CE3D8F3 /* ImageViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageViewController.swift; sourceTree = "<group>"; };
 		6575633111694BF1F4111894 /* RecentFoldersStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentFoldersStore.swift; sourceTree = "<group>"; };
 		66DEBF40F19A98122C8D953C /* ImageCellView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageCellView.swift; sourceTree = "<group>"; };
+		708A3038EB9033AB9CF11E4F /* HDRViewer-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "HDRViewer-Bridging-Header.h"; sourceTree = "<group>"; };
 		7589590145A4D56A1DF3CF1A /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		8AC281AA24E236147DB88019 /* ImageItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageItem.swift; sourceTree = "<group>"; };
+		93FC291D66D55CBBF7E0A3BD /* JXLImageDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JXLImageDecoder.swift; sourceTree = "<group>"; };
 		A1EE0EF4296EF0A46191C67B /* ImageMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageMetadata.swift; sourceTree = "<group>"; };
 		B1B89732BF774583BFE10BDD /* InteractiveMTKView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InteractiveMTKView.swift; sourceTree = "<group>"; };
 		B48082432F7995507599A4A4 /* FolderScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderScanner.swift; sourceTree = "<group>"; };
+		C0F82B6F38E55FA273B2A16C /* UltraHDRImageDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UltraHDRImageDecoder.swift; sourceTree = "<group>"; };
 		D660F30349057E59DEE3A407 /* ImageLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageLoader.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -76,8 +83,11 @@
 				B48082432F7995507599A4A4 /* FolderScanner.swift */,
 				19E21709C34F1DEF36AB3CE4 /* FormatRegistry.swift */,
 				D660F30349057E59DEE3A407 /* ImageLoader.swift */,
+				93FC291D66D55CBBF7E0A3BD /* JXLImageDecoder.swift */,
+				5A6D6E045F8C6FA3504BE787 /* RawImageDecoder.swift */,
 				6575633111694BF1F4111894 /* RecentFoldersStore.swift */,
 				4B0F05B04B16068B5C0E0D35 /* ThumbnailProvider.swift */,
+				C0F82B6F38E55FA273B2A16C /* UltraHDRImageDecoder.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -125,6 +135,7 @@
 		F38F7795C84B51795C0F569B /* HDRViewer */ = {
 			isa = PBXGroup;
 			children = (
+				708A3038EB9033AB9CF11E4F /* HDRViewer-Bridging-Header.h */,
 				DAFA07AAE447DE95519CF4E4 /* App */,
 				761EFF9AC0E0EC31C2C9A3BA /* Model */,
 				A8E9FBF03CC894D4EA1BE661 /* Rendering */,
@@ -206,11 +217,14 @@
 				73D2BCA4DB47EBF9AD38DFD4 /* ImageTableView.swift in Sources */,
 				8EC4C697682B10D400D30BEC /* ImageViewController.swift in Sources */,
 				40764F808DA87B9133404CAA /* InteractiveMTKView.swift in Sources */,
+				7C1F31082148CE977FCACCB2 /* JXLImageDecoder.swift in Sources */,
 				A140D7DB67E2BB999879941B /* MainViewController.swift in Sources */,
 				8AB380BAFD620672CAE5DC01 /* MainWindowController.swift in Sources */,
 				BB71C7DAA22B31A6C28F4AEF /* MetadataHUDView.swift in Sources */,
+				4099CF37DF5F897BD0B6334D /* RawImageDecoder.swift in Sources */,
 				8BFF0B62ACDA8DC5CE598529 /* RecentFoldersStore.swift in Sources */,
 				28E9C99A53183867BC9D7B1E /* ThumbnailProvider.swift in Sources */,
+				57B3321D47B39C2EAC177C6E /* UltraHDRImageDecoder.swift in Sources */,
 				DB49F562C6479DFE84ABEB89 /* main.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -280,7 +294,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "HDR Viewer";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
-				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MACOSX_DEPLOYMENT_TARGET = 27.2;
 				MARKETING_VERSION = 0.1;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
@@ -350,7 +364,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "HDR Viewer";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
-				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MACOSX_DEPLOYMENT_TARGET = 27.2;
 				MARKETING_VERSION = 0.1;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
@@ -369,14 +383,15 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_APP_SANDBOX = NO;
+				HEADER_SEARCH_PATHS = /opt/homebrew/include;
 				INFOPLIST_KEY_NSHighResolutionCapable = YES;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/../Frameworks",
-				);
+				LD_RUNPATH_SEARCH_PATHS = "/opt/homebrew/lib /opt/homebrew/opt/jpeg-xl/lib";
+				LIBRARY_SEARCH_PATHS = /opt/homebrew/lib;
+				OTHER_LDFLAGS = "-ljxl -ljxl_threads -luhdr";
 				PRODUCT_BUNDLE_IDENTIFIER = com.yunlu.HDRViewer;
 				PRODUCT_NAME = HDRViewer;
 				SDKROOT = macosx;
+				SWIFT_OBJC_BRIDGING_HEADER = "HDRViewer/HDRViewer-Bridging-Header.h";
 			};
 			name = Debug;
 		};
@@ -386,14 +401,15 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_APP_SANDBOX = NO;
+				HEADER_SEARCH_PATHS = /opt/homebrew/include;
 				INFOPLIST_KEY_NSHighResolutionCapable = YES;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"$(inherited)",
-					"@executable_path/../Frameworks",
-				);
+				LD_RUNPATH_SEARCH_PATHS = "/opt/homebrew/lib /opt/homebrew/opt/jpeg-xl/lib";
+				LIBRARY_SEARCH_PATHS = /opt/homebrew/lib;
+				OTHER_LDFLAGS = "-ljxl -ljxl_threads -luhdr";
 				PRODUCT_BUNDLE_IDENTIFIER = com.yunlu.HDRViewer;
 				PRODUCT_NAME = HDRViewer;
 				SDKROOT = macosx;
+				SWIFT_OBJC_BRIDGING_HEADER = "HDRViewer/HDRViewer-Bridging-Header.h";
 			};
 			name = Release;
 		};
