@@ -2,7 +2,7 @@ name: HDRViewer
 options:
   bundleIdPrefix: com.yunlu
   deploymentTarget:
-    macOS: "27.2"
+    macOS: "15.0"
   createIntermediateGroups: true
   generateEmptyDirectories: true
 
@@ -10,7 +10,9 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: minimal
-    MACOSX_DEPLOYMENT_TARGET: "27.2"
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    VENDOR_PREFIX: $(PROJECT_DIR)/vendor/macos-15-arm64
+    VCPKG_PREFIX: $(PROJECT_DIR)/vendor/vcpkg_installed/arm64-osx-min15
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "-"
     DEVELOPMENT_TEAM: ""
@@ -37,10 +39,40 @@ targets:
         INFOPLIST_KEY_NSHighResolutionCapable: YES
         ENABLE_APP_SANDBOX: NO
         SWIFT_OBJC_BRIDGING_HEADER: HDRViewer/HDRViewer-Bridging-Header.h
-        HEADER_SEARCH_PATHS: /opt/homebrew/include
-        LIBRARY_SEARCH_PATHS: /opt/homebrew/lib
+        HEADER_SEARCH_PATHS: $(VENDOR_PREFIX)/include $(VCPKG_PREFIX)/include
+        LIBRARY_SEARCH_PATHS: $(VENDOR_PREFIX)/lib $(VCPKG_PREFIX)/lib
         OTHER_LDFLAGS: -ljxl -ljxl_threads -luhdr
-        LD_RUNPATH_SEARCH_PATHS: /opt/homebrew/lib /opt/homebrew/opt/jpeg-xl/lib
+        LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
+    postBuildScripts:
+      - name: Embed vendor dylibs
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          DEST="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH"
+          mkdir -p "$DEST"
+          cp -f "$VENDOR_PREFIX/lib/"*.dylib "$DEST/" 2>/dev/null || true
+          cp -f "$VCPKG_PREFIX/lib/"*.dylib "$DEST/" 2>/dev/null || true
+
+          for f in "$DEST"/*.dylib; do
+            install_name_tool -id "@rpath/$(basename "$f")" "$f"
+          done
+
+          BIN="$TARGET_BUILD_DIR/$EXECUTABLE_PATH"
+          for target in "$BIN" "$DEST"/*.dylib; do
+            [ -f "$target" ] || continue
+            otool -L "$target" | tail -n +2 | awk '{print $1}' | while read -r dep; do
+              case "$dep" in
+                *"/vendor/"*|/opt/homebrew/*)
+                  install_name_tool -change "$dep" "@rpath/$(basename "$dep")" "$target"
+                  ;;
+              esac
+            done
+          done
+
+          if [ "${CODE_SIGNING_ALLOWED:-YES}" != "NO" ]; then
+            IDENTITY="${EXPANDED_CODE_SIGN_IDENTITY:--}"
+            codesign --force --sign "$IDENTITY" "$DEST"/*.dylib || true
+          fi
 
 schemes:
   HDRViewer:

@@ -153,6 +153,7 @@
 			buildConfigurationList = 5950621EED764791B02381FB /* Build configuration list for PBXNativeTarget "HDRViewer" */;
 			buildPhases = (
 				7FE65F35FFBB316447B323F4 /* Sources */,
+				5D1EBB367246352DC87AAD5C /* Embed vendor dylibs */,
 			);
 			buildRules = (
 			);
@@ -198,6 +199,28 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		5D1EBB367246352DC87AAD5C /* Embed vendor dylibs */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Embed vendor dylibs";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\nDEST=\"$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH\"\nmkdir -p \"$DEST\"\ncp -f \"$VENDOR_PREFIX/lib/\"*.dylib \"$DEST/\" 2>/dev/null || true\ncp -f \"$VCPKG_PREFIX/lib/\"*.dylib \"$DEST/\" 2>/dev/null || true\n\nfor f in \"$DEST\"/*.dylib; do\n  install_name_tool -id \"@rpath/$(basename \"$f\")\" \"$f\"\ndone\n\nBIN=\"$TARGET_BUILD_DIR/$EXECUTABLE_PATH\"\nfor target in \"$BIN\" \"$DEST\"/*.dylib; do\n  [ -f \"$target\" ] || continue\n  otool -L \"$target\" | tail -n +2 | awk '{print $1}' | while read -r dep; do\n    case \"$dep\" in\n      *\"/vendor/\"*|/opt/homebrew/*)\n        install_name_tool -change \"$dep\" \"@rpath/$(basename \"$dep\")\" \"$target\"\n        ;;\n    esac\n  done\ndone\n\nif [ \"${CODE_SIGNING_ALLOWED:-YES}\" != \"NO\" ]; then\n  IDENTITY=\"${EXPANDED_CODE_SIGN_IDENTITY:--}\"\n  codesign --force --sign \"$IDENTITY\" \"$DEST\"/*.dylib || true\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		7FE65F35FFBB316447B323F4 /* Sources */ = {
@@ -294,7 +317,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "HDR Viewer";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
-				MACOSX_DEPLOYMENT_TARGET = 27.2;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 0.1;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
@@ -305,6 +328,8 @@
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_STRICT_CONCURRENCY = minimal;
 				SWIFT_VERSION = 5.0;
+				VCPKG_PREFIX = "$(PROJECT_DIR)/vendor/vcpkg_installed/arm64-osx-min15";
+				VENDOR_PREFIX = "$(PROJECT_DIR)/vendor/macos-15-arm64";
 			};
 			name = Debug;
 		};
@@ -364,7 +389,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = "HDR Viewer";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
 				INFOPLIST_KEY_NSPrincipalClass = NSApplication;
-				MACOSX_DEPLOYMENT_TARGET = 27.2;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 0.1;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
@@ -374,6 +399,8 @@
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_STRICT_CONCURRENCY = minimal;
 				SWIFT_VERSION = 5.0;
+				VCPKG_PREFIX = "$(PROJECT_DIR)/vendor/vcpkg_installed/arm64-osx-min15";
+				VENDOR_PREFIX = "$(PROJECT_DIR)/vendor/macos-15-arm64";
 			};
 			name = Release;
 		};
@@ -383,10 +410,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_APP_SANDBOX = NO;
-				HEADER_SEARCH_PATHS = /opt/homebrew/include;
+				HEADER_SEARCH_PATHS = "$(VENDOR_PREFIX)/include $(VCPKG_PREFIX)/include";
 				INFOPLIST_KEY_NSHighResolutionCapable = YES;
-				LD_RUNPATH_SEARCH_PATHS = "/opt/homebrew/lib /opt/homebrew/opt/jpeg-xl/lib";
-				LIBRARY_SEARCH_PATHS = /opt/homebrew/lib;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
+				LIBRARY_SEARCH_PATHS = "$(VENDOR_PREFIX)/lib $(VCPKG_PREFIX)/lib";
 				OTHER_LDFLAGS = "-ljxl -ljxl_threads -luhdr";
 				PRODUCT_BUNDLE_IDENTIFIER = com.yunlu.HDRViewer;
 				PRODUCT_NAME = HDRViewer;
@@ -401,10 +428,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				COMBINE_HIDPI_IMAGES = YES;
 				ENABLE_APP_SANDBOX = NO;
-				HEADER_SEARCH_PATHS = /opt/homebrew/include;
+				HEADER_SEARCH_PATHS = "$(VENDOR_PREFIX)/include $(VCPKG_PREFIX)/include";
 				INFOPLIST_KEY_NSHighResolutionCapable = YES;
-				LD_RUNPATH_SEARCH_PATHS = "/opt/homebrew/lib /opt/homebrew/opt/jpeg-xl/lib";
-				LIBRARY_SEARCH_PATHS = /opt/homebrew/lib;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
+				LIBRARY_SEARCH_PATHS = "$(VENDOR_PREFIX)/lib $(VCPKG_PREFIX)/lib";
 				OTHER_LDFLAGS = "-ljxl -ljxl_threads -luhdr";
 				PRODUCT_BUNDLE_IDENTIFIER = com.yunlu.HDRViewer;
 				PRODUCT_NAME = HDRViewer;

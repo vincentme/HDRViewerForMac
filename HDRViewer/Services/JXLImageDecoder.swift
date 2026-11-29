@@ -19,52 +19,11 @@ enum JXLDecodeError: LocalizedError {
     }
 }
 
-private final class JXLDownsampleContext {
-    let sourceWidth: Int
-    let sourceHeight: Int
-    let outputWidth: Int
-    let outputHeight: Int
-    let buffer: UnsafeMutablePointer<UInt16>
-    let lock = NSLock()
-
-    init(sourceWidth: Int, sourceHeight: Int, outputWidth: Int, outputHeight: Int) {
-        self.sourceWidth = sourceWidth
-        self.sourceHeight = sourceHeight
-        self.outputWidth = outputWidth
-        self.outputHeight = outputHeight
-        self.buffer = UnsafeMutablePointer<UInt16>.allocate(capacity: outputWidth * outputHeight * 4)
-    }
-}
-
-private let jxlImageOutCallback: JxlImageOutCallback = { opaque, x, y, numPixels, pixels in
-    guard let opaque, let pixels else { return }
-    let context = Unmanaged<JXLDownsampleContext>.fromOpaque(opaque).takeUnretainedValue()
-    let source = pixels.assumingMemoryBound(to: UInt16.self)
-
-    context.lock.lock()
-    defer { context.lock.unlock() }
-
-    for index in 0..<numPixels {
-        let sourceX = x + index
-        let destinationX = sourceX * context.outputWidth / context.sourceWidth
-        let destinationY = y * context.outputHeight / context.sourceHeight
-        guard destinationX >= 0, destinationX < context.outputWidth,
-              destinationY >= 0, destinationY < context.outputHeight else {
-            continue
-        }
-        let sourceOffset = index * 4
-        let destinationOffset = (destinationY * context.outputWidth + destinationX) * 4
-        context.buffer[destinationOffset] = source[sourceOffset]
-        context.buffer[destinationOffset + 1] = source[sourceOffset + 1]
-        context.buffer[destinationOffset + 2] = source[sourceOffset + 2]
-        context.buffer[destinationOffset + 3] = source[sourceOffset + 3]
-    }
-}
-
-/// libjxl C API 的最小封装：统一解码到线性 BT.2020、半浮点 RGBA。
-/// 通过行回调直接把超大图降采样到 maxDimension，避免 77MP 图像占用 GB 级内存。
+/// libjxl C API 封装。
+/// 保留文件原始编码（PQ/HLG/sRGB/linear），交给 Core Image 做色彩管理；
+/// 不再在 Swift 回调里逐像素降采样，避免把 0.5 秒的解码拖成 10 秒。
 final class JXLImageDecoder {
-    static func decode(url: URL, maxDimension: Int = 4096) throws -> LoadedImage {
+    static func decode(url: URL) throws -> LoadedImage {
         let data: Data
         do {
             data = try Data(contentsOf: url, options: .mappedIfSafe)
@@ -77,30 +36,33 @@ final class JXLImageDecoder {
         }
         defer { JxlDecoderDestroy(decoder) }
 
-        // 只订阅“informative”事件；NEED_IMAGE_OUT_BUFFER 不需要订阅，会自动返回。
-        let events = Int32(0x40 | 0x1000) // BASIC_INFO | FULL_IMAGE
+        // BASIC_INFO | COLOR_ENCODING | FULL_IMAGE
+        // NEED_IMAGE_OUT_BUFFER 不需要订阅，会自动返回。
+        let events = Int32(0x40 | 0x100 | 0x1000)
         guard JxlDecoderSubscribeEvents(decoder, events) == JXL_DEC_SUCCESS else {
             throw JXLDecodeError.cannotCreateDecoder
         }
 
-        var colorEncoding = JxlColorEncoding()
-        colorEncoding.color_space = JXL_COLOR_SPACE_RGB
-        colorEncoding.white_point = JXL_WHITE_POINT_D65
-        colorEncoding.primaries = JXL_PRIMARIES_2100
-        colorEncoding.transfer_function = JXL_TRANSFER_FUNCTION_LINEAR
-        colorEncoding.rendering_intent = JXL_RENDERING_INTENT_RELATIVE
-        _ = JxlDecoderSetPreferredColorProfile(decoder, &colorEncoding)
-
         var basicInfo = JxlBasicInfo()
-        var sourceWidth = 0
-        var sourceHeight = 0
-        var callbackContext: JXLDownsampleContext?
+        var originalEncoding = JxlColorEncoding()
+        var hasEncodedProfile = false
+        var width = 0
+        var height = 0
+        var outputBuffer: UnsafeMutableRawPointer?
+        var outputSize = 0
+        var bufferOwnedByData = false
         var pixelFormat = JxlPixelFormat(
             num_channels: 4,
             data_type: JXL_TYPE_FLOAT16,
             endianness: JXL_NATIVE_ENDIAN,
             align: 0
         )
+
+        defer {
+            if !bufferOwnedByData, let outputBuffer {
+                outputBuffer.deallocate()
+            }
+        }
 
         try data.withUnsafeBytes { rawBuffer in
             guard let input = rawBuffer.baseAddress else {
@@ -113,50 +75,45 @@ final class JXLImageDecoder {
                 let status = JxlDecoderProcessInput(decoder)
 
                 switch status.rawValue {
-                case 0x40: // JXL_DEC_BASIC_INFO
+                case 0x40: // BASIC_INFO
                     guard JxlDecoderGetBasicInfo(decoder, &basicInfo) == JXL_DEC_SUCCESS else {
                         throw JXLDecodeError.cannotDecode
                     }
-                    sourceWidth = Int(basicInfo.xsize)
-                    sourceHeight = Int(basicInfo.ysize)
-                    guard sourceWidth > 0, sourceHeight > 0 else {
-                        throw JXLDecodeError.cannotDecode
-                    }
+                    width = Int(basicInfo.xsize)
+                    height = Int(basicInfo.ysize)
 
-                    let scale = min(1.0, Double(maxDimension) / Double(max(sourceWidth, sourceHeight)))
-                    let outputWidth = max(1, Int((Double(sourceWidth) * scale).rounded()))
-                    let outputHeight = max(1, Int((Double(sourceHeight) * scale).rounded()))
-                    callbackContext = JXLDownsampleContext(
-                        sourceWidth: sourceWidth,
-                        sourceHeight: sourceHeight,
-                        outputWidth: outputWidth,
-                        outputHeight: outputHeight
-                    )
-
-                case 0x5: // JXL_DEC_NEED_IMAGE_OUT_BUFFER
-                    guard let callbackContext else {
-                        throw JXLDecodeError.cannotDecode
-                    }
-                    let opaque = Unmanaged.passUnretained(callbackContext).toOpaque()
-                    guard JxlDecoderSetImageOutCallback(
+                case 0x100: // COLOR_ENCODING
+                    hasEncodedProfile = JxlDecoderGetColorAsEncodedProfile(
                         decoder,
-                        &pixelFormat,
-                        jxlImageOutCallback,
-                        opaque
-                    ) == JXL_DEC_SUCCESS else {
+                        JXL_COLOR_PROFILE_TARGET_ORIGINAL,
+                        &originalEncoding
+                    ) == JXL_DEC_SUCCESS
+
+                case 0x5: // NEED_IMAGE_OUT_BUFFER
+                    guard width > 0, height > 0 else {
+                        throw JXLDecodeError.cannotDecode
+                    }
+                    var size = 0
+                    guard JxlDecoderImageOutBufferSize(decoder, &pixelFormat, &size) == JXL_DEC_SUCCESS else {
+                        throw JXLDecodeError.cannotDecode
+                    }
+                    outputBuffer?.deallocate()
+                    outputBuffer = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 2)
+                    outputSize = size
+                    guard JxlDecoderSetImageOutBuffer(decoder, &pixelFormat, outputBuffer, size) == JXL_DEC_SUCCESS else {
                         throw JXLDecodeError.cannotDecode
                     }
 
-                case 0x1000: // JXL_DEC_FULL_IMAGE
+                case 0x1000: // FULL_IMAGE
                     break
 
-                case 0: // JXL_DEC_SUCCESS
+                case 0: // SUCCESS
                     return
 
-                case 1: // JXL_DEC_ERROR
+                case 1: // ERROR
                     throw JXLDecodeError.cannotDecode
 
-                case 2: // JXL_DEC_NEED_MORE_INPUT
+                case 2: // NEED_MORE_INPUT
                     throw JXLDecodeError.cannotDecode
 
                 default:
@@ -165,21 +122,28 @@ final class JXLImageDecoder {
             }
         }
 
-        guard let callbackContext else {
+        guard let outputBuffer, width > 0, height > 0, outputSize > 0 else {
             throw JXLDecodeError.cannotDecode
         }
 
-        let width = callbackContext.outputWidth
-        let height = callbackContext.outputHeight
-        let dataSize = width * height * 8
-        let headroom = maxLinearHeadroom(in: callbackContext.buffer, pixelCount: width * height)
+        let colorSpace = colorSpace(for: originalEncoding, hasEncodedProfile: hasEncodedProfile, decoder: decoder)
+        let isHDR = originalEncoding.transfer_function == JXL_TRANSFER_FUNCTION_PQ
+            || originalEncoding.transfer_function == JXL_TRANSFER_FUNCTION_HLG
+        let intensityTarget = basicInfo.intensity_target
+        let headroom: Float
+        if isHDR {
+            let target = intensityTarget > 1 ? intensityTarget : 1000
+            headroom = max(1, min(target / 203.0, 100))
+        } else {
+            headroom = 1.0
+        }
+
         let pixelData = Data(
-            bytesNoCopy: callbackContext.buffer,
-            count: dataSize,
+            bytesNoCopy: outputBuffer,
+            count: outputSize,
             deallocator: .custom { pointer, _ in pointer.deallocate() }
         )
-        let colorSpace = CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020)!
-
+        bufferOwnedByData = true
         let image = CIImage(
             bitmapData: pixelData,
             bytesPerRow: width * 8,
@@ -189,30 +153,68 @@ final class JXLImageDecoder {
         )
 
         let metadata = ImageMetadata(
-            width: sourceWidth,
-            height: sourceHeight,
+            width: width,
+            height: height,
             bitDepth: Int(basicInfo.bits_per_sample),
             hasAlpha: basicInfo.alpha_bits != 0,
             frameCount: 1,
-            colorSpaceName: "ITU-R BT.2020 (linear)",
+            colorSpaceName: colorSpace.name as String? ?? "Unknown",
             contentHeadroom: headroom,
             orientation: .up
         )
 
-        NSLog("[HDRViewer] jxl \(url.lastPathComponent) source=\(sourceWidth)x\(sourceHeight) decoded=\(width)x\(height) depth=\(basicInfo.bits_per_sample) headroom=\(headroom)")
+        NSLog("[HDRViewer] jxl \(url.lastPathComponent) \(width)x\(height) depth=\(basicInfo.bits_per_sample) transfer=\(originalEncoding.transfer_function.rawValue) intensity=\(intensityTarget) headroom=\(headroom)")
         return LoadedImage(image: image, metadata: metadata)
     }
 
-    private static func maxLinearHeadroom(in buffer: UnsafePointer<UInt16>, pixelCount: Int) -> Float {
-        var maximum: Float = 1.0
-        var index = 0
-        while index + 2 < pixelCount * 4 {
-            let r = Float(Float16(bitPattern: buffer[index]))
-            let g = Float(Float16(bitPattern: buffer[index + 1]))
-            let b = Float(Float16(bitPattern: buffer[index + 2]))
-            maximum = max(maximum, max(r, max(g, b)))
-            index += 4
+    private static func colorSpace(
+        for encoding: JxlColorEncoding,
+        hasEncodedProfile: Bool,
+        decoder: OpaquePointer
+    ) -> CGColorSpace {
+        if hasEncodedProfile {
+            switch encoding.transfer_function {
+            case JXL_TRANSFER_FUNCTION_PQ:
+                return CGColorSpace(name: CGColorSpace.itur_2100_PQ) ?? CGColorSpace(name: CGColorSpace.sRGB)!
+            case JXL_TRANSFER_FUNCTION_HLG:
+                return CGColorSpace(name: CGColorSpace.itur_2100_HLG) ?? CGColorSpace(name: CGColorSpace.sRGB)!
+            case JXL_TRANSFER_FUNCTION_LINEAR:
+                if encoding.primaries == JXL_PRIMARIES_2100 {
+                    return CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020) ?? CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
+                }
+                return CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
+            case JXL_TRANSFER_FUNCTION_SRGB, JXL_TRANSFER_FUNCTION_709:
+                if encoding.primaries == JXL_PRIMARIES_P3 {
+                    return CGColorSpace(name: CGColorSpace.displayP3) ?? CGColorSpace(name: CGColorSpace.sRGB)!
+                }
+                return CGColorSpace(name: CGColorSpace.sRGB)!
+            default:
+                break
+            }
         }
-        return min(maximum, 100.0)
+
+        // 结构化 profile 不可用时，尝试使用文件内嵌 ICC。
+        var iccSize = 0
+        if JxlDecoderGetICCProfileSize(decoder, JXL_COLOR_PROFILE_TARGET_ORIGINAL, &iccSize) == JXL_DEC_SUCCESS,
+           iccSize > 0 {
+            var iccData = [UInt8](repeating: 0, count: iccSize)
+            let status = iccData.withUnsafeMutableBytes { buffer -> JxlDecoderStatus in
+                guard let base = buffer.baseAddress?.assumingMemoryBound(to: UInt8.self) else {
+                    return JXL_DEC_ERROR
+                }
+                return JxlDecoderGetColorAsICCProfile(
+                    decoder,
+                    JXL_COLOR_PROFILE_TARGET_ORIGINAL,
+                    base,
+                    iccSize
+                )
+            }
+            if status == JXL_DEC_SUCCESS,
+               let space = CGColorSpace(iccData: Data(iccData) as CFData) {
+                return space
+            }
+        }
+
+        return CGColorSpace(name: CGColorSpace.sRGB)!
     }
 }
