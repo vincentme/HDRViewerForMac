@@ -138,7 +138,8 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
         var scale = SIMD2<Float>(1, 1)
         var offset = SIMD2<Float>(0, 0)
 
-        if let texture {
+        // 这里只判断有没有纹理，纹理本身在最后统一传给 toneMap.encode。
+        if texture != nil {
             let drawableSize = view.drawableSize
             let viewSize = view.bounds.size
             var fitScale = SIMD2<Float>(1, 1)
