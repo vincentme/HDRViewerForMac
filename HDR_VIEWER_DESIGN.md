@@ -1336,6 +1336,8 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 调试面板 | 完成 | 「调试」菜单 / `Cmd+D`：gain map 来源、base/alt headroom、增益范围、gamma、offset；「Gain map 自融合」可切换实现 |
 | 浏览性能 | 完成 | 可配置内存缓存预算（默认自动）、小图 `NSCache` + 大图 LRU 槽位、方向感知 3 张预读（最多 2 路并发）、在途预取接管、可取消解码、JXL 切换先出预览、命中时零加载态 |
 | HUD | 完成 | 内容/显示/潜在 headroom、色彩空间、位深等 |
+| 解码管线 | 完成 | 从 `ImageLoader` 抽出 `DecodePipeline`：URL → `CIImage` + 元数据的纯解码入口，不依赖缓存、队列与 UI；`ImageLoader` 只保留缓存、预取与调度 |
+| 解码集成测试 | 完成 | `Tests/DecodePipelineTests.swift`，素材在运行时生成（32×32 / 64×64）：PNG 8/16-bit、JPEG（EXIF 方向）、HEIC、32-bit float TIFF、JXL（无损 sRGB + PQ）、Ultra HDR、`rgba16Float` 纹理回读；真实 RAW 通过环境变量做可选回归 |
 
 ### 15.2 已验证
 
@@ -1357,6 +1359,28 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 - 文件改名：走 `removals + upserts`，选中项同样按文件 ID 跟随，缩略图磁盘缓存文件数不变（key 用文件 ID），HUD 路径同步更新。
 - 目录移出/移入监视根：移出走前缀删除（选中项消失时落到下一张），移入走子树补扫。
 - 缩略图磁盘缓存：写入 `~/Library/Caches/com.yunlu.HDRViewer/Thumbnails`；二次启动命中磁盘后不再重写文件，也不再调用 Quick Look。
+- 解码管线集成测试：19 个用例（1 个按需跳过）全部通过。素材全部在临时目录现场生成，不依赖仓库外的样本：
+
+| 用例 | 素材 | 断言 |
+|---|---|---|
+| PNG 8-bit | 32×32，灰 128 / 红 255 两条竖带 | 尺寸、位深 8、无 alpha、headroom 1.0、`kCGColorSpaceSRGB`；灰 → 0.2159、红 → (0.6274, 0.0691, 0.0164) |
+| JPEG | 同上 + EXIF Orientation 6 | 方向 `.right`；色值误差 <0.008 |
+| HEIC | 同上 + Orientation 6 | 方向 `.right`；色值误差 <0.008 |
+| PNG 16-bit | 32×32，32768 / 65535 | `bitDepth == 16`；白色 1.0、中灰 0.2140 |
+| float TIFF | 手写 32-bit RGB，ICC=linear sRGB，0.5 / 4.0 | `bitDepth == 32`；4.0 完整保留，未被裁到 1.0 |
+| JXL 无损 | libjxl 编码 64×64 sRGB | 无损往返，色值误差 <0.002 |
+| JXL PQ | 16-bit PQ，BT.2020，intensity 1000 | headroom 4.93；色带值 = nits/203 |
+| Ultra HDR | libultrahdr 编码，HDR 1.0/4.0 + SDR 全白 + 峰值 1000 nits | headroom 4.0；解码回 1.0 与 4.0（误差 <5%） |
+| 渲染器纹理 | 4×1 的 0.25 / 1.0 / 4.0 / 8.0 | `CIContext` → `rgba16Float`（`.private`）回读误差 <0.5%，扩展范围未被裁 |
+
+- Core Image 的 PQ 线性化基准是 **1.0 = 203 nits**：PQ 码值 0.5 → 0.4544、码值 0.7518（1000 nits）→ 4.93。这与 §4.1 的 203 nits 归一化约定、以及 JXL 路径按 `intensity_target / 203` 估算 headroom 完全一致，不需要额外缩放。
+- 色彩矩阵与附录 B 逐项核对：sRGB 灰 0.5 → 0.214041；sRGB 红 → (0.627377, 0.069125, 0.016384)；Display P3 红 → (0.753827, 0.045751, −0.001210)，确认 P3 是 BT.2020 子集、负值在扩展范围内被保留。
+- 手写 32-bit float TIFF（`tag 34675` 嵌入 ICC）可被 ImageIO 正常解码为 32 位、96bpp，0.5 与 4.0 两个色带在线性 BT.2020 中保持原值。
+- JXL PQ 素材由 libjxl 编码器在测试里生成（16-bit、`JXL_PRIMARIES_2100`、`JXL_TRANSFER_FUNCTION_PQ`、`intensity_target = 1000`），解码后 `metadata.colorSpaceName` 为 `kCGColorSpaceITUR_2100_PQ`。
+- Ultra HDR 素材用 libultrahdr 编码器生成（同时给 HDR/SDR intent，`target_display_peak_brightness = 1000`），解码端 `max_content_boost = 4.0`，在 16× 显示 boost 下取回完整 1.0 / 4.0。
+- 真实素材回归：`HDRVIEWER_TEST_SAMPLES=~/Pictures/2025/04` 下取首个 ARW，解码约 5.5 秒，尺寸/方向/headroom（4.0）与元数据一致，中心像素非全黑/全白。
+- 重构后 App 冒烟运行通过：5 张样本扫描、HEIC/PNG/JPEG 解码、`3840x2160` 纹理上传、预取均正常。
+
 - 缓存手动清理：菜单「文件 → 清理缩略图缓存…」弹出确认（显示当前占用），清理后状态栏提示释放大小、4 秒后恢复张数，列表缩略图自动重建。
 - 旧缓存迁移：启动时删除无 `v2-` 前缀的旧条目（实测清掉 1806 个 / 20MB），之后目录里的文件全部由新 key 方案生成。
 - ISO 21496-1 自融合：HEIC 样本解析出 `base 0.00 EV / alt +2.77 EV / gain -1.23~+2.77 EV / γ 1.00 / offset 0.0296`，融合后 headroom 6.82×，与 ImageIO 解出的 6.82× 一致。
@@ -1398,6 +1422,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 | 窗口每次启动都是 900×600 | 给 `contentViewController` 赋值时窗口会收缩到视图 fitting size（即 `minSize`），而 autosave 在此之前已经设置 | 先设置 `contentViewController`，再 `setContentSize`、`center`、`setFrameUsingName` 和 `setFrameAutosaveName` |
 | 删空文件夹后残留上一张图像、提示文字看不见 | 增量路径只显示提示文本，没有清纹理；提示用的动态灰色在黑色背景上不可见 | 列表清空时先 `clear()`；图像区提示文字固定为浅色 |
 | 目录改名会丢选中并重新解码 | 改名被拆成「旧路径删除 + 新目录补扫」，选中项按 URL 找不到 | 扫描时记录目录的 `fileResourceIdentifier`，改名配对后按前缀迁移 URL/displayPath；选中项在 URL 失配时按文件 ID 找回 |
+| 增益图自融合静默回退 | `GainMapFusion` 的 Core Image 内核源码被误改成 `clamp(g£ain.r, ...)`，内核编译失败后 `apply` 返回 nil，自融合一直悄悄走 ImageIO | 源码恢复为 `gain.r`；内核编译失败时打印日志，把「内核不可用」与「文件没有增益图」区分开 |
 
 ### 15.4 当前限制
 
@@ -1411,17 +1436,21 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 - **沙盒**：M0 关闭 App Sandbox；发布前需要 security-scoped bookmark。
 - **Metal Toolchain**：当前命令行 `xcrun metal` 仍报缺失，shader 使用 `device.makeLibrary(source:)` 运行时编译；工程不依赖 `.metal` 编译阶段。
 - **扫描**：首次打开和手动刷新仍是一次性全量扫描；`ScanTask` 已支持取消，暂未做进度 UI。
-- **测试**：只有 `GainMapFusionTests`（元数据、融合数学与内核 golden 值）；还没有整条解码管线的集成测试和真实素材 golden image。
+- **测试**：已有 `GainMapFusionTests`（元数据、融合数学、内核 golden 值）与 `DecodePipelineTests`（19 个用例，覆盖 PNG/JPEG/HEIC/float TIFF/JXL/Ultra HDR 与纹理回读）。仍未覆盖：HEIF/AVIF 的 ISO 21496-1 增益图（无法用系统 API 合成素材，只能靠真实文件人工验证）、EXR/JP2/PFM（格式尚未接入）、动画与多帧、以及 4K/8K 大图的内存峰值。
+- **float TIFF**：ImageIO 能解出 32 位浮点与正确像素，但返回的 `CGImage` 不带色彩空间（`properties` 里仍有 `ProfileName = sRGB IEC61966-2.1 Linear`）。当前 Core Image 按「无标记」直通，数值上等价于线性，但属于依赖系统默认行为；要严格色彩管理需要按 `ProfileName` 自行附加 profile。
+
 
 ### 15.5 下一步
 
-1. 补解码管线集成测试：用手工构造的小尺寸素材（16×16 / 64×64）做 golden image，覆盖现有 JXL、HEIC、JPEG、RAW、Ultra HDR，校验线性 BT.2020 数值、headroom、方向和色彩空间；随后再用真实素材做回归。
+1. ~~补解码管线集成测试~~ **已完成**：`DecodePipelineTests` 用运行时生成的 32×32 / 64×64 素材做 golden，覆盖 JXL、HEIC、JPEG、float TIFF、Ultra HDR 与纹理路径，校验线性 BT.2020 数值、headroom、方向与色彩空间；RAW 走 `HDRVIEWER_TEST_SAMPLES` 的真实素材回归。
 2. 用 ImageIO 接入 EXR 和 JPEG 2000：先验证 ImageIO 解码 EXR 时是否保留 float 与线性范围，JPEG 2000 主要补格式白名单和 HDR 验证；之后再评估 PFM（自写 reader）和 DPX（现成 reader 或 OpenImageIO）。
 3. 开启 App Sandbox，并为打开面板、最近文件夹和目录监听接入 security-scoped bookmark；尽早验证文件访问架构，避免发布前返工。
-4. 支持多帧/动画：JXL、HEIC、AVIF、WebP 的动画与多页图像，补齐帧选择、播放控制和逐帧缓存策略。
-5. 建立 HDR 显示验证矩阵：SDR/HDR 屏幕、EDR headroom 变化、tone mapping 与真实素材/合成素材对照，可与第 1、2 项并行。
-6. 大图内存专项：libjxl 0.13 的 C API 没有输出缩放接口，先验证 `JxlDecoderSetImageOutCallback` 降采样输出能否省掉全尺寸缓冲；否则采用「代理图 + 空闲时全解码」，把三张大图槽位的约 1.8GB 降下来。
-7. 处理 universal 二进制、签名、公证和分发：vendor 里的 libjxl / libultrahdr 需要补 x86_64 或 universal 构建，发布前完成签名与公证。
+4. 补 HEIF/AVIF 增益图的端到端 golden：用 libheif 写一个带辅助图的小样本入库，或引入一份可再分发的 Tiny HEIC gain map 素材，把「元数据解析 + 增益图取像素 + 融合」整条链路纳入自动测试。
+5. 支持多帧/动画：JXL、HEIC、AVIF、WebP 的动画与多页图像，补齐帧选择、播放控制和逐帧缓存策略。
+6. 建立 HDR 显示验证矩阵：SDR/HDR 屏幕、EDR headroom 变化、tone mapping 与真实素材/合成素材对照，可与第 2、4 项并行。
+7. 大图内存专项：libjxl 0.13 的 C API 没有输出缩放接口，先验证 `JxlDecoderSetImageOutCallback` 降采样输出能否省掉全尺寸缓冲；否则采用「代理图 + 空闲时全解码」，把三张大图槽位的约 1.8GB 降下来。
+8. 处理 universal 二进制、签名、公证和分发：vendor 里的 libjxl / libultrahdr 需要补 x86_64 或 universal 构建，发布前完成签名与公证。
+
 
 ### 15.6 复现构建
 
@@ -1438,6 +1467,14 @@ open build/Build/Products/Debug/HDRViewer.app
 ```
 
 `scripts/build-deps.sh` 使用 vcpkg triplet `arm64-osx-min15`，输出到 `vendor/`（已被 `.gitignore` 忽略）。构建时 Xcode 会把 vendor dylib 拷进 `Contents/Frameworks`，并用 `@rpath` 加载。
+
+测试 bundle 同样会链接 libjxl / libultrahdr，其 post-build 脚本把 dylib 拷进 `HDRViewerTests.xctest/Contents/Frameworks`，并按 `@loader_path/../Frameworks` 查找。真实 RAW 素材不在仓库里，按需通过环境变量指定样本目录：
+
+```bash
+HDRVIEWER_TEST_SAMPLES=~/Pictures/2025/04 xcrun xctest \
+  build/Build/Products/Debug/HDRViewerTests.xctest
+```
+
 
 ### 15.7 版本管理
 

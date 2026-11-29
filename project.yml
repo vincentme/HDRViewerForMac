@@ -82,11 +82,47 @@ targets:
     platform: macOS
     sources:
       - path: Tests
+      # 解码管线与元数据模型直接编进测试 bundle，测试不依赖 App 的缓存与 UI。
+      - path: HDRViewer/Services/DecodePipeline.swift
+      - path: HDRViewer/Services/JXLImageDecoder.swift
+      - path: HDRViewer/Services/RawImageDecoder.swift
+      - path: HDRViewer/Services/UltraHDRImageDecoder.swift
       - path: HDRViewer/Rendering/GainMapFusion.swift
+      - path: HDRViewer/Model/ImageMetadata.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.yunlu.HDRViewerTests
         GENERATE_INFOPLIST_FILE: YES
+        SWIFT_OBJC_BRIDGING_HEADER: Tests/HDRViewerTests-Bridging-Header.h
+        HEADER_SEARCH_PATHS: $(VENDOR_PREFIX)/include $(VCPKG_PREFIX)/include
+        LIBRARY_SEARCH_PATHS: $(VENDOR_PREFIX)/lib $(VCPKG_PREFIX)/lib
+        OTHER_LDFLAGS: -ljxl -ljxl_threads -luhdr
+        LD_RUNPATH_SEARCH_PATHS: "@loader_path/../Frameworks"
+    postBuildScripts:
+      - name: Embed vendor dylibs for tests
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          DEST="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH"
+          mkdir -p "$DEST"
+          cp -f "$VENDOR_PREFIX/lib/"*.dylib "$DEST/" 2>/dev/null || true
+          cp -f "$VCPKG_PREFIX/lib/"*.dylib "$DEST/" 2>/dev/null || true
+
+          for f in "$DEST"/*.dylib; do
+            [ -f "$f" ] || continue
+            install_name_tool -id "@rpath/$(basename "$f")" "$f"
+          done
+
+          for f in "$DEST"/*.dylib; do
+            [ -f "$f" ] || continue
+            otool -L "$f" | tail -n +2 | awk '{print $1}' | while read -r dep; do
+              case "$dep" in
+                *"/vendor/"*|/opt/homebrew/*)
+                  install_name_tool -change "$dep" "@rpath/$(basename "$dep")" "$f"
+                  ;;
+              esac
+            done
+          done
 
 schemes:
   HDRViewer:

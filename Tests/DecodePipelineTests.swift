@@ -1,0 +1,446 @@
+import XCTest
+import CoreImage
+import CoreGraphics
+import Metal
+
+/// 解码管线集成测试：素材在运行时生成（32×32 / 64×64），
+/// 断言解码结果的线性 BT.2020 数值、headroom、方向和色彩空间。
+final class DecodePipelineTests: XCTestCase {
+    private var directory: URL!
+    private let probe = PixelProbe()
+
+    override func setUpWithError() throws {
+        directory = try TestAssetFactory.makeWorkingDirectory()
+    }
+
+    override func tearDownWithError() throws {
+        if let directory {
+            try? FileManager.default.removeItem(at: directory)
+        }
+    }
+
+    // MARK: - PNG（8-bit sRGB）
+
+    func testPNGDecodesToExpectedLinearBT2020() throws {
+        let colors = [RGB8.gray128, RGB8.red]
+        let width = TestAssetFactory.smallWidth
+        let height = TestAssetFactory.smallHeight
+        let cgImage = try XCTUnwrap(TestAssetFactory.makeCGImage(
+            pixels: TestAssetFactory.bandedPixels(colors: colors, width: width, height: height),
+            width: width,
+            height: height,
+            colorSpace: TestColorSpaces.srgb
+        ))
+        let url = directory.appendingPathComponent("bands.png")
+        XCTAssertTrue(TestAssetFactory.write(cgImage: cgImage, to: url, type: .png))
+
+        let loaded = try DecodePipeline.decode(url: url)
+
+        XCTAssertEqual(loaded.metadata.width, width)
+        XCTAssertEqual(loaded.metadata.height, height)
+        XCTAssertEqual(loaded.metadata.bitDepth, 8)
+        XCTAssertFalse(loaded.metadata.hasAlpha)
+        XCTAssertEqual(loaded.metadata.frameCount, 1)
+        XCTAssertEqual(loaded.metadata.orientation, .up)
+        XCTAssertEqual(loaded.metadata.contentHeadroom, 1.0, accuracy: 1e-6)
+        XCTAssertEqual(loaded.metadata.colorSpaceName.lowercased(), "kcgcolorspacesrgb")
+
+        // 中性灰在 sRGB→BT.2020 矩阵下保持不变
+        let gray = TransferMath.srgbToLinear(128.0 / 255.0)
+        assertColor(
+            probe.sampleBand(loaded.image, band: 0, bandCount: 2, width: CGFloat(width), height: CGFloat(height)),
+            (gray, gray, gray),
+            accuracy: 1e-3,
+            "灰色带"
+        )
+
+        let red = TransferMath.linearSRGBToBT2020((1, 0, 0))
+        assertColor(
+            probe.sampleBand(loaded.image, band: 1, bandCount: 2, width: CGFloat(width), height: CGFloat(height)),
+            red,
+            accuracy: 1e-3,
+            "红色带"
+        )
+    }
+
+    // MARK: - JPEG（8-bit sRGB + EXIF 方向）
+
+    func testJPEGDecodesWithOrientation() throws {
+        let colors = [RGB8.gray128, RGB8.red]
+        let width = TestAssetFactory.smallWidth
+        let height = TestAssetFactory.smallHeight
+        let cgImage = try XCTUnwrap(TestAssetFactory.makeCGImage(
+            pixels: TestAssetFactory.bandedPixels(colors: colors, width: width, height: height),
+            width: width,
+            height: height,
+            colorSpace: TestColorSpaces.srgb
+        ))
+        let url = directory.appendingPathComponent("rotated.jpg")
+        XCTAssertTrue(TestAssetFactory.write(
+            cgImage: cgImage,
+            to: url,
+            type: .jpeg,
+            quality: 0.95,
+            orientation: .right
+        ))
+
+        let loaded = try DecodePipeline.decode(url: url)
+
+        XCTAssertEqual(loaded.metadata.orientation, .right, "EXIF Orientation=6 应被读出")
+        XCTAssertEqual(loaded.metadata.width, width)
+        XCTAssertEqual(loaded.metadata.height, height)
+        XCTAssertEqual(loaded.metadata.contentHeadroom, 1.0, accuracy: 1e-6)
+
+        let gray = TransferMath.srgbToLinear(128.0 / 255.0)
+        assertColor(
+            probe.sampleBand(loaded.image, band: 0, bandCount: 2, width: CGFloat(width), height: CGFloat(height)),
+            (gray, gray, gray),
+            accuracy: 8e-3,
+            "灰色带（JPEG 有损）"
+        )
+
+        let red = TransferMath.linearSRGBToBT2020((1, 0, 0))
+        assertColor(
+            probe.sampleBand(loaded.image, band: 1, bandCount: 2, width: CGFloat(width), height: CGFloat(height)),
+            red,
+            accuracy: 8e-3,
+            "红色带（JPEG 有损）"
+        )
+    }
+
+    // MARK: - HEIC
+
+    func testHEICDecodesWithOrientation() throws {
+        let colors = [RGB8.gray128, RGB8.red]
+        let width = TestAssetFactory.smallWidth
+        let height = TestAssetFactory.smallHeight
+        let cgImage = try XCTUnwrap(TestAssetFactory.makeCGImage(
+            pixels: TestAssetFactory.bandedPixels(colors: colors, width: width, height: height),
+            width: width,
+            height: height,
+            colorSpace: TestColorSpaces.srgb
+        ))
+        let url = directory.appendingPathComponent("bands.heic")
+        guard TestAssetFactory.write(cgImage: cgImage, to: url, type: .heic, orientation: .right) else {
+            throw XCTSkip("当前系统无法写 HEIC，跳过")
+        }
+
+        let loaded = try DecodePipeline.decode(url: url)
+
+        XCTAssertEqual(loaded.metadata.orientation, .right)
+        XCTAssertEqual(loaded.metadata.width, width)
+        XCTAssertEqual(loaded.metadata.height, height)
+        XCTAssertEqual(loaded.metadata.contentHeadroom, 1.0, accuracy: 1e-6)
+
+        let gray = TransferMath.srgbToLinear(128.0 / 255.0)
+        assertColor(
+            probe.sampleBand(loaded.image, band: 0, bandCount: 2, width: CGFloat(width), height: CGFloat(height)),
+            (gray, gray, gray),
+            accuracy: 8e-3,
+            "灰色带（HEIC 有损）"
+        )
+    }
+
+    // MARK: - 16-bit PNG
+
+    func testPNG16KeepsDepthAndValues() throws {
+        let width = 32
+        let height = 32
+        var values = [UInt16]()
+        for _ in 0..<height {
+            for x in 0..<width {
+                let sample: UInt16 = x < width / 2 ? 32768 : 65535
+                values.append(contentsOf: [sample, sample, sample, 65535])
+            }
+        }
+        let url = directory.appendingPathComponent("bands16.png")
+        guard TestAssetFactory.writePNG16(values: values, to: url, width: width, height: height) else {
+            throw XCTSkip("无法写 16-bit PNG")
+        }
+
+        let loaded = try DecodePipeline.decode(url: url)
+        XCTAssertEqual(loaded.metadata.bitDepth, 16, "16-bit PNG 不应被降到 8 位")
+
+        let white = probe.sampleBand(loaded.image, band: 1, bandCount: 2, width: CGFloat(width), height: CGFloat(height))
+        assertColor(white, (1, 1, 1), accuracy: 2e-3, "16-bit 白")
+
+        // 16-bit 32768 ≈ 0.5 码值；与 8-bit 128 的结果相差不到 0.003
+        let gray = TransferMath.srgbToLinear(0.5)
+        assertColor(
+            probe.sampleBand(loaded.image, band: 0, bandCount: 2, width: CGFloat(width), height: CGFloat(height)),
+            (gray, gray, gray),
+            accuracy: 3e-3,
+            "16-bit 中灰"
+        )
+    }
+
+    // MARK: - 32-bit float TIFF
+
+    func testFloatTIFFKeepsExtendedRange() throws {
+        let width = 32
+        let height = 32
+        let url = directory.appendingPathComponent("extended.tiff")
+        try TestAssetFactory.writeFloatTIFF(
+            colors: [(0.5, 0.5, 0.5), (4.0, 4.0, 4.0)],
+            to: url,
+            width: width,
+            height: height,
+            colorSpace: TestColorSpaces.linearSRGB
+        )
+
+        let loaded = try DecodePipeline.decode(url: url)
+        XCTAssertEqual(loaded.metadata.width, width)
+        XCTAssertEqual(loaded.metadata.height, height)
+        XCTAssertEqual(loaded.metadata.bitDepth, 32, "float TIFF 应保持 32 位浮点")
+
+        // 线性光 >1.0 必须一路保留到 BT.2020，不能在解码阶段被裁
+        assertColor(
+            probe.sampleBand(loaded.image, band: 0, bandCount: 2, width: CGFloat(width), height: CGFloat(height)),
+            (0.5, 0.5, 0.5),
+            accuracy: 2e-3,
+            "float TIFF 中灰"
+        )
+        assertColor(
+            probe.sampleBand(loaded.image, band: 1, bandCount: 2, width: CGFloat(width), height: CGFloat(height)),
+            (4.0, 4.0, 4.0),
+            accuracy: 0.02,
+            "float TIFF 高光（4× SDR 白）"
+        )
+    }
+
+    // MARK: - JPEG XL
+
+    func testJXLLosslessDecodesExactly() throws {
+        let width = TestAssetFactory.hdrWidth
+        let height = TestAssetFactory.hdrHeight
+        let url = directory.appendingPathComponent("bands.jxl")
+        try TestAssetFactory.writeJXL(sRGBColors: [.gray128, .red], to: url, width: width, height: height)
+
+        let loaded = try DecodePipeline.decode(url: url)
+
+        XCTAssertEqual(loaded.metadata.width, width)
+        XCTAssertEqual(loaded.metadata.height, height)
+        XCTAssertEqual(loaded.metadata.bitDepth, 8)
+        XCTAssertEqual(loaded.metadata.contentHeadroom, 1.0, accuracy: 1e-6)
+        XCTAssertEqual(loaded.metadata.orientation, .up)
+        XCTAssertTrue(loaded.metadata.colorSpaceName.lowercased().contains("srgb"))
+
+        let gray = TransferMath.srgbToLinear(128.0 / 255.0)
+        assertColor(
+            probe.sampleBand(loaded.image, band: 0, bandCount: 2, width: CGFloat(width), height: CGFloat(height)),
+            (gray, gray, gray),
+            accuracy: 2e-3,
+            "JXL 灰色带"
+        )
+
+        let red = TransferMath.linearSRGBToBT2020((1, 0, 0))
+        assertColor(
+            probe.sampleBand(loaded.image, band: 1, bandCount: 2, width: CGFloat(width), height: CGFloat(height)),
+            red,
+            accuracy: 2e-3,
+            "JXL 红色带"
+        )
+    }
+
+    func testJXLPQUsesAbsoluteLuminanceAndHeadroom() throws {
+        let width = TestAssetFactory.hdrWidth
+        let height = TestAssetFactory.hdrHeight
+        let intensityTarget: Float = 1000
+        let bandNits: [Float] = [92.6, 1000]
+        let url = directory.appendingPathComponent("pq.jxl")
+        try TestAssetFactory.writeJXLPQ(
+            nitsPerBand: bandNits,
+            to: url,
+            width: width,
+            height: height,
+            intensityTarget: intensityTarget
+        )
+
+        let loaded = try DecodePipeline.decode(url: url)
+
+        XCTAssertEqual(loaded.metadata.bitDepth, 16)
+        XCTAssertTrue(loaded.metadata.colorSpaceName.lowercased().contains("pq"), "应保留 PQ 编码：\(loaded.metadata.colorSpaceName)")
+        XCTAssertTrue(loaded.metadata.colorSpaceName.lowercased().contains("2100"), "应为 BT.2020 原色：\(loaded.metadata.colorSpaceName)")
+
+        // 内容 headroom 按 intensity_target / 203 估算
+        XCTAssertEqual(
+            loaded.metadata.contentHeadroom,
+            intensityTarget / TransferMath.referenceWhiteNits,
+            accuracy: 0.02
+        )
+
+        // Core Image 把 PQ 线性化到「1.0 = 203 nits」，所以每带应等于 nits / 203
+        for (index, nits) in bandNits.enumerated() {
+            let expected = nits / TransferMath.referenceWhiteNits
+            assertColor(
+                probe.sampleBand(loaded.image, band: index, bandCount: bandNits.count, width: CGFloat(width), height: CGFloat(height)),
+                (expected, expected, expected),
+                accuracy: expected * 0.01,
+                "PQ 色带 \(index)（\(nits) nits）"
+            )
+        }
+    }
+
+    // MARK: - Ultra HDR JPEG
+
+    func testUltraHDRJPEGRecoversHDRValues() throws {
+        let width = TestAssetFactory.hdrWidth
+        let height = TestAssetFactory.hdrHeight
+        let url = directory.appendingPathComponent("ultra.jpg")
+        try TestAssetFactory.writeUltraHDRJPEG(linearP3Values: [1.0, 4.0], to: url, width: width, height: height)
+
+        let loaded = try DecodePipeline.decode(url: url)
+
+        XCTAssertEqual(loaded.metadata.width, width)
+        XCTAssertEqual(loaded.metadata.height, height)
+        XCTAssertTrue(
+            loaded.metadata.colorSpaceName.lowercased().contains("p3"),
+            "Ultra HDR 应保留 Display P3：\(loaded.metadata.colorSpaceName)"
+        )
+        // gain map 的 max_content_boost 是 4.0
+        XCTAssertEqual(loaded.metadata.contentHeadroom, 4.0, accuracy: 0.05)
+
+        assertColor(
+            probe.sampleBand(loaded.image, band: 0, bandCount: 2, width: CGFloat(width), height: CGFloat(height)),
+            (1, 1, 1),
+            accuracy: 0.03,
+            "SDR 参考白"
+        )
+        assertColor(
+            probe.sampleBand(loaded.image, band: 1, bandCount: 2, width: CGFloat(width), height: CGFloat(height)),
+            (4, 4, 4),
+            accuracy: 0.2,
+            "4× SDR 白的高光"
+        )
+    }
+
+    // MARK: - 渲染器纹理路径
+
+    /// 渲染器把 CIImage 写进 `rgba16Float` 的 `.private` 纹理再交给 EDR，
+    /// 这里复现同一条路径，确认 >1.0 的线性值不会被裁掉。
+    func testRendererTexturePathPreservesExtendedRange() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else {
+            throw XCTSkip("没有可用的 Metal 设备")
+        }
+        guard let queue = device.makeCommandQueue() else {
+            throw XCTSkip("无法创建 command queue")
+        }
+
+        let values: [Float] = [0.25, 1.0, 4.0, 8.0]
+        var pixels = [Float]()
+        for value in values {
+            pixels.append(contentsOf: [value, value, value, 1])
+        }
+        let data = pixels.withUnsafeBufferPointer { Data(buffer: $0) }
+        let source = CIImage(
+            bitmapData: data,
+            bytesPerRow: values.count * 4 * MemoryLayout<Float>.size,
+            size: CGSize(width: values.count, height: 1),
+            format: .RGBAf,
+            colorSpace: TestColorSpaces.linearSRGB
+        )
+
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba16Float,
+            width: values.count,
+            height: 1,
+            mipmapped: false
+        )
+        descriptor.usage = [.shaderRead, .shaderWrite, .renderTarget]
+        descriptor.storageMode = .private
+        let texture = try XCTUnwrap(device.makeTexture(descriptor: descriptor))
+
+        let context = CIContext(mtlDevice: device, options: [
+            .workingColorSpace: TestColorSpaces.bt2020Linear,
+            .outputColorSpace: TestColorSpaces.bt2020Linear,
+            .cacheIntermediates: false
+        ])
+        let commandBuffer = try XCTUnwrap(queue.makeCommandBuffer())
+        context.render(
+            source,
+            to: texture,
+            commandBuffer: commandBuffer,
+            bounds: CGRect(x: 0, y: 0, width: values.count, height: 1),
+            colorSpace: TestColorSpaces.bt2020Linear
+        )
+        commandBuffer.commit()
+        commandBuffer.waitUntilCompleted()
+
+        let rowBytes = values.count * 8
+        let readback = try XCTUnwrap(device.makeBuffer(length: rowBytes, options: .storageModeShared))
+        let blitBuffer = try XCTUnwrap(queue.makeCommandBuffer())
+        let blit = try XCTUnwrap(blitBuffer.makeBlitCommandEncoder())
+        blit.copy(
+            from: texture,
+            sourceSlice: 0,
+            sourceLevel: 0,
+            sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+            sourceSize: MTLSize(width: values.count, height: 1, depth: 1),
+            to: readback,
+            destinationOffset: 0,
+            destinationBytesPerRow: rowBytes,
+            destinationBytesPerImage: rowBytes
+        )
+        blit.endEncoding()
+        blitBuffer.commit()
+        blitBuffer.waitUntilCompleted()
+
+        let samples = readback.contents().bindMemory(to: Float16.self, capacity: values.count * 4)
+        for (index, expected) in values.enumerated() {
+            XCTAssertEqual(
+                Float(samples[index * 4]),
+                expected,
+                accuracy: max(0.004, expected * 0.004),
+                "rgba16Float 纹理第 \(index) 个像素"
+            )
+        }
+    }
+
+    // MARK: - 真实素材回归（可选）
+
+    /// 真实相机文件不做成仓库素材；设置 `HDRVIEWER_TEST_SAMPLES` 指向样本目录即可运行。
+    func testRealRawSampleRegression() throws {
+        guard let path = ProcessInfo.processInfo.environment["HDRVIEWER_TEST_SAMPLES"] else {
+            throw XCTSkip("未设置 HDRVIEWER_TEST_SAMPLES，跳过真实素材回归")
+        }
+        let folder = URL(fileURLWithPath: path)
+        let rawExtensions: Set<String> = ["dng", "arw", "cr3", "nef", "raf", "orf", "rw2"]
+        let contents = try FileManager.default.contentsOfDirectory(
+            at: folder,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )
+        guard let sample = contents.first(where: { rawExtensions.contains($0.pathExtension.lowercased()) }) else {
+            throw XCTSkip("\(path) 下没有 RAW 样本")
+        }
+
+        let loaded = try DecodePipeline.decode(url: sample)
+
+        XCTAssertGreaterThan(loaded.metadata.width, 0)
+        XCTAssertGreaterThan(loaded.metadata.height, 0)
+        XCTAssertEqual(loaded.metadata.contentHeadroom, 4.0, accuracy: 1e-6)
+        XCTAssertEqual(loaded.image.extent.width, CGFloat(loaded.metadata.width), accuracy: 1)
+        XCTAssertEqual(loaded.image.extent.height, CGFloat(loaded.metadata.height), accuracy: 1)
+
+        // RAW 输出是场景线性，中心像素应有内容（不是全黑/全白）
+        let center = probe.sample(
+            loaded.image,
+            x: loaded.image.extent.midX,
+            y: loaded.image.extent.midY
+        )
+        XCTAssertGreaterThan(center.0 + center.1 + center.2, 0.01)
+    }
+
+    // MARK: - 辅助
+
+    private func assertColor(
+        _ actual: (Float, Float, Float),
+        _ expected: (Float, Float, Float),
+        accuracy: Float,
+        _ message: String
+    ) {
+        XCTAssertEqual(actual.0, expected.0, accuracy: accuracy, "\(message) R")
+        XCTAssertEqual(actual.1, expected.1, accuracy: accuracy, "\(message) G")
+        XCTAssertEqual(actual.2, expected.2, accuracy: accuracy, "\(message) B")
+    }
+}
