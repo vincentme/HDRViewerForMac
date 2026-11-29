@@ -24,7 +24,7 @@ final class BrowserTreeTests: XCTestCase {
     }
 
     func testRecursiveTreeContainsOnlyFolders() {
-        let tree = BrowserTreeBuilder.build(items: sampleItems(), root: root, scope: .recursive)
+        let tree = BrowserTreeBuilder.build(items: sampleItems(), root: root)
         let rootNode = tree.rootNode
 
         XCTAssertEqual(rootNode.title, "tree-root")
@@ -45,7 +45,7 @@ final class BrowserTreeTests: XCTestCase {
 
     func testDirectImagesAreGroupedAndSorted() {
         let items = [item("b.png"), item("a.png"), item("sub/c.heic"), item("sub/nested/d.jxl")]
-        let tree = BrowserTreeBuilder.build(items: items, root: root, scope: .recursive)
+        let tree = BrowserTreeBuilder.build(items: items, root: root)
 
         XCTAssertEqual(tree.directImages[root]?.map(\.displayPath), ["a.png", "b.png"])
         let subURL = root.appendingPathComponent("sub", isDirectory: true)
@@ -54,9 +54,9 @@ final class BrowserTreeTests: XCTestCase {
         XCTAssertEqual(tree.directImages[nestedURL]?.map(\.displayPath), ["sub/nested/d.jxl"])
     }
 
-    func testCurrentFolderScopeHasOnlyRoot() {
+    func testFlatItemsGoDirectlyUnderRoot() {
         let items = [item("a.png"), item("b.jpg")]
-        let tree = BrowserTreeBuilder.build(items: items, root: root, scope: .currentFolder)
+        let tree = BrowserTreeBuilder.build(items: items, root: root)
 
         XCTAssertTrue(tree.rootNode.children.isEmpty)
         XCTAssertEqual(tree.rootNode.imageCount, 2)
@@ -67,8 +67,7 @@ final class BrowserTreeTests: XCTestCase {
     func testFolderWithoutDirectImagesStillCountsDescendants() {
         let tree = BrowserTreeBuilder.build(
             items: [item("sub/nested/d.jxl")],
-            root: root,
-            scope: .recursive
+            root: root
         )
 
         XCTAssertEqual(tree.rootNode.imageCount, 0)
@@ -80,7 +79,7 @@ final class BrowserTreeTests: XCTestCase {
     }
 
     func testAncestorsChain() {
-        let tree = BrowserTreeBuilder.build(items: [item("sub/nested/d.jxl")], root: root, scope: .recursive)
+        let tree = BrowserTreeBuilder.build(items: [item("sub/nested/d.jxl")], root: root)
         let nested = tree.rootNode.children[0].children[0]
         let chain = nested.ancestorsIncludingSelf
 

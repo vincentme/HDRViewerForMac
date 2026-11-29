@@ -66,7 +66,7 @@
 | 渲染后端 | Metal + `CAMetalLayer` / `MTKView` | 16-bit float、EDR、可控 tone mapping |
 | 像素格式 | `.rgba16Float` | 支持 >1.0，避免 8/10-bit 中间量化 |
 | UI | Swift + AppKit，`MTKView` 承载画布 | 原生 EDR API 全部可用，依赖少 |
-| 浏览范围 | 仅本地文件夹；当前文件夹 / 递归子目录两种模式 | 不接入 Photos.app，不做应用内图库 |
+| 浏览范围 | 仅本地文件夹；始终递归扫描子目录 | 不接入 Photos.app，不做应用内图库 |
 | 解码（MVP） | ImageIO + libjxl + libultrahdr + CIRAWFilter | 最快覆盖主流格式与 HDR/RAW |
 | 解码（增强） | libavif + libheif | 需要原始位深、gain map 精确控制时替换 |
 | 增益图 | 自研融合（Metal），参考 ISO 21496-1 | 需要按显示器 headroom 实时变化 |
@@ -143,16 +143,18 @@
 | `Cache` | 解码结果 LRU、缩略图缓存、内存预算 |
 | `MetadataInspector` | 位深、原色、传递函数、headroom、gain map 参数 |
 
-### 3.2 浏览范围：两种模式
+### 3.2 浏览范围
 
-只浏览本地文件夹，不接入 Photos.app。用户通过 `NSOpenPanel` 选择一个根文件夹后，可在两种范围之间切换：
+只浏览本地文件夹，不接入 Photos.app。用户选择一个根文件夹后**始终递归扫描**子目录，
+目录树展示层级；胶片条只显示当前目录的直接图片。不再提供「当前文件夹 / 包含子目录」切换——
+树本身就是递归结构，两种模式只会让同一份数据出现两套入口。
 
-| 模式 | 包含内容 | 实现 |
-|---|---|---|
-| **当前文件夹** | 只包含根文件夹的直接子项中的图像；子文件夹仍可作为导航入口，但不把其中的图像混入列表 | `FileManager.contentsOfDirectory(at:includingPropertiesForKeys:options:)`，或枚举时加 `.skipsSubdirectoryDescendants` |
-| **包含子目录** | 包含根文件夹及所有子目录中的图像 | `FileManager.enumerator(at:includingPropertiesForKeys:options:errorHandler:)` |
-
-> 这里的“模式”是浏览范围，不是网格/列表视图；网格/列表是独立的显示样式。
+| 内容 | 行为 |
+|---|---|
+| 扫描 | `FileManager.enumerator(...)` 递归枚举，跳过隐藏文件、package 与符号链接 |
+| 目录树 | 按相对路径建树，根目录也是可见行；徽标为本目录直接图片数 |
+| 胶片条 | 只显示选中目录的直接图片；没有直接图片时整条隐藏 |
+| 目录改名 / 删除 | FSEvents 增量 + `fileID` 配对，迁移前缀而不重新枚举子树 |
 
 统一规则：
 
@@ -178,7 +180,7 @@
 | ← / → | 目录树聚焦：折叠 / 展开目录；胶片条聚焦：上一张 / 下一张 |
 | Return | 展开 / 折叠选中的目录 |
 | 空格 / `,` / `.` | 播放暂停 / 上一帧 / 下一帧（目录树或胶片条聚焦时都生效） |
-| 点击目录 | 选中目录，胶片条换成该目录的图片并回到上次查看的那张 |
+| 点击目录 | 选中目录，胶片条换成该目录的图片并回到上次查看的那张；键盘焦点同时交给胶片条 |
 | 点击缩略图 | 切换预览，胶片条获得键盘焦点 |
 | `Cmd+[` / `Cmd+]` | 当前目录内上一张 / 下一张（菜单等价） |
 | `Cmd+R` | 重新扫描当前文件夹 |
@@ -191,11 +193,11 @@
 
 | 区域 | 高度 | 行为 |
 |---|---|---|
-| 顶栏 | 46pt | 打开 / 最近 / 刷新、范围切换、路径与计数 |
+| 顶栏 | 46pt | 打开 / 最近 / 刷新、路径与计数 |
 | 目录树 | 自适应 | 吸收剩余高度；递归模式按目录层级展示 |
 | 信息面板 | 236pt 固定 | 名称、尺寸、位深、帧、色彩空间、headroom、方向、代理；EXIF 第 3 期接入 |
 | 预览 | 自适应 | 吸收窗口变化，缩放 / 平移保持不变 |
-| 胶片条 | 112pt（折叠 28pt） | 当前目录的直接图片，横向缩略图；选中项与预览同步 |
+| 胶片条 | 112pt（折叠 28pt） | 当前目录的直接图片，横向缩略图；选中项与预览同步；没有直接图片时整条隐藏 |
 
 实现要点：
 
@@ -1042,11 +1044,6 @@ struct DecodedImage {
     var metadata: ImageMetadata
 }
 
-enum FolderScope {
-    case currentFolder   // 只包含根文件夹的直接子项
-    case recursive       // 包含根文件夹及所有子目录
-}
-
 enum BrowserSortOrder {
     case name
     case modificationDate
@@ -1055,7 +1052,6 @@ enum BrowserSortOrder {
 
 struct BrowserState {
     var rootURL: URL
-    var scope: FolderScope
     var sortOrder: BrowserSortOrder
 }
 ```
@@ -1196,8 +1192,8 @@ struct BrowserState {
 
 ### 11.7 文件夹浏览测试
 
-- 当前文件夹模式：只出现直接子项图像，子目录图像不出现。
-- 递归模式：所有子目录图像出现，相对路径正确。
+- 递归扫描：所有子目录图像出现，相对路径正确。
+- 目录树：每层只出现目录（含根目录），胶片条只显示所选目录的直接图片。
 - 隐藏文件、package、符号链接、无权限目录的跳过行为。
 - 同名文件在递归模式下可区分。
 - 10k+ 文件目录的首屏时间、枚举取消、滚动流畅度。
@@ -1281,7 +1277,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 - **ad-hoc 签名足够分发**。未公证的包会带 quarantine 标记，macOS 15 起已移除「右键 → 打开」的绕过方式，用户需要去系统设置里点一次「仍要打开」；能用，但需要在 README 里写清楚。
 - **arm64 不能靠 Rosetta 兜底**。Rosetta 只做 x86_64 → arm64 的翻译，方向不可逆，所以 Intel 用户必须等 universal 版本。
 - **公证不要求沙盒，但要求 hardened runtime + Developer ID 证书**；自签证书对 Gatekeeper 无效。公证只消除警告，不影响功能，因此放在最后。
-- 若将来改变主意要上架 MAS，需要补：App Sandbox、`com.apple.security.files.user-selected.read-only`、所有持久化目录改用 security-scoped bookmark。代码里 `FolderScope` 已把「根目录」收成单一入口，改动集中在这一层。
+- 若将来改变主意要上架 MAS，需要补：App Sandbox、`com.apple.security.files.user-selected.read-only`、所有持久化目录改用 security-scoped bookmark。根目录访问已收成单一入口，将来上架再在这一层补授权。
 - 网络权限：不需要。
 
 ### 12.5 许可证
@@ -1384,7 +1380,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 模块 | 状态 | 说明 |
 |---|---|---|
 | Xcode 工程 | 完成 | Swift 5、AppKit 纯代码 UI；部署目标 macOS 15.0 |
-| 本地文件夹浏览 | 完成 | 当前文件夹 / 递归子目录两种范围 |
+| 本地文件夹浏览 | 完成 | 始终递归扫描子目录；目录树按层级展示，胶片条只显示当前目录的直接图片 |
 | 扫描规则 | 完成 | 跳过隐藏文件、package、符号链接；递归模式显示相对路径；自然排序 |
 | ImageIO 解码 | 完成 | `kCGImageSourceDecodeToHDR`；macOS 26+ 开启 `kCGComputeHDRStats` |
 | JXL 解码 | 完成 | libjxl，4 worker 线程；保留原始 PQ/HLG；全量解码后由 Core Image 缩放到最长边 8192 |
@@ -1422,7 +1418,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 
 ### 15.2 已验证
 
-- 递归扫描 `/tmp/hdrviewer-test`：当前文件夹模式 3 张，递归模式 5 张。
+- 递归扫描 `/tmp/hdrviewer-test`：5 张全部进入目录树，树里只显示目录。
 - Apple gain map JPEG：解码为 10-bit、content headroom 8.0；Core Image 输出最大线性值 4.07，确认 HDR 未被截断。
 - 4096×2731 JPEG：Metal 纹理回读 `max = 1.0, mean = 0.46`，确认纹理有实际像素。
 - JPEG EXIF orientation 1–8、HEIF orientation 8、ARW orientation 8：与 `CIImage(contentsOf:options:[.applyOrientationProperty: true])` 参考结果比对，方向一致。
@@ -1435,7 +1431,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 - 普通 JPEG 回归通过，仍走 ImageIO 路径。
 - JXL 缩略图：由 `QLThumbnailGenerator` 生成 96px 缩略图（与 `qlmanage -t` 同源），列表不再显示占位图。
 - FSEvents：向已打开目录新增 / 删除 / 修改文件都会触发重扫；只有当前查看文件的 mtime 变化时才重新解码，其他文件变更不动画面。
-- FSEvents 增量：事件只解析涉及到的路径，不再整目录枚举；当前文件夹模式的新增/删除、递归模式的新增文件、新增目录补扫、整目录删除均已验证，列表按 URL diff 增删行并保留选中项。
+- FSEvents 增量：事件只解析涉及到的路径，不再整目录枚举；新增/删除、新增目录补扫、整目录删除均已验证，列表按 URL diff 增删行并保留选中项。
 - 目录改名：递归模式下旧目录和新目录的 `fileResourceIdentifier` 相同即判定为改名，`moves=1`、零 upsert，不重新枚举子树；列表路径立即变成新路径，选中项按文件 ID 跟随，不重新解码。
 - 文件改名：走 `removals + upserts`，选中项同样按文件 ID 跟随，缩略图磁盘缓存文件数不变（key 用文件 ID），HUD 路径同步更新。
 - 目录移出/移入监视根：移出走前缀删除（选中项消失时落到下一张），移入走子树补扫。
@@ -1472,7 +1468,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 - EXR / Radiance / JP2 在 App 内实测（2048×1024 EXR、1024×512 HDR、2048×1024 JP2）：三者都进入列表，解码结果分别为 `depth=32 headroom=7.66`、`depth=16 headroom=4.24`、`depth=8 headroom=1.0`，色彩空间均为 `kCGColorSpaceExtendedLinearSRGB`（JP2 为 sRGB），纹理上传正常。
 - 三者在解码阶段都不受 `kCGImageSourceDecodeToHDR` 请求影响：EXR/HDR 的 4.0 不会被 tone map 或裁切，ImageIO 只做解码。
 - JPEG 2000 的写入受 ImageIO 限制：float 与 16-bit 输入都会被降成 8-bit sRGB（日志 `Error creating a JP2 color space: falling back to sRGB`），所以 golden 只覆盖 8-bit；外部编码器产出的 16-bit JP2 解码路径不受影响。
-- 侧边栏树：递归扫描一个含 `sub1/nested`、`sub2` 的目录，树为 4 个文件夹节点、6 张图（当前文件夹模式为 2 张、无子节点）；文件夹行 32pt、图片行 44pt，侧边栏最小宽度 240pt。
+- 侧边栏树：递归扫描一个含 `sub1/nested`、`sub2` 的目录，树为 4 个文件夹节点、6 张图；文件夹行 32pt、图片行 44pt，侧边栏最小宽度 240pt。
 - 键盘：文件夹行上 `←`/`→` 折叠展开、图片行上 `←`/`→` 切图，`↑`/`↓` 移动选中行并即时预览，`Return` 切换文件夹展开。
 - 目录树只剩目录：`tree-test`（本目录 2 张）、`sub1`（2）、`sub2`（1），头部总数 6；根目录行可直接浏览根下的图片。
 - 逐目录记忆脚本（`sub1 → d.exr → 根目录 → sub1`）结束后预览与胶片条选中都回到 `d.exr`，而不是首张 `c.heic`。
@@ -1513,7 +1509,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 - Debug/Release 均可构建；Debug 支持命令行参数：
 
 ```bash
-HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
+HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 ```
 
 ### 15.3 已修复问题
@@ -1532,6 +1528,9 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 | 递归模式子目录项显示成纯文件名 | `standardizedFileURL` 不展开 `/tmp`，和目录枚举返回的 `/private/tmp` 前缀对不上 | 相对路径直接比较真实路径，不再二次 standardize |
 | 窗口每次启动都是 900×600 | 给 `contentViewController` 赋值时窗口会收缩到视图 fitting size（即 `minSize`），而 autosave 在此之前已经设置 | 先设置 `contentViewController`，再 `setContentSize`、`center`、`setFrameUsingName` 和 `setFrameAutosaveName` |
 | 删空文件夹后残留上一张图像、提示文字看不见 | 增量路径只显示提示文本，没有清纹理；提示用的动态灰色在黑色背景上不可见 | 列表清空时先 `clear()`；图像区提示文字固定为浅色 |
+| 点击目录后方向键不切图 | 点击后键盘焦点仍在目录树，`←`/`→` 被 `NSOutlineView` 用于折叠目录 | `ImageOutlineView.mouseDown` 检测行点击（排除展开三角）后把焦点交给胶片条 |
+| 目录树失焦时选中行变黑 | source list 样式在失焦状态下把选中行画成黑底，文字不可见 | 改用 `.plain` 样式 + 自定义 `SidebarRowView`：聚焦用强调色、失焦用系统灰色，文字始终可读 |
+| 只有子目录的目录仍显示空胶片条 | 胶片条只按折叠状态控制，没有考虑当前目录没有直接图片 | `ContentContainerViewController.setFilmstripAvailable`：无直接图片时高度归零并隐藏整条 |
 | 点击文件夹不更新预览 | `outlineViewSelectionDidChange` 对文件夹直接 return，注释写的是「选中文件夹时保持当前画面不变」 | 文件夹分支改为预览 `firstImageNode`（本目录优先，其次子目录）；同时记住选中的文件夹路径，重建树后还原的是文件夹行而不是被预览的图片 |
 | 目录改名会丢选中并重新解码 | 改名被拆成「旧路径删除 + 新目录补扫」，选中项按 URL 找不到 | 扫描时记录目录的 `fileResourceIdentifier`，改名配对后按前缀迁移 URL/displayPath；选中项在 URL 失配时按文件 ID 找回 |
 | 增益图自融合静默回退 | `GainMapFusion` 的 Core Image 内核源码被误改成 `clamp(g£ain.r, ...)`，内核编译失败后 `apply` 返回 nil，自融合一直悄悄走 ImageIO | 源码恢复为 `gain.r`；内核编译失败时打印日志，把「内核不可用」与「文件没有增益图」区分开 |
@@ -1555,7 +1554,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder --recursive
 - **依赖分发**：libjxl / libultrahdr 已用源码编到 `minos 15.0` 并嵌入 `Contents/Frameworks`，App 只引用 `@rpath`，不依赖 `/opt/homebrew`。当前只编了 arm64，Release 以 ad-hoc 签名分发、未公证；Intel 用户需要先做 universal（Rosetta 不能反向翻译）。`scripts/package-release.sh` 负责构建、架构/签名校验与许可收集。
 - **浏览体验**：目录改名依赖 FSEvents 同时给出旧、新两条事件，且该目录在本次扫描时被记录过；跨卷移动会换文件 ID，退化成「删除 + 子树补扫」。缩略图磁盘缓存只支持全量清理，没有按文件夹清理的入口。
 - **浏览性能**：内存缓存总预算可配，默认「自动」= 物理内存的 1/4（限制 2–8GB），也可固定 2/4/8/16GB；约 1/4 给 `NSCache`、其余给大图 LRU。每张按 `宽×高×8` 估算，不是硬性内存上限；77MP JXL 每张约 589MB，自动 8GB 时最多约 12 张。预算调大后 RSS 会相应升高，16GB 物理内存的机器不建议选 16GB。预取窗口为前进 3 张 + 后退 1 张，最多 2 路并发；按 0.3 秒/张连续切换时仍可能短暂落后，由 Quick Look 预览兜底。JXL 无 alpha 时本想降到 3 通道省内存，但 Core Image 没有 3×half 的 `CIFormat`（`kCIFormatRGBXh` 仍是 4 通道），该优化未做。
-- **沙盒**：不启用 App Sandbox。发布形态是 GitHub 直发、不进 MAS，沙盒只会带来 bookmark 授权链路；`FolderScope` 已把根目录收成单一入口，将来上架再补。
+- **沙盒**：不启用 App Sandbox。发布形态是 GitHub 直发、不进 MAS，沙盒只会带来 bookmark 授权链路；根目录访问已收成单一入口，将来上架再补。
 - **Metal Toolchain**：当前命令行 `xcrun metal` 仍报缺失，shader 使用 `device.makeLibrary(source:)` 运行时编译；工程不依赖 `.metal` 编译阶段。
 - **扫描**：首次打开和手动刷新仍是一次性全量扫描；`ScanTask` 已支持取消，暂未做进度 UI。
 - **测试**：已有 `GainMapFusionTests`（元数据、融合数学、内核 golden 值）与 `DecodePipelineTests`（25 个用例，覆盖 PNG/JPEG/HEIC/AVIF 增益图/float TIFF/JXL/Ultra HDR/EXR/Radiance/JP2 与纹理回读）。仍未覆盖：DPX/PFM（格式尚未接入）、动画与多帧、以及 4K/8K 大图的内存峰值。

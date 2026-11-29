@@ -7,6 +7,8 @@ import AppKit
 final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NSOutlineViewDelegate {
     /// 选中目录时回调：目录 URL、该目录的直接图片（按文件名排序）、含子目录的图片总数。
     var onSelectFolder: ((URL, [ImageItem], Int) -> Void)?
+    /// 鼠标单击目录行：外层可把焦点交给胶片条，便于直接用 ←/→ 切图。
+    var onActivateFolder: (() -> Void)?
     var onTogglePlayback: (() -> Void)?
     var onPreviousFrame: (() -> Void)?
     var onNextFrame: (() -> Void)?
@@ -26,7 +28,6 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
     private var folderTree: FolderTree?
     private var rootNode: BrowserNode?
     private var rootURL: URL?
-    private var scope: FolderScope = .currentFolder
     private(set) var allItems: [ImageItem] = []
     private var expandedPaths: Set<String> = []
     private var nodeByPath: [String: BrowserNode] = [:]
@@ -74,7 +75,8 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         outlineView.addTableColumn(column)
         outlineView.outlineTableColumn = column
         outlineView.headerView = nil
-        outlineView.style = .sourceList
+        outlineView.style = .plain
+        outlineView.selectionHighlightStyle = .regular
         outlineView.rowHeight = 32
         outlineView.indentationPerLevel = 12
         outlineView.usesAlternatingRowBackgroundColors = false
@@ -85,6 +87,9 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         outlineView.autoresizesOutlineColumn = true
         outlineView.dataSource = self
         outlineView.delegate = self
+        outlineView.onRowClicked = { [weak self] in
+            self?.onActivateFolder?()
+        }
         outlineView.onTogglePlayback = { [weak self] in
             self?.onTogglePlayback?()
         }
@@ -153,13 +158,12 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
 
     // MARK: - 数据入口
 
-    func setItems(_ items: [ImageItem], root: URL, scope: FolderScope) {
-        if root != rootURL || scope != self.scope {
-            // 换了根目录或范围，旧的文件夹路径不再有意义
+    func setItems(_ items: [ImageItem], root: URL) {
+        if root != rootURL {
+            // 换了根目录，旧的文件夹路径不再有意义
             selectedFolderPath = nil
         }
         self.rootURL = root
-        self.scope = scope
         self.allItems = items
         headerCountLabel.stringValue = "\(items.count) 张"
 
@@ -173,13 +177,11 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
     }
 
     /// 增量更新：只有目录结构变化时才重建；单纯改 mtime 由胶片条刷新缩略图。
-    func applyDiff(_ newItems: [ImageItem], changedURLs: Set<URL>, root: URL, scope: FolderScope) {
-        let structureChanged = newItems.map(\.url) != allItems.map(\.url)
-            || root != rootURL
-            || scope != self.scope
+    func applyDiff(_ newItems: [ImageItem], changedURLs: Set<URL>, root: URL) {
+        let structureChanged = newItems.map(\.url) != allItems.map(\.url) || root != rootURL
         guard structureChanged else { return }
 
-        setItems(newItems, root: root, scope: scope)
+        setItems(newItems, root: root)
     }
 
     func beginScanning() {
@@ -223,6 +225,48 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
     }
 
     #if DEBUG
+    /// 调试用：在目录行中间模拟一次鼠标点击（走真实的 mouseDown → 焦点交接链路）。
+    func debugClickFolder(titled title: String) {
+        guard let node = nodeByPath.values.first(where: { $0.title == title }),
+              let window = view.window
+        else { return }
+        let row = outlineView.row(forItem: node)
+        guard row >= 0 else { return }
+
+        var rect = outlineView.rect(ofRow: row)
+        // 点在行的中间偏右，避开展开三角
+        rect.origin.x += rect.width * 0.55
+        rect.origin.y += rect.height / 2
+        rect.size = NSSize(width: 1, height: 1)
+
+        let point = outlineView.convert(rect.origin, to: nil)
+        guard let down = NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: point,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: 1
+        ), let up = NSEvent.mouseEvent(
+            with: .leftMouseUp,
+            location: point,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime + 0.05,
+            windowNumber: window.windowNumber,
+            context: nil,
+            eventNumber: 1,
+            clickCount: 1,
+            pressure: 0
+        ) else { return }
+
+        // NSOutlineView.mouseDown 会进入跟踪循环等待 mouseUp，先把抬起事件排到队列里
+        NSApp.postEvent(up, atStart: true)
+        outlineView.mouseDown(with: down)
+    }
+
     /// 调试用：按标题选中目录，便于脚本化检查胶片条。
     func debugSelectFolder(titled title: String) {
         guard let node = nodeByPath.values.first(where: { $0.title == title }) else { return }
@@ -244,7 +288,7 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         let savedExpanded = expandedPaths
         let scrollOrigin = scrollView.contentView.bounds.origin
 
-        let tree = BrowserTreeBuilder.build(items: allItems, root: root, scope: scope)
+        let tree = BrowserTreeBuilder.build(items: allItems, root: root)
         folderTree = tree
         rootNode = tree.rootNode
         indexNodes(tree.rootNode)
@@ -347,6 +391,10 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
 
     // MARK: - NSOutlineViewDelegate
 
+    func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
+        SidebarRowView()
+    }
+
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         guard let node = item as? BrowserNode else { return nil }
         let cell = (outlineView.makeView(withIdentifier: FolderCellView.identifier, owner: self) as? FolderCellView)
@@ -372,5 +420,28 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
 
     private func hideEmptyState() {
         emptyStateStack.isHidden = true
+    }
+}
+
+/// 侧边栏行：失焦时用系统灰色选中，避免默认样式在 source list 下画成黑底。
+private final class SidebarRowView: NSTableRowView {
+    override var interiorBackgroundStyle: NSView.BackgroundStyle {
+        isSelected && isEmphasized ? .emphasized : .normal
+    }
+
+    override func drawBackground(in dirtyRect: NSRect) {
+        // 行背景交给侧边栏材质
+    }
+
+    override func drawSelection(in dirtyRect: NSRect) {
+        guard isSelected else { return }
+
+        let rect = bounds.insetBy(dx: 4, dy: 1)
+        let path = NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6)
+        let color = isEmphasized
+            ? NSColor.controlAccentColor
+            : NSColor.unemphasizedSelectedContentBackgroundColor
+        color.setFill()
+        path.fill()
     }
 }

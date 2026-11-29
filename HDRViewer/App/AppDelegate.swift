@@ -9,13 +9,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         buildMenu(openFolderTarget: controller)
         controller.showWindow(nil)
 
-        // 命令行传目录：`HDRViewer.app/Contents/MacOS/HDRViewer ~/Pictures [--recursive]`
+        // 命令行传目录：`HDRViewer.app/Contents/MacOS/HDRViewer ~/Pictures`
         // Release 版同样生效，便于脚本化冒烟与打包后验证。
         let arguments = Array(CommandLine.arguments.dropFirst())
         if let path = arguments.first, !path.hasPrefix("-") {
-            if arguments.contains("--recursive") {
-                controller.setScope(.recursive)
-            }
             controller.openFolder(at: URL(fileURLWithPath: path))
         }
 
@@ -50,6 +47,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         controller.selectFolder(titled: String(step.dropFirst("folder:".count)))
                     } else if step.hasPrefix("image:") {
                         controller.selectImage(named: String(step.dropFirst("image:".count)))
+                    } else if step.hasPrefix("click:") {
+                        controller.clickFolder(titled: String(step.dropFirst("click:".count)))
+                    } else if step == "right" {
+                        controller.sendArrowKey(forward: true)
+                    } else if step == "left" {
+                        controller.sendArrowKey(forward: false)
                     }
                 }
             }

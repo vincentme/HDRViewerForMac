@@ -214,6 +214,12 @@ final class FilmstripViewController: NSViewController {
         return images[index]
     }
 
+    /// 把键盘焦点交给胶片条，随后 ←/→ 可直接切图。
+    func focus() {
+        guard !images.isEmpty else { return }
+        view.window?.makeFirstResponder(collectionView)
+    }
+
     func setCollapsed(_ collapsed: Bool) {
         isCollapsed = collapsed
         subtitleLabel.isHidden = collapsed

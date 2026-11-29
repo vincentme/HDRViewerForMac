@@ -12,6 +12,8 @@ final class ContentContainerViewController: NSViewController {
     private let filmstripViewController: FilmstripViewController
     private var filmstripHeightConstraint: NSLayoutConstraint?
 
+    /// 当前目录有没有直接图片；没有时整条隐藏，把高度让给预览。
+    private(set) var isFilmstripAvailable = true
     private(set) var isFilmstripCollapsed = false
 
     init(imageViewController: ImageViewController, filmstripViewController: FilmstripViewController) {
@@ -59,13 +61,36 @@ final class ContentContainerViewController: NSViewController {
         }
     }
 
+    /// 目录没有直接图片时隐藏胶片条，有图片时按上次的折叠状态恢复。
+    func setFilmstripAvailable(_ available: Bool) {
+        guard isFilmstripAvailable != available else { return }
+        isFilmstripAvailable = available
+        filmstripViewController.view.isHidden = !available
+        applyFilmstripHeight(animated: false)
+    }
+
     func toggleFilmstrip() {
+        guard isFilmstripAvailable else { return }
         isFilmstripCollapsed.toggle()
         filmstripViewController.setCollapsed(isFilmstripCollapsed)
-        filmstripHeightConstraint?.constant = isFilmstripCollapsed
-            ? Self.collapsedHeight
-            : Self.filmstripHeight
+        applyFilmstripHeight(animated: true)
+    }
 
+    private func applyFilmstripHeight(animated: Bool) {
+        let height: CGFloat
+        if !isFilmstripAvailable {
+            height = 0
+        } else if isFilmstripCollapsed {
+            height = Self.collapsedHeight
+        } else {
+            height = Self.filmstripHeight
+        }
+        filmstripHeightConstraint?.constant = height
+
+        guard animated else {
+            view.layoutSubtreeIfNeeded()
+            return
+        }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.16
             context.allowsImplicitAnimation = true

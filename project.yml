@@ -115,7 +115,6 @@ targets:
       - path: HDRViewer/Model/FrameAnimation.swift
       - path: HDRViewer/Model/AnimationPlayer.swift
       - path: HDRViewer/Model/ImageItem.swift
-      - path: HDRViewer/Model/FolderScope.swift
       - path: HDRViewer/UI/BrowserNode.swift
       - path: HDRViewer/UI/BrowserViewController.swift
       - path: HDRViewer/UI/ImageOutlineView.swift
@@ -126,7 +125,6 @@ targets:
       - path: HDRViewer/Model/FrameAnimation.swift
       - path: HDRViewer/Model/AnimationPlayer.swift
       - path: HDRViewer/Model/ImageItem.swift
-      - path: HDRViewer/Model/FolderScope.swift
       - path: HDRViewer/UI/BrowserNode.swift
       - path: HDRViewer/Rendering/GainMapFusion.swift
       - path: HDRViewer/Rendering/ToneMapPipeline.swift

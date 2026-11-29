@@ -61,14 +61,14 @@ struct FolderTree {
 enum BrowserTreeBuilder {
     /// 把扁平文件列表组装成「只含文件夹」的树，并按目录归集直接图片。
     /// 排序：同一层按名称本地化比较，与 Finder 一致。
-    static func build(items: [ImageItem], root: URL, scope: FolderScope) -> FolderTree {
+    static func build(items: [ImageItem], root: URL) -> FolderTree {
         let rootTitle = root.lastPathComponent.isEmpty ? root.path : root.lastPathComponent
         let rootNode = BrowserNode(folderURL: root, title: rootTitle)
         var nodes: [String: BrowserNode] = ["": rootNode]
         var direct: [URL: [ImageItem]] = [root: []]
 
         for item in items {
-            let components = relativeComponents(for: item, scope: scope)
+            let components = item.displayPath.split(separator: "/").map(String.init)
             guard components.last != nil else { continue }
 
             var parent = rootNode
@@ -99,15 +99,6 @@ enum BrowserTreeBuilder {
         sortRecursively(rootNode)
         countImages(rootNode, direct: direct)
         return FolderTree(rootNode: rootNode, directImages: direct)
-    }
-
-    private static func relativeComponents(for item: ImageItem, scope: FolderScope) -> [String] {
-        switch scope {
-        case .currentFolder:
-            return [item.displayPath]
-        case .recursive:
-            return item.displayPath.split(separator: "/").map(String.init)
-        }
     }
 
     private static func sortRecursively(_ node: BrowserNode) {

@@ -56,7 +56,7 @@ final class FolderScanner {
     private var directoryIDs: [String: Data] = [:]
     private var directoryRootPath: String?
 
-    func scan(root: URL, scope: FolderScope, completion: @escaping (ScanResult) -> Void) -> ScanTask {
+    func scan(root: URL, completion: @escaping (ScanResult) -> Void) -> ScanTask {
         let task = ScanTask()
 
         queue.async {
@@ -69,58 +69,40 @@ final class FolderScanner {
 
             let fileManager = FileManager.default
 
-            switch scope {
-            case .currentFolder:
-                let urls = (try? fileManager.contentsOfDirectory(
-                    at: rootURL,
-                    includingPropertiesForKeys: Array(keys),
-                    options: [.skipsHiddenFiles]
-                )) ?? []
+            if let rootID = (try? rootURL.resourceValues(forKeys: [.fileResourceIdentifierKey]))?
+                .fileResourceIdentifier as? Data {
+                directories[rootPath] = rootID
+            }
 
-                for url in urls {
-                    if task.isCancelled { break }
-                    let values = try? url.resourceValues(forKeys: keys)
-                    if let item = self.makeItem(for: url, values: values, rootPath: rootPath, scope: scope) {
-                        items.append(item)
-                    }
+            let enumerator = fileManager.enumerator(
+                at: rootURL,
+                includingPropertiesForKeys: Array(keys),
+                options: [.skipsHiddenFiles, .skipsPackageDescendants],
+                errorHandler: { _, _ in
+                    skipped += 1
+                    return true
+                }
+            )
+
+            while let url = enumerator?.nextObject() as? URL {
+                if task.isCancelled { break }
+
+                guard let values = try? url.resourceValues(forKeys: keys) else { continue }
+
+                if values.isSymbolicLink == true {
+                    enumerator?.skipDescendants()
+                    continue
                 }
 
-            case .recursive:
-                if let rootID = (try? rootURL.resourceValues(forKeys: [.fileResourceIdentifierKey]))?
-                    .fileResourceIdentifier as? Data {
-                    directories[rootPath] = rootID
+                if values.isDirectory == true {
+                    if let fileID = values.fileResourceIdentifier as? Data {
+                        directories[url.path] = fileID
+                    }
+                    continue
                 }
 
-                let enumerator = fileManager.enumerator(
-                    at: rootURL,
-                    includingPropertiesForKeys: Array(keys),
-                    options: [.skipsHiddenFiles, .skipsPackageDescendants],
-                    errorHandler: { _, _ in
-                        skipped += 1
-                        return true
-                    }
-                )
-
-                while let url = enumerator?.nextObject() as? URL {
-                    if task.isCancelled { break }
-
-                    guard let values = try? url.resourceValues(forKeys: keys) else { continue }
-
-                    if values.isSymbolicLink == true {
-                        enumerator?.skipDescendants()
-                        continue
-                    }
-
-                    if values.isDirectory == true {
-                        if let fileID = values.fileResourceIdentifier as? Data {
-                            directories[url.path] = fileID
-                        }
-                        continue
-                    }
-
-                    if let item = self.makeItem(for: url, values: values, rootPath: rootPath, scope: scope) {
-                        items.append(item)
-                    }
+                if let item = self.makeItem(for: url, values: values, rootPath: rootPath) {
+                    items.append(item)
                 }
             }
 
@@ -140,7 +122,7 @@ final class FolderScanner {
     }
 
     /// 只处理事件涉及到的路径，不再遍历整个目录。
-    func diff(paths: [String], root: URL, scope: FolderScope, completion: @escaping (FolderDiff) -> Void) {
+    func diff(paths: [String], root: URL, completion: @escaping (FolderDiff) -> Void) {
         queue.async {
             let rootURL = Self.canonicalRoot(root)
             let rootPath = rootURL.path
@@ -171,13 +153,13 @@ final class FolderScanner {
                 }
 
                 if values.isDirectory == true {
-                    // 当前文件夹模式不列出子目录内容；递归模式补扫或识别改名。
-                    guard scope == .recursive, values.isSymbolicLink != true else { continue }
+                    // 递归扫描：补扫新目录或识别目录改名。
+                    guard values.isSymbolicLink != true else { continue }
                     addedDirectories.append((url, values.fileResourceIdentifier as? Data))
                     continue
                 }
 
-                if let item = self.makeItem(for: url, values: values, rootPath: rootPath, scope: scope) {
+                if let item = self.makeItem(for: url, values: values, rootPath: rootPath) {
                     result.upserts.append(item)
                 } else {
                     result.removals.insert(url)
@@ -186,7 +168,7 @@ final class FolderScanner {
 
             // 目录改名：旧目录和新目录的 fileID 相同，直接迁移前缀，不重新枚举子树。
             var remainingDirectories = addedDirectories
-            if scope == .recursive, self.directoryRootPath == rootPath {
+            if self.directoryRootPath == rootPath {
                 var consumedGone = Set<String>()
                 remainingDirectories = []
 
@@ -229,7 +211,6 @@ final class FolderScanner {
                 result.upserts.append(contentsOf: self.scanSubtree(
                     added.url,
                     rootPath: rootPath,
-                    scope: scope,
                     directoryIDs: &directoryIDs
                 ))
             }
@@ -269,14 +250,13 @@ final class FolderScanner {
     private func makeItem(
         for url: URL,
         values: URLResourceValues?,
-        rootPath: String,
-        scope: FolderScope
+        rootPath: String
     ) -> ImageItem? {
         guard let values else { return nil }
         guard values.isSymbolicLink != true, values.isRegularFile == true else { return nil }
         guard FormatRegistry.isSupported(url: url) else { return nil }
 
-        let displayPath = scope == .recursive ? relativePath(for: url, rootPath: rootPath) : url.lastPathComponent
+        let displayPath = relativePath(for: url, rootPath: rootPath)
         return ImageItem(
             url: url,
             displayPath: displayPath,
@@ -296,7 +276,6 @@ final class FolderScanner {
     private func scanSubtree(
         _ directory: URL,
         rootPath: String,
-        scope: FolderScope,
         directoryIDs: inout [String: Data]
     ) -> [ImageItem] {
         let fileManager = FileManager.default
@@ -330,7 +309,7 @@ final class FolderScanner {
                 continue
             }
 
-            if let item = makeItem(for: url, values: values, rootPath: rootPath, scope: scope) {
+            if let item = makeItem(for: url, values: values, rootPath: rootPath) {
                 items.append(item)
             }
         }

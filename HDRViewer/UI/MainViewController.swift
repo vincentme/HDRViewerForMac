@@ -31,12 +31,6 @@ final class MainViewController: NSViewController {
     private let openButton = NSButton(title: "打开文件夹", target: nil, action: nil)
     private let recentButton = NSPopUpButton(frame: .zero, pullsDown: true)
     private let refreshButton = NSButton(title: "刷新", target: nil, action: nil)
-    private let scopeControl = NSSegmentedControl(
-        labels: ["当前文件夹", "包含子目录"],
-        trackingMode: .selectOne,
-        target: nil,
-        action: nil
-    )
     private let pathLabel = NSTextField(labelWithString: "未选择文件夹")
     private let statusLabel = NSTextField(labelWithString: "")
 
@@ -47,7 +41,6 @@ final class MainViewController: NSViewController {
     private var lastSkippedCount = 0
     private var statusResetWorkItem: DispatchWorkItem?
     private var rootURL: URL?
-    private var scope: FolderScope = .currentFolder
     private(set) var showsDebugInfo = UserDefaults.standard.bool(forKey: "HDRViewer.showDebugInfo")
 
     override func loadView() {
@@ -84,10 +77,6 @@ final class MainViewController: NSViewController {
         recentButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 96).isActive = true
         rebuildRecentMenu()
 
-        scopeControl.selectedSegment = 0
-        scopeControl.target = self
-        scopeControl.action = #selector(scopeChanged(_:))
-
         pathLabel.textColor = .secondaryLabelColor
         pathLabel.lineBreakMode = .byTruncatingMiddle
         pathLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -100,7 +89,7 @@ final class MainViewController: NSViewController {
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        let stack = NSStackView(views: [openButton, recentButton, refreshButton, scopeControl, pathLabel, spacer, statusLabel])
+        let stack = NSStackView(views: [openButton, recentButton, refreshButton, pathLabel, spacer, statusLabel])
         stack.orientation = .horizontal
         stack.alignment = .centerY
         stack.spacing = 10
@@ -148,6 +137,9 @@ final class MainViewController: NSViewController {
         browserViewController.onSelectFolder = { [weak self] url, images, total in
             self?.folderDidChange(url, images: images, descendantCount: total)
         }
+        browserViewController.onActivateFolder = { [weak self] in
+            self?.filmstripViewController.focus()
+        }
         filmstripViewController.onSelectImage = { [weak self] item in
             self?.showImage(item)
         }
@@ -178,6 +170,8 @@ final class MainViewController: NSViewController {
         }
         imageViewController.setDebugInfoVisible(showsDebugInfo)
         imageViewController.clear()
+        contentContainer.setFilmstripAvailable(false)
+        contentContainer.setFilmstripAvailable(false)
     }
 
     deinit {
@@ -351,6 +345,12 @@ final class MainViewController: NSViewController {
         browserViewController.debugSelectFolder(titled: title)
     }
 
+    /// 调试用：模拟一次目录行点击。
+    func debugClickFolder(titled title: String) {
+        NSLog("[HDRViewer] uiScript click \(title)")
+        browserViewController.debugClickFolder(titled: title)
+    }
+
     /// 调试用：按文件名选中当前目录里的一张图。
     func debugSelectImage(named name: String) {
         NSLog("[HDRViewer] uiScript image \(name) candidates=\(currentFolderItems.map { $0.url.lastPathComponent })")
@@ -372,19 +372,6 @@ final class MainViewController: NSViewController {
         filmstripViewController.selectRelative(offset: 1)
     }
 
-    @objc private func scopeChanged(_ sender: NSSegmentedControl) {
-        setScope(FolderScope(rawValue: sender.selectedSegment) ?? .currentFolder)
-    }
-
-    func setScope(_ newScope: FolderScope) {
-        loadViewIfNeeded()
-        scope = newScope
-        scopeControl.selectedSegment = newScope.rawValue
-        if rootURL != nil {
-            startScan()
-        }
-    }
-
     private func startScan(preserveSelection: Bool = true) {
         guard let rootURL else { return }
 
@@ -397,6 +384,7 @@ final class MainViewController: NSViewController {
         if !preserveSelection {
             browserViewController.clear()
             filmstripViewController.clear()
+            contentContainer.setFilmstripAvailable(false)
             currentFolderURL = nil
             currentFolderItems = []
             currentImage = nil
@@ -405,16 +393,16 @@ final class MainViewController: NSViewController {
         }
         browserViewController.beginScanning()
         statusLabel.stringValue = "扫描中…"
-        NSLog("[HDRViewer] scan \(rootURL.path) mode=\(scope == .currentFolder ? "current" : "recursive")")
+        NSLog("[HDRViewer] scan \(rootURL.path)")
 
         isScanning = true
-        scanTask = scanner.scan(root: rootURL, scope: scope) { [weak self] result in
+        scanTask = scanner.scan(root: rootURL) { [weak self] result in
             guard let self, self.scanGeneration == generation else { return }
 
             self.isScanning = false
             self.lastSkippedCount = result.skippedCount
             NSLog("[HDRViewer] scan done items=\(result.items.count) skipped=\(result.skippedCount)")
-            self.browserViewController.setItems(result.items, root: rootURL, scope: scope)
+            self.browserViewController.setItems(result.items, root: rootURL)
             self.updateStatus(count: result.items.count)
 
             // setItems 会重建目录树并回调 folderDidChange，
@@ -470,7 +458,7 @@ final class MainViewController: NSViewController {
         let generation = scanGeneration
         NSLog("[HDRViewer] FSEvents diff events=\(change.paths.count)")
 
-        scanner.diff(paths: change.paths, root: rootURL, scope: scope) { [weak self] diff in
+        scanner.diff(paths: change.paths, root: rootURL) { [weak self] diff in
             guard let self, self.scanGeneration == generation else { return }
             self.apply(diff)
         }
@@ -532,7 +520,7 @@ final class MainViewController: NSViewController {
 
         NSLog("[HDRViewer] diff applied items=\(newItems.count) removals=\(diff.removals.count) prefixes=\(diff.removedDirectoryPrefixes.count) moves=\(diff.moves.count) upserts=\(diff.upserts.count)")
 
-        browserViewController.applyDiff(newItems, changedURLs: changedURLs, root: rootURL, scope: scope)
+        browserViewController.applyDiff(newItems, changedURLs: changedURLs, root: rootURL)
         updateStatus(count: newItems.count)
     }
 
@@ -547,6 +535,10 @@ final class MainViewController: NSViewController {
         let emptyHint = descendantCount > 0
             ? "本目录没有直接图片，\(descendantCount) 张在子目录"
             : "这个目录没有图片"
+
+        contentContainer.setFilmstripAvailable(!images.isEmpty)
+
+        contentContainer.setFilmstripAvailable(!images.isEmpty)
 
         let preferred = folderMemory.preferredImage(in: url, from: images)
         filmstripViewController.configure(

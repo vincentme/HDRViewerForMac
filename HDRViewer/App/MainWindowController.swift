@@ -38,10 +38,6 @@ final class MainWindowController: NSWindowController {
         mainViewController.openFolder(at: url)
     }
 
-    func setScope(_ scope: FolderScope) {
-        mainViewController.setScope(scope)
-    }
-
     #if DEBUG
     /// 调试用：指定窗口内容尺寸，便于在不同窗口大小下检查布局。
     func setWindowContentSize(_ size: NSSize) {
@@ -57,6 +53,32 @@ final class MainWindowController: NSWindowController {
     /// 调试用：按文件名选中当前目录里的一张图。
     func selectImage(named name: String) {
         mainViewController.debugSelectImage(named: name)
+    }
+
+    /// 调试用：模拟点击目录行。
+    func clickFolder(titled title: String) {
+        mainViewController.debugClickFolder(titled: title)
+    }
+
+    /// 调试用：给当前窗口注入一次方向键。
+    func sendArrowKey(forward: Bool) {
+        guard let window, window.isKeyWindow else { return }
+        let keyCode: UInt16 = forward ? 124 : 123
+        let scalar = forward ? NSRightArrowFunctionKey : NSLeftArrowFunctionKey
+        let chars = String(UnicodeScalar(UInt32(scalar))!)
+        guard let event = NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            characters: chars,
+            charactersIgnoringModifiers: chars,
+            isARepeat: false,
+            keyCode: keyCode
+        ) else { return }
+        window.sendEvent(event)
     }
 
     /// 把窗口内容渲染成 PNG（Metal 视图会是黑底，其余界面正常）。

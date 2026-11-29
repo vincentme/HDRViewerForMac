@@ -34,8 +34,7 @@ final class BrowserFolderSelectionTests: XCTestCase {
                 item("sub/nested/d.jxl"),
                 item("sub2/e.gif")
             ],
-            root: root,
-            scope: .recursive
+            root: root
         )
 
         XCTAssertEqual(received.count, 1)
@@ -62,8 +61,7 @@ final class BrowserFolderSelectionTests: XCTestCase {
                 item("sub/nested/d.jxl"),
                 item("sub2/e.gif")
             ],
-            root: root,
-            scope: .recursive
+            root: root
         )
 
         controller.selectFolder(at: root.appendingPathComponent("sub", isDirectory: true))
@@ -85,10 +83,17 @@ final class BrowserFolderSelectionTests: XCTestCase {
             received.append(url.lastPathComponent)
         }
 
-        controller.setItems([item("a.png"), item("sub/c.heic")], root: root, scope: .recursive)
+        controller.setItems([item("a.png"), item("sub/c.heic")], root: root)
         controller.selectFolder(at: root.appendingPathComponent("sub", isDirectory: true))
-        controller.setItems([item("a.png")], root: root, scope: .currentFolder)
 
-        XCTAssertEqual(received, ["tree-root", "sub", "tree-root"], "换范围后回到根目录")
+        let otherRoot = URL(fileURLWithPath: "/tmp/other-root")
+        controller.setItems(
+            [ImageItem(url: otherRoot.appendingPathComponent("x.png"), displayPath: "x.png",
+                       modificationDate: nil, fileID: nil)],
+            root: otherRoot
+        )
+
+        XCTAssertEqual(received, ["tree-root", "sub", "other-root"], "换根目录后回到新根")
+        XCTAssertEqual(controller.selectedFolderURL, otherRoot)
     }
 }

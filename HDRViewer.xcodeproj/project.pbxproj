@@ -27,10 +27,8 @@
 		40764F808DA87B9133404CAA /* InteractiveMTKView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1B89732BF774583BFE10BDD /* InteractiveMTKView.swift */; };
 		4099CF37DF5F897BD0B6334D /* RawImageDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A6D6E045F8C6FA3504BE787 /* RawImageDecoder.swift */; };
 		4186BFA1D809BE1BA9E44C49 /* AnimationDecodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 953A4D9A7884D23E4DEBA10B /* AnimationDecodeTests.swift */; };
-		49E020F350AF3941AB26F5CD /* FolderScope.swift in Sources */ = {isa = PBXBuildFile; fileRef = 367C16B3C613F2F765D5923E /* FolderScope.swift */; };
 		4A4374292A57A49888BACA82 /* BrowserNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E16BC5FBEA99D09A1587FBD /* BrowserNode.swift */; };
 		4AE3FD3FD6C940D64C4E8818 /* ImageOutlineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E6ADF80790C3D6F46E9FAFF /* ImageOutlineView.swift */; };
-		4F534DAA928FF2A67DB33B01 /* FolderScope.swift in Sources */ = {isa = PBXBuildFile; fileRef = 367C16B3C613F2F765D5923E /* FolderScope.swift */; };
 		5143B00885E7E0CE4C88C9EE /* FormatRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E21709C34F1DEF36AB3CE4 /* FormatRegistry.swift */; };
 		53D7FC416C3D5DB11499FC66 /* FormatRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E21709C34F1DEF36AB3CE4 /* FormatRegistry.swift */; };
 		56AB161698CB2C0285A1D22F /* FolderScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = B48082432F7995507599A4A4 /* FolderScanner.swift */; };
@@ -93,7 +91,6 @@
 		31530BF22142B8BD4EA59681 /* MetadataHUDView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataHUDView.swift; sourceTree = "<group>"; };
 		31809D2847CEA5715014CEFF /* ImageRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageRenderer.swift; sourceTree = "<group>"; };
 		33500D7F1E512D70D89B3D36 /* ContentContainerViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentContainerViewController.swift; sourceTree = "<group>"; };
-		367C16B3C613F2F765D5923E /* FolderScope.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderScope.swift; sourceTree = "<group>"; };
 		3761E06A91C26BBE26220111 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		38D3082C01F3A5B227583C5D /* HDRViewer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HDRViewer.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4B0F05B04B16068B5C0E0D35 /* ThumbnailProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailProvider.swift; sourceTree = "<group>"; };
@@ -167,7 +164,6 @@
 			children = (
 				D90EE8B6B52992571A8B277C /* AnimationPlayer.swift */,
 				056488EA5F469E6351619878 /* FolderMemory.swift */,
-				367C16B3C613F2F765D5923E /* FolderScope.swift */,
 				E8570C3B409B059F1EB5BB0E /* FrameAnimation.swift */,
 				8AC281AA24E236147DB88019 /* ImageItem.swift */,
 				A1EE0EF4296EF0A46191C67B /* ImageMetadata.swift */,
@@ -403,7 +399,6 @@
 				D663C6C0BE87854AE8F0D85D /* FolderCellView.swift in Sources */,
 				B923B7192CFDF0B40B73BD8A /* FolderMemory.swift in Sources */,
 				02D16823A3355B4037B3E8AF /* FolderMemoryTests.swift in Sources */,
-				4F534DAA928FF2A67DB33B01 /* FolderScope.swift in Sources */,
 				53D7FC416C3D5DB11499FC66 /* FormatRegistry.swift in Sources */,
 				E80D40C336D2521FBC1C0CB9 /* FrameAnimation.swift in Sources */,
 				94FD7316AFE058652E835DBA /* FrameProvider.swift in Sources */,
@@ -440,7 +435,6 @@
 				9CF7D75D4EB4C0C3D10087A5 /* FolderCellView.swift in Sources */,
 				25F4CF70F96356092A2509D5 /* FolderMemory.swift in Sources */,
 				56AB161698CB2C0285A1D22F /* FolderScanner.swift in Sources */,
-				49E020F350AF3941AB26F5CD /* FolderScope.swift in Sources */,
 				34C695EDF388BC61D78C3432 /* FolderWatcher.swift in Sources */,
 				5143B00885E7E0CE4C88C9EE /* FormatRegistry.swift in Sources */,
 				2D798ABE1BC570B68A508D0F /* FrameAnimation.swift in Sources */,
