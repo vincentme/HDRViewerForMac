@@ -1610,6 +1610,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 | 网格左右键一次跳两张 | `ViewCommandRouter` 和网格 keyDown 各处理了一次方向键 | 路由只负责把焦点交给网格；方向键由网格 keyDown 处理一次 |
 | 默认侧栏过宽 | 侧栏吸收了窗口多余空间，空状态副标题的单行宽度也参与 fitting width | 侧栏 `holdingPriority` 提高、内容 / 检查器降低；空状态限宽；侧栏范围 220–360、默认 220 |
 | 单张模式上下键切目录与网格方向键混淆 | 目录树默认响应普通上下键 | 普通 ↑/↓ 禁用；`⌥↑`/`⌥↓` 作为显式键盘入口，目录仍可用鼠标或搜索框定位 |
+| 触控板捏合缩放的中心不在光标处 | `InteractiveMTKView` 默认是 AppKit 的 y-up 坐标，而 `ImageRenderer.anchoredPan` 的锚点数学按 y-down 计算；竖向锚点被镜像，fit 模式的底部让位还放大了偏差。另外 `locationInWindow` 只保证对鼠标事件有效，magnify 是手势事件 | 在 `InteractiveMTKView.zoomAnchor` 的统一边界把视图点转成 y-down；magnify 使用 `NSEvent.mouseLocation` 转窗口坐标，确保围绕当前光标；新增 `InteractiveMTKViewTests` 锁住转换方向 |
 | 切换 Gain map 自融合后画面不变 | 解码缓存 key 不包含融合开关，重新加载会命中旧缓存 | 切换后先清空解码缓存，再重新解码当前图 |
 | 只有子目录的目录仍显示空胶片条 | 胶片条只按折叠状态控制，没有考虑当前目录没有直接图片 | `ContentContainerViewController.setFilmstripAvailable`：无直接图片时高度归零并隐藏整条 |
 | 点击文件夹不更新预览 | `outlineViewSelectionDidChange` 对文件夹直接 return，注释写的是「选中文件夹时保持当前画面不变」 | 文件夹分支改为预览 `firstImageNode`（本目录优先，其次子目录）；同时记住选中的文件夹路径，重建树后还原的是文件夹行而不是被预览的图片 |

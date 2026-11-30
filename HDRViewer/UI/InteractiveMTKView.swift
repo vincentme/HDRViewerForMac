@@ -18,18 +18,38 @@ final class InteractiveMTKView: MTKView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        let location = convert(event.locationInWindow, from: nil)
         // 触控板双指滚动用于平移，鼠标滚轮用于缩放（围绕指针位置）。
         if event.hasPreciseScrollingDeltas {
             onPan?(CGSize(width: event.scrollingDeltaX, height: -event.scrollingDeltaY))
         } else {
             let raw = exp(Double(event.scrollingDeltaY) * 0.05)
-            onZoom?(CGFloat(min(max(raw, 0.5), 2.0)), location)
+            onZoom?(CGFloat(min(max(raw, 0.5), 2.0)), zoomAnchor(for: event))
         }
     }
 
     override func magnify(with event: NSEvent) {
-        onZoom?(max(0.2, 1.0 + event.magnification), convert(event.locationInWindow, from: nil))
+        onZoom?(max(0.2, 1.0 + event.magnification), zoomAnchor(for: event))
+    }
+
+    /// AppKit 视图默认 y 向上，而 `ImageRenderer.anchoredPan` 按 y 向下
+    /// 的视图坐标计算；在事件边界统一转成 y-down。
+    ///
+    /// `locationInWindow` 只保证对鼠标事件有效；magnify 是手势事件，
+    /// 因此这里读取当前鼠标位置，保证捏合中心就是光标。
+    func zoomAnchor(for event: NSEvent) -> CGPoint {
+        let windowPoint: CGPoint
+        if event.type == .magnify, let window {
+            windowPoint = window.convertPoint(fromScreen: NSEvent.mouseLocation)
+        } else {
+            windowPoint = event.locationInWindow
+        }
+        return viewAnchor(fromWindowPoint: windowPoint)
+    }
+
+    func viewAnchor(fromWindowPoint point: CGPoint) -> CGPoint {
+        let point = convert(point, from: nil)
+        guard !isFlipped else { return point }
+        return CGPoint(x: point.x, y: bounds.height - point.y)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -48,6 +68,8 @@ final class InteractiveMTKView: MTKView {
     override func mouseDragged(with event: NSEvent) {
         guard let lastDragPoint else { return }
 
+        // 平移使用 AppKit 原生的 y-up：向上拖动得到正的 panOffset.y，
+        // 与 shader 的 NDC y 方向一致。
         let current = convert(event.locationInWindow, from: nil)
         onPan?(CGSize(
             width: current.x - lastDragPoint.x,

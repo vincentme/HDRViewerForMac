@@ -140,6 +140,7 @@ targets:
       - path: HDRViewer/Rendering/GainMapFusion.swift
       - path: HDRViewer/Rendering/ToneMapPipeline.swift
       - path: HDRViewer/Rendering/ImageRenderer.swift
+      - path: HDRViewer/UI/InteractiveMTKView.swift
       - path: HDRViewer/Model/ImageMetadata.swift
       - path: HDRViewer/Model/ImageMetadataBuilder.swift
       - path: HDRViewer/Model/ExifSummary.swift
