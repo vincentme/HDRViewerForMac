@@ -13,6 +13,8 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
     private let collapseButton = NSButton()
 
     private var isCollapsed = false
+    /// 视图隐藏 / 折叠时收到选中变化，等重新可见后再滚动。
+    private var pendingRevealIndex: Int?
 
     override func loadView() {
         view = NSView()
@@ -142,6 +144,7 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
         )
         updateLayoutMetrics()
         updateCollectionFrame()
+        revealPendingSelectionIfPossible()
     }
 
     // MARK: - 数据入口
@@ -172,12 +175,61 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
         .nearestHorizontalEdge
     }
 
+    /// `selectItems` 的滚动参数在手动管理 frame 的 collection view 上不生效，
+    /// 这里按布局属性直接滚动 clip；隐藏 / 折叠时先记下索引，等可见再滚。
+    override func revealSelection(_ index: Int) {
+        pendingRevealIndex = index
+        revealPendingSelectionIfPossible()
+    }
+
+    /// 从 zen / 折叠恢复、或进入网格时把当前选中项滚进可视区。
+    func revealCurrentSelection() {
+        if let index = collectionView.selectionIndexPaths.first?.item {
+            pendingRevealIndex = index
+        }
+        revealPendingSelectionIfPossible()
+    }
+
     func setCollapsed(_ collapsed: Bool) {
         isCollapsed = collapsed
         subtitleLabel.isHidden = collapsed
         scrollView.isHidden = collapsed
         updateHintVisibility()
         updateCollapseButton(collapsed: collapsed)
+        if !collapsed { revealCurrentSelection() }
+    }
+
+    private func revealPendingSelectionIfPossible() {
+        guard let index = pendingRevealIndex,
+              !view.isHidden,
+              !scrollView.isHidden,
+              view.window != nil,
+              scrollView.contentView.bounds.width > 0,
+              scrollView.contentView.bounds.height > 0,
+              let attrs = collectionView.layoutAttributesForItem(
+                  at: IndexPath(item: index, section: 0)
+              )
+        else { return }
+
+        let clip = scrollView.contentView
+        let currentX = clip.bounds.origin.x
+        let visibleWidth = clip.bounds.width
+        let margin: CGFloat = 8
+        var targetX = currentX
+
+        if attrs.frame.minX < currentX + margin {
+            targetX = attrs.frame.minX - margin
+        } else if attrs.frame.maxX > currentX + visibleWidth - margin {
+            targetX = attrs.frame.maxX - visibleWidth + margin
+        }
+
+        let maxOffset = max(0, collectionView.bounds.width - visibleWidth)
+        targetX = min(max(0, targetX), maxOffset)
+        pendingRevealIndex = nil
+        guard abs(targetX - currentX) > 0.5 else { return }
+
+        clip.scroll(to: NSPoint(x: targetX, y: clip.bounds.origin.y))
+        scrollView.reflectScrolledClipView(clip)
     }
 
     // MARK: - 内部

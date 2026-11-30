@@ -469,6 +469,11 @@ final class MainViewController: NSViewController {
         setViewMode(viewMode == .grid ? .loupe : .grid)
     }
 
+    /// zen 模式下第一响应者失效时，由窗口级按键监听驱动网格导航。
+    func moveGridSelection(_ direction: GridDirection) {
+        gridViewController.moveSelection(direction: direction)
+    }
+
     /// 切换网格 / 单张。菜单、工具栏按钮和 G/E 快捷键都汇聚到这里；
     /// 进入网格时把键盘焦点交给网格，返回单张时交回目录树（沿用既有焦点模型）。
     func setViewMode(_ mode: ViewPreferences.ViewMode, persist: Bool = true) {
@@ -480,6 +485,8 @@ final class MainViewController: NSViewController {
         updateStatus(count: browserViewController.allItems.count)
 
         if mode == .grid {
+            // 从单张进入网格时，胶片条可能没有滚到当前图片。
+            filmstripViewController.revealCurrentSelection()
             focusNavigationView()
         } else if changed {
             browserViewController.focus()
@@ -686,6 +693,8 @@ final class MainViewController: NSViewController {
     var isFilmstripHidden: Bool { contentContainer.isFilmstripHidden }
     /// 当前目录有没有直接图片；没有时胶片条整条隐藏，工具栏开关也应禁用。
     var isFilmstripAvailable: Bool { contentContainer.isFilmstripAvailable }
+    /// 禅模式收起目录栏后，本地按键监听用它决定左右键是否还能切图。
+    var hasNavigableImages: Bool { browserViewController.selectedFolderHasImages }
     var hasOpenFolder: Bool { rootURL != nil }
 
     private var zenRestoreState: (sidebar: Bool, inspector: Bool, filmstrip: Bool, hud: Bool)?

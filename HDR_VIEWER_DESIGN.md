@@ -1593,6 +1593,8 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 | 信息面板折叠入口 | 只有菜单「隐藏信息面板」（连标题栏一起隐藏），没有胶片条那样的 chevron 折叠 | `MetadataPanelViewController` 加折叠箭头，折叠到 28pt 只留标题栏，隐藏内容与复制按钮；折叠状态持久化 |
 | 内层分栏可拖动 / 可隐藏 | `NSSplitViewController` 的 `setPosition` 在 Auto Layout 下无效；裸 `NSSplitView` 的 `isHidden` 不会让另一块占满，恢复时比例错乱 | 自定义 `PaneDividerView` 拖动改高度约束，隐藏时把高度设为 0，高度与隐藏状态写 UserDefaults |
 | 目录树失焦时选中行变黑 | source list 样式在失焦状态下把选中行画成黑底，文字不可见 | 改用 `.plain` 样式 + 自定义 `SidebarRowView`：聚焦用强调色、失焦用系统灰色，文字始终可读 |
+| 进入网格 / 禅模式后胶片条不跟随当前图 | `selectItems(at:scrollPosition:)` 在手动管理 frame 的 collection view 上不滚动；隐藏 / 折叠时选中变化没有延迟处理 | 按布局属性手动横向滚动；隐藏 / 折叠时记下索引，恢复可见后再滚，进入网格时也主动 reveal |
+| 禅模式左右键失效 | 禅模式折叠目录栏后第一响应者链失效，方向键没有响应者 | 本地 key monitor 在 zen 下接管方向键：网格模式移动选中，单张模式切上一张 / 下一张 |
 | 只有子目录的目录仍显示空胶片条 | 胶片条只按折叠状态控制，没有考虑当前目录没有直接图片 | `ContentContainerViewController.setFilmstripAvailable`：无直接图片时高度归零并隐藏整条 |
 | 点击文件夹不更新预览 | `outlineViewSelectionDidChange` 对文件夹直接 return，注释写的是「选中文件夹时保持当前画面不变」 | 文件夹分支改为预览 `firstImageNode`（本目录优先，其次子目录）；同时记住选中的文件夹路径，重建树后还原的是文件夹行而不是被预览的图片 |
 | 目录改名会丢选中并重新解码 | 改名被拆成「旧路径删除 + 新目录补扫」，选中项按 URL 找不到 | 扫描时记录目录的 `fileResourceIdentifier`，改名配对后按前缀迁移 URL/displayPath；选中项在 URL 失配时按文件 ID 找回 |

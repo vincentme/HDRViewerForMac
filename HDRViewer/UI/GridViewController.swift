@@ -237,7 +237,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         scrollView.reflectScrolledClipView(clip)
     }
 
-    private func moveSelection(direction: GridDirection) {
+    func moveSelection(direction: GridDirection) {
         let current = collectionView.selectionIndexPaths.first?.item
         guard let current else {
             if !images.isEmpty { select(index: 0, notify: true) }

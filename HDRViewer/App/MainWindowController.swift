@@ -117,8 +117,12 @@ final class MainWindowController: NSWindowController {
     private func installKeyMonitorIfNeeded() {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self,
-                  let key = event.charactersIgnoringModifiers?.lowercased(),
+            guard let self else { return event }
+
+            // zen 收起目录栏后，方向键需要绕过失效的第一响应者链。
+            if self.handleZenArrow(event) { return nil }
+
+            guard let key = event.charactersIgnoringModifiers?.lowercased(),
                   key == "f" || key == "g" || key == "e"
             else { return event }
 
@@ -143,6 +147,45 @@ final class MainWindowController: NSWindowController {
             }
             return nil
         }
+    }
+
+    /// zen 模式会折叠目录栏，第一响应者可能落到窗口上；方向键仍应导航。
+    private func handleZenArrow(_ event: NSEvent) -> Bool {
+        let isArrow = event.keyCode == KeyCode.leftArrow
+            || event.keyCode == KeyCode.rightArrow
+            || event.keyCode == KeyCode.upArrow
+            || event.keyCode == KeyCode.downArrow
+        guard mainViewController.isZenMode,
+              isArrow,
+              event.windowNumber == window?.windowNumber,
+              window?.attachedSheet == nil,
+              mainViewController.hasNavigableImages
+        else { return false }
+
+        let responder = window?.firstResponder
+        guard !(responder is NSText || responder is NSTextField) else { return false }
+
+        if mainViewController.viewMode == .grid {
+            let direction: GridDirection
+            switch event.keyCode {
+            case KeyCode.leftArrow: direction = .left
+            case KeyCode.rightArrow: direction = .right
+            case KeyCode.upArrow: direction = .up
+            default: direction = .down
+            }
+            mainViewController.moveGridSelection(direction)
+        } else {
+            // 单张模式只有左右键切图；上下键留给其他响应者。
+            guard event.keyCode == KeyCode.leftArrow || event.keyCode == KeyCode.rightArrow else {
+                return false
+            }
+            if event.keyCode == KeyCode.leftArrow {
+                mainViewController.selectPreviousImage()
+            } else {
+                mainViewController.selectNextImage()
+            }
+        }
+        return true
     }
 
     @objc func openFolder(_ sender: Any?) {

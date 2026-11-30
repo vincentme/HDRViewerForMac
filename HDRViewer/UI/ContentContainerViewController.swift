@@ -157,6 +157,7 @@ final class ContentContainerViewController: NSViewController {
         guard animated else {
             updateOverlayInset()
             view.layoutSubtreeIfNeeded()
+            if !hide { filmstripViewController.revealCurrentSelection() }
             onLayoutChange?()
             return
         }
@@ -165,6 +166,8 @@ final class ContentContainerViewController: NSViewController {
             context.allowsImplicitAnimation = true
             updateOverlayInset()
             view.layoutSubtreeIfNeeded()
+        } completionHandler: { [weak self] in
+            if !hide { self?.filmstripViewController.revealCurrentSelection() }
         }
         onLayoutChange?()
     }
