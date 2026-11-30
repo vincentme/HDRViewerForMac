@@ -97,4 +97,21 @@ final class BrowserFolderSelectionTests: XCTestCase {
         XCTAssertEqual(received, ["tree-root", "sub", "other-root"], "换根目录后回到新根")
         XCTAssertEqual(controller.selectedFolderURL, otherRoot)
     }
+
+    func testTreeSelectionStaysSingle() {
+        let controller = makeController()
+        controller.setItems(
+            [item("a.png"), item("sub/c.heic"), item("sub2/e.gif")],
+            root: root
+        )
+
+        let outline = controller.outlineView
+        XCTAssertGreaterThanOrEqual(outline.numberOfRows, 2)
+
+        outline.selectRowIndexes(IndexSet(0..<outline.numberOfRows), byExtendingSelection: false)
+        XCTAssertEqual(outline.selectedRowIndexes.count, 1, "程序化多选也要收敛为单选")
+
+        outline.selectAll(nil)
+        XCTAssertEqual(outline.selectedRowIndexes.count, 1, "Cmd+A 不能多选")
+    }
 }

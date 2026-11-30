@@ -194,7 +194,8 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
             displayHeadroom: displayHeadroom,
             contentHeadroom: imageHeadroom,
             scale: scale,
-            offset: offset
+            offset: offset,
+            clearColor: view.clearColor
         )
 
         commandBuffer.present(drawable)

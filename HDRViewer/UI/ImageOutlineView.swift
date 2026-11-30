@@ -39,4 +39,10 @@ final class ImageOutlineView: NSOutlineView {
             super.keyDown(with: event)
         }
     }
+
+    /// Cmd+A 也不能把侧栏变成多选。
+    override func selectAll(_ sender: Any?) {
+        guard selectedRow >= 0 else { return }
+        selectRowIndexes(IndexSet(integer: selectedRow), byExtendingSelection: false)
+    }
 }

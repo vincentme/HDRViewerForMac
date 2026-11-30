@@ -55,7 +55,11 @@ final class MainViewController: NSViewController {
     private(set) var showsDebugInfo = UserDefaults.standard.bool(forKey: "HDRViewer.showDebugInfo")
 
     override func loadView() {
-        view = ThemedBackgroundView()
+        let root = ThemedBackgroundView()
+        root.onAppearanceChange = { [weak self] in
+            self?.imageViewController.refreshThemeAppearance()
+        }
+        view = root
         view.wantsLayer = true
         buildUI()
     }

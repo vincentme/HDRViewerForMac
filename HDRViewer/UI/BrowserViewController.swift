@@ -435,6 +435,22 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         SidebarRowView()
     }
 
+    /// 侧栏永远是单选：shift-click / Cmd+A / 键盘范围选择都只保留一个。
+    func outlineView(
+        _ outlineView: NSOutlineView,
+        selectionIndexesForProposedSelection proposedSelectionIndexes: IndexSet
+    ) -> IndexSet {
+        guard !proposedSelectionIndexes.isEmpty else { return proposedSelectionIndexes }
+
+        if outlineView.clickedRow >= 0, proposedSelectionIndexes.contains(outlineView.clickedRow) {
+            return IndexSet(integer: outlineView.clickedRow)
+        }
+        if proposedSelectionIndexes.count > 1, let current = outlineView.selectedRowIndexes.first {
+            return IndexSet(integer: current)
+        }
+        return IndexSet(integer: proposedSelectionIndexes.first ?? 0)
+    }
+
     func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
         guard let node = item as? BrowserNode else { return nil }
         let cell = (outlineView.makeView(withIdentifier: FolderCellView.identifier, owner: self) as? FolderCellView)
@@ -444,6 +460,13 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
     }
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
+        // 兜底：任何路径（包括程序化设置）留下多选时，收敛到最后一行。
+        if outlineView.selectedRowIndexes.count > 1, let keep = outlineView.selectedRowIndexes.last {
+            suppressSelectionCallback = true
+            outlineView.selectRowIndexes(IndexSet(integer: keep), byExtendingSelection: false)
+            suppressSelectionCallback = false
+        }
+
         guard !suppressSelectionCallback else { return }
         guard let node = outlineView.item(atRow: outlineView.selectedRow) as? BrowserNode else { return }
         selectedFolderPath = node.relativePath

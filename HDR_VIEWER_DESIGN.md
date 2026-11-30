@@ -194,7 +194,7 @@
 |---|---|
 | 可见性 | 显示/隐藏目录栏（外层侧栏）、信息面板、胶片条、调试信息 |
 | 缩放适配 | 适应窗口（默认）/ 实际像素 1:1 / 填充窗口（裁切） |
-| 背景样式 | 白色 / 灰色 / 黑色（默认）/ 自定义（NSColorPanel 选色，持久化） |
+| 背景样式 | 跟随主题（默认，深色炭灰 / 浅色暖灰）/ 白色 / 灰色 / 黑色 / 自定义（NSColorPanel 选色，持久化） |
 | 缩略图尺寸 | 小 / 中（跟随条高，默认）/ 大 |
 
 四项显示偏好写入 `ViewPreferences`（UserDefaults），启动时应用到视图。
@@ -226,6 +226,7 @@
 - 折叠胶片条只收起内容、保留 28pt 标题栏与箭头；侧栏 / 检查器的折叠由 split item 负责。
 - 外层 sidebar 的 `.thin` 分隔线命中区向两侧各加宽 4pt；折叠后没有分隔线可拖，窗口左缘留一条 8pt 透明的 `SidebarEdgeHandleView`，按下即展开、继续拖动调宽。
 - 外观支持跟随系统 / 浅色 / 深色；`Theme` 用动态色，侧栏选中在浅色下用浅蓝底深字，深色下用蓝底白字；玻璃、底图与层背景在 `viewDidChangeEffectiveAppearance` 里刷新。
+- 图片画布默认跟随主题：深色炭灰 / 浅色暖灰；`ToneMapPipeline` 的清屏色改用 `MTKView.clearColor`，不再硬编码黑色。
 | 拖拽 | 平移 |
 | 双击 | 复位缩放和平移 |
 
@@ -1442,6 +1443,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 目录栏可达性 | 完成 | 外层 sidebar 分隔线的命中区两侧各加宽 4pt；折叠后没有分隔线可拖，窗口左缘留一条 8pt 透明命中带（`SidebarEdgeHandleView`），按下即展开、继续拖动调宽；菜单项补上 `⌃⌘S` |
 | A+B 暗房界面 | 完成 | 统一 `NSToolbar`（侧栏跟踪分隔线 + 居中标题）、全高目录树、右侧信息 inspector；`sourceList` 内嵌圆角选中、等宽数字；窗口底层模糊底图 + 侧栏/检查器/工具栏玻璃；悬浮玻璃胶片条 + 播放条/HUD 自动避让；`GlassSurfaceView` 在 26 用 Liquid Glass、15 用 HUD/sidebar 毛玻璃 |
 | 浅色主题 | 完成 | `Theme` 改动态色（窗口/分隔线/玻璃 tint/底图压暗/选中色）；「设置 → 外观」支持跟随系统 / 浅色 / 深色并持久化；侧栏浅蓝底深字、深色下蓝底白字；胶片条、播放条随主题切换玻璃与文字；层背景与底图在 `viewDidChangeEffectiveAppearance` 刷新 |
+| 画布配色与目录树单选 | 完成 | 背景样式新增「跟随主题」并设为默认（深色炭灰 / 浅色暖灰）；`ToneMapPipeline` 清屏色改用 `MTKView.clearColor`，修复纯黑背景；目录树通过 proposed selection / selectionDidChange / `selectAll` 三重约束保证单选 |
 
 ### 15.2 已验证
 

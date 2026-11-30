@@ -29,7 +29,9 @@ final class ImageViewController: NSViewController {
     private var bottomOverlayInset: CGFloat = 0
 
     override func loadView() {
-        view = NSView()
+        let root = CanvasRootView()
+        root.onAppearanceChange = { [weak self] in self?.handleAppearanceChange() }
+        view = root
         view.wantsLayer = true
         applyBackground(ViewPreferences.background)
 
@@ -366,23 +368,47 @@ final class ImageViewController: NSViewController {
         metalView.setNeedsDisplay(metalView.bounds)
     }
 
+    /// 图像视图可能被分栏项固定成创建时的外观，优先取窗口当前外观。
+    private var resolvedAppearance: NSAppearance {
+        view.window?.effectiveAppearance ?? NSApp.effectiveAppearance
+    }
+
     func applyBackground(_ style: ViewPreferences.Background) {
-        let color: NSColor
-        switch style {
-        case .black: color = .black
-        case .white: color = .white
-        case .gray: color = .systemGray
-        case .custom: color = ViewPreferences.customColor
-        }
+        let color = resolvedBackgroundColor(style)
         view.layer?.backgroundColor = color.cgColor
-        let clear: MTLClearColor
+
+        let srgb = color.usingColorSpace(.sRGB) ?? color
+        metalView.clearColor = MTLClearColor(
+            red: Double(srgb.redComponent),
+            green: Double(srgb.greenComponent),
+            blue: Double(srgb.blueComponent),
+            alpha: 1
+        )
+        metalView.setNeedsDisplay(metalView.bounds)
+    }
+
+    private func resolvedBackgroundColor(_ style: ViewPreferences.Background) -> NSColor {
         switch style {
-        case .black: clear = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
-        case .white: clear = MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1)
-        case .gray: clear = MTLClearColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 1)
-        case .custom: clear = MTLClearColor(red: 0.3, green: 0.3, blue: 0.3, alpha: 1)
+        case .adaptive: return Theme.imageCanvas(for: resolvedAppearance)
+        case .black: return .black
+        case .white: return .white
+        case .gray: return .systemGray
+        case .custom: return ViewPreferences.customColor
         }
-        metalView.clearColor = clear
+    }
+
+    /// 主题切换时只重算跟随主题的画布；显式白/灰/黑/自定义保持不动。
+    private func handleAppearanceChange() {
+        guard isViewLoaded, ViewPreferences.background == .adaptive else { return }
+        applyBackground(.adaptive)
+        if !messageLabel.isHidden {
+            updateMessageColor()
+        }
+    }
+
+    /// 由外层根视图的外观变化回调触发，保证跟随主题的画布与提示文字同步。
+    func refreshThemeAppearance() {
+        handleAppearanceChange()
     }
 
     /// 浅色背景下用深色提示文字，避免白字看不见。在显示消息时调用，
@@ -392,7 +418,12 @@ final class ImageViewController: NSViewController {
         switch ViewPreferences.background {
         case .white: brightness = 1
         case .gray: brightness = 0.5
-        case .black, .custom: brightness = 0
+        case .black: brightness = 0
+        case .adaptive:
+            brightness = resolvedAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? 0.1 : 0.9
+        case .custom:
+            let color = ViewPreferences.customColor.usingColorSpace(.sRGB) ?? ViewPreferences.customColor
+            brightness = 0.2126 * color.redComponent + 0.7152 * color.greenComponent + 0.0722 * color.blueComponent
         }
         messageLabel.textColor = brightness > 0.6
             ? NSColor.black.withAlphaComponent(0.75)
@@ -429,8 +460,19 @@ final class ImageViewController: NSViewController {
         previewView.image = nil
         messageLabel.isHidden = false
         messageLabel.stringValue = "选择一张图像"
+        updateMessageColor()
         hud.isHidden = true
         renderer?.clear()
         metalView.setNeedsDisplay(metalView.bounds)
+    }
+}
+
+/// 图像根视图：把外观切换转给控制器，用于重算跟随主题的画布。
+private final class CanvasRootView: NSView {
+    var onAppearanceChange: (() -> Void)?
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        onAppearanceChange?()
     }
 }

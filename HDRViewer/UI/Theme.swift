@@ -13,8 +13,18 @@ enum Theme {
 
     static let window = dynamic(
         dark: NSColor(srgbRed: 0.055, green: 0.055, blue: 0.063, alpha: 1),
-        light: NSColor(srgbRed: 0.957, green: 0.957, blue: 0.969, alpha: 1)
+        light: NSColor(srgbRed: 0.957, green: 0.949, blue: 0.937, alpha: 1)
     )
+
+    /// 图片画布底色：不是纯黑/纯白，深色用炭灰、浅色用暖灰，让图像有“浮在表面”的层次。
+    private static let darkCanvas = NSColor(srgbRed: 0.086, green: 0.086, blue: 0.094, alpha: 1)
+    private static let lightCanvas = NSColor(srgbRed: 0.898, green: 0.882, blue: 0.859, alpha: 1)
+
+    static let imageCanvas = dynamic(dark: darkCanvas, light: lightCanvas)
+
+    static func imageCanvas(for appearance: NSAppearance) -> NSColor {
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? darkCanvas : lightCanvas
+    }
 
     static let hairline = dynamic(
         dark: NSColor.white.withAlphaComponent(0.075),
@@ -53,6 +63,8 @@ enum Theme {
 
 /// 跟随外观的窗口底色视图；窗口/预览容器共用。
 final class ThemedBackgroundView: NSView {
+    var onAppearanceChange: (() -> Void)?
+
     override var wantsUpdateLayer: Bool { true }
 
     override func updateLayer() {
@@ -62,5 +74,6 @@ final class ThemedBackgroundView: NSView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         needsDisplay = true
+        onAppearanceChange?()
     }
 }

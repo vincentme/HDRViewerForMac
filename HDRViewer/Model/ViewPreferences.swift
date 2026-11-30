@@ -13,6 +13,8 @@ enum ViewPreferences {
         case gray = 1
         case black = 2
         case custom = 3
+        /// 跟随应用主题：深色炭灰 / 浅色暖灰。
+        case adaptive = 4
     }
 
     enum ThumbnailSize: Int {
@@ -40,7 +42,11 @@ enum ViewPreferences {
     }
 
     static var background: Background {
-        get { Background(rawValue: defaults.integer(forKey: backgroundKey)) ?? .black }
+        get {
+            // integer(forKey:) 对缺失键返回 0，会误判成白色；先判断键是否存在。
+            guard defaults.object(forKey: backgroundKey) != nil else { return .adaptive }
+            return Background(rawValue: defaults.integer(forKey: backgroundKey)) ?? .adaptive
+        }
         set { defaults.set(newValue.rawValue, forKey: backgroundKey) }
     }
 

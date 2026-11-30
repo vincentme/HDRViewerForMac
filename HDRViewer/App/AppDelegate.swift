@@ -294,6 +294,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 背景样式
         let bgMenuItem = NSMenuItem(title: "背景样式", action: nil, keyEquivalent: "")
         let bgMenu = NSMenu(title: "背景样式")
+        bgMenu.addItem(modeItem("跟随主题（默认）", action: #selector(MainWindowController.setBackground(_:)), raw: 4))
+        bgMenu.addItem(.separator())
         bgMenu.addItem(modeItem("白色", action: #selector(MainWindowController.setBackground(_:)), raw: 0))
         bgMenu.addItem(modeItem("灰色", action: #selector(MainWindowController.setBackground(_:)), raw: 1))
         bgMenu.addItem(modeItem("黑色", action: #selector(MainWindowController.setBackground(_:)), raw: 2))
