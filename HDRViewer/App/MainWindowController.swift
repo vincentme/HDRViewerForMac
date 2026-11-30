@@ -391,8 +391,11 @@ final class MainWindowController: NSWindowController {
         updateFilmstripToggleItem()
     }
 
-    @objc func zoomClusterChanged(_ sender: NSSegmentedControl) {
-        switch sender.selectedSegment {
+    @objc func zoomClusterChanged(_ sender: Any?) {
+        // 直接点击时 sender 是分段控件；经溢出菜单转发时是 NSMenuItem——
+        // 已为簇设置 menuFormRepresentation（缩放适配子菜单），防御性忽略。
+        guard let control = sender as? NSSegmentedControl else { return }
+        switch control.selectedSegment {
         case 0: mainViewController.setZoomMode(.fit)
         case 1: mainViewController.setZoomMode(.actual)
         case 2: mainViewController.setZoomMode(.fill)
@@ -401,26 +404,24 @@ final class MainWindowController: NSWindowController {
         default: break
         }
         // −/+ 是动作段：点击后恢复当前模式段的高亮，不让动作段停留选中态。
-        if sender.selectedSegment >= 3 {
-            sender.selectedSegment = ViewPreferences.zoomMode.rawValue
+        if control.selectedSegment >= 3 {
+            control.selectedSegment = ViewPreferences.zoomMode.rawValue
         }
     }
 
-    @objc func openClusterChanged(_ sender: NSSegmentedControl) {
-        #if DEBUG
-        NSLog("[HDRViewer] openCluster segment=\(sender.selectedSegment)")
-        #endif
-        switch sender.selectedSegment {
+    @objc func openClusterChanged(_ sender: Any?) {
+        // 直接点击时 sender 是分段控件；经溢出菜单转发时是 NSMenuItem——
+        // 已为簇设置 menuFormRepresentation（打开文件夹…），防御性忽略。
+        guard let control = sender as? NSSegmentedControl else { return }
+        switch control.selectedSegment {
         case 0:
             mainViewController.openFolder(nil)
         case 1:
-            presentRecentMenu(from: sender, segment: 1)
+            presentRecentMenu(from: control, segment: 1)
         default: break
         }
     }
 
-    /// 在「最近」段正下方弹出最近菜单。`.momentary` 分段控件的 setMenu
-    /// 自动弹出不可靠，统一走手动 popUp；popUp 会阻塞在菜单跟踪直到关闭。
     /// 在「最近」段弹出最近菜单。macOS 26 工具栏对自定义视图不重新挂载窗口
     /// （`view.window` 恒为 nil，popUp(in: view) 无法定位），改用点击时的全局
     /// 鼠标位置锚定——真实点击时菜单正好出现在光标下方。
@@ -575,6 +576,16 @@ extension MainWindowController: NSToolbarDelegate {
             item.paletteLabel = L10n.t("打开", "Open")
             item.toolTip = L10n.t("打开文件夹 / 最近文件夹", "Open Folder / Recent Folders")
             item.view = openClusterControl
+            // 溢出菜单形态：宽度不够被折叠时，点「打开」直接执行打开动作。
+            // 不设置的话 AppKit 自动派生的菜单项会把 NSMenuItem 当 sender
+            // 转发给分段控件的 action，触发 selectedSegment 崩溃。
+            let menuForm = NSMenuItem(
+                title: L10n.t("打开文件夹…", "Open Folder…"),
+                action: #selector(openFolder(_:)),
+                keyEquivalent: ""
+            )
+            menuForm.target = self
+            item.menuFormRepresentation = menuForm
             return item
         case .zoomMode:
             let item = NSToolbarItem(itemIdentifier: itemIdentifier)
@@ -583,6 +594,30 @@ extension MainWindowController: NSToolbarDelegate {
             item.toolTip = L10n.t("缩放适配（⌘1 / ⌘2 / ⌘3）与自由缩放（⌘+ / ⌘−）", "Zoom (⌘1/2/3, ⌘+/−)")
             item.view = zoomClusterControl
             item.visibilityPriority = .high
+            // 溢出菜单形态：完整的缩放适配子菜单（与「查看」菜单一致），
+            // 避免自动派生把 NSMenuItem 当 sender 转给分段控件 action 而崩溃。
+            let submenu = NSMenu(title: L10n.t("缩放适配", "Zoom"))
+            let modes: [(String, Int)] = [
+                (L10n.t("适应窗口", "Fit"), 0),
+                (L10n.t("实际像素 1:1", "Actual Pixels 1:1"), 1),
+                (L10n.t("填充窗口", "Fill"), 2)
+            ]
+            for (title, raw) in modes {
+                let mi = NSMenuItem(title: title, action: #selector(setZoomMode(_:)), keyEquivalent: "")
+                mi.target = self
+                mi.representedObject = NSNumber(value: raw)
+                submenu.addItem(mi)
+            }
+            submenu.addItem(.separator())
+            let zoomIn = NSMenuItem(title: L10n.t("放大", "Zoom In"), action: #selector(zoomInAction(_:)), keyEquivalent: "")
+            zoomIn.target = self
+            submenu.addItem(zoomIn)
+            let zoomOut = NSMenuItem(title: L10n.t("缩小", "Zoom Out"), action: #selector(zoomOutAction(_:)), keyEquivalent: "")
+            zoomOut.target = self
+            submenu.addItem(zoomOut)
+            let menuForm = NSMenuItem(title: L10n.t("缩放适配", "Zoom"), action: nil, keyEquivalent: "")
+            menuForm.submenu = submenu
+            item.menuFormRepresentation = menuForm
             return item
         case .inspectorToggle:
             return symbolItem(
