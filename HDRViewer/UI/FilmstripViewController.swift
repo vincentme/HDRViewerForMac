@@ -166,13 +166,10 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
 
     func clear() {
         subtitleLabel.stringValue = ""
+        pendingRevealIndex = nil
         clearImages()
         setHint(nil)
         updateCollectionFrame()
-    }
-
-    override var scrollPositionForSelection: NSCollectionView.ScrollPosition {
-        .nearestHorizontalEdge
     }
 
     /// `selectItems` 的滚动参数在手动管理 frame 的 collection view 上不生效，
@@ -213,18 +210,11 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
 
         let clip = scrollView.contentView
         let currentX = clip.bounds.origin.x
-        let visibleWidth = clip.bounds.width
-        let margin: CGFloat = 8
-        var targetX = currentX
-
-        if attrs.frame.minX < currentX + margin {
-            targetX = attrs.frame.minX - margin
-        } else if attrs.frame.maxX > currentX + visibleWidth - margin {
-            targetX = attrs.frame.maxX - visibleWidth + margin
-        }
-
-        let maxOffset = max(0, collectionView.bounds.width - visibleWidth)
-        targetX = min(max(0, targetX), maxOffset)
+        let targetX = ThumbnailStripLayout.centeredOffset(
+            itemFrame: attrs.frame,
+            viewportWidth: clip.bounds.width,
+            contentWidth: collectionView.bounds.width
+        )
         pendingRevealIndex = nil
         guard abs(targetX - currentX) > 0.5 else { return }
 

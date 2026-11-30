@@ -544,6 +544,8 @@ final class MainViewController: NSViewController {
         UserDefaults.standard.set(enabled, forKey: DecodePreferences.selfFusionKey)
         NSLog("[HDRViewer] self fusion \(enabled ? "on" : "off")")
 
+        // 缓存 key 不含融合开关；先清空内存/大图缓存，否则会命中旧解码结果。
+        decode.applyMemoryBudget()
         decode.reloadCurrent()
     }
 
@@ -705,8 +707,13 @@ final class MainViewController: NSViewController {
         guard let sidebar = sidebarSplitItem, let inspector = inspectorSplitItem else { return }
 
         if let restore = zenRestoreState {
-            sidebar.animator().isCollapsed = restore.sidebar
-            inspector.animator().isCollapsed = restore.inspector
+            animateZenLayout(
+                sidebar: sidebar,
+                inspector: inspector,
+                sidebarCollapsed: restore.sidebar,
+                inspectorCollapsed: restore.inspector,
+                restoreFocus: true
+            )
             contentContainer.setFilmstripHidden(restore.filmstrip, persist: false)
             setHUDVisible(restore.hud, persist: false)
             zenRestoreState = nil
@@ -716,8 +723,13 @@ final class MainViewController: NSViewController {
 
         // 两侧已经手工收起时，F 作为“全部展开”。
         if sidebar.isCollapsed, inspector.isCollapsed {
-            sidebar.animator().isCollapsed = false
-            inspector.animator().isCollapsed = false
+            animateZenLayout(
+                sidebar: sidebar,
+                inspector: inspector,
+                sidebarCollapsed: false,
+                inspectorCollapsed: false,
+                restoreFocus: true
+            )
             updateSidebarEdgeHandle()
             return
         }
@@ -728,11 +740,41 @@ final class MainViewController: NSViewController {
             contentContainer.isFilmstripHidden,
             showsDebugInfo
         )
-        sidebar.animator().isCollapsed = true
-        inspector.animator().isCollapsed = true
+        animateZenLayout(
+            sidebar: sidebar,
+            inspector: inspector,
+            sidebarCollapsed: true,
+            inspectorCollapsed: true,
+            restoreFocus: false
+        )
         contentContainer.setFilmstripHidden(true, persist: false)
         setHUDVisible(false, persist: false)
         updateSidebarEdgeHandle()
+    }
+
+    /// zen 切换会改变网格宽度和滚动范围；动画结束后把选中项滚回视野。
+    private func animateZenLayout(
+        sidebar: NSSplitViewItem,
+        inspector: NSSplitViewItem,
+        sidebarCollapsed: Bool,
+        inspectorCollapsed: Bool,
+        restoreFocus: Bool
+    ) {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.2
+            context.allowsImplicitAnimation = true
+            sidebar.animator().isCollapsed = sidebarCollapsed
+            inspector.animator().isCollapsed = inspectorCollapsed
+        } completionHandler: { [weak self] in
+            guard let self else { return }
+            self.filmstripViewController.revealCurrentSelection()
+            if self.viewMode == .grid {
+                self.gridViewController.revealCurrentSelection()
+            }
+            if restoreFocus {
+                self.focusNavigationView()
+            }
+        }
     }
 
     /// 工具栏右侧的状态文字由 MainWindowController 装进 custom toolbar item。

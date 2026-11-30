@@ -15,6 +15,8 @@ final class GridViewController: ThumbnailBrowserViewController {
 
     private var currentColumns = 1
     private var bottomOverlayInset: CGFloat = 0
+    /// zen / 网格切换会改变可视宽度，等布局稳定后再把选中格滚回来。
+    private var revealAfterLayout = false
 
     override func loadView() {
         view = ThemedBackgroundView()
@@ -123,6 +125,7 @@ final class GridViewController: ThumbnailBrowserViewController {
     override func viewDidLayout() {
         super.viewDidLayout()
         updateLayoutMetrics()
+        revealPendingSelectionIfPossible()
     }
 
     // MARK: - 数据入口
@@ -147,6 +150,7 @@ final class GridViewController: ThumbnailBrowserViewController {
 
         setImages(images)
         updateLayoutMetrics()
+        if selected == nil { revealAfterLayout = false }
         applySelection(selected)
     }
 
@@ -158,6 +162,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         scrollView.isHidden = true
         hintLabel.stringValue = text
         hintLabel.isHidden = false
+        revealAfterLayout = false
 
         clearImages()
         updateLayoutMetrics()
@@ -198,6 +203,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         guard abs(bottomOverlayInset - inset) > 0.5 else { return }
         bottomOverlayInset = inset
         updateLayoutMetrics()
+        revealCurrentSelection()
     }
 
     // MARK: - 选中与键盘
@@ -205,25 +211,45 @@ final class GridViewController: ThumbnailBrowserViewController {
     override var scrollPositionForSelection: NSCollectionView.ScrollPosition { [] }
 
     override func revealSelection(_ index: Int) {
-        reveal(index: index)
+        revealAfterLayout = true
+        revealPendingSelectionIfPossible()
     }
 
     override func prepareForFocus() {
-        // 从单张进入网格时，选中格可能远在当前滚动位置之外。
-        if let index = collectionView.selectionIndexPaths.first?.item {
-            reveal(index: index)
+        revealCurrentSelection()
+    }
+
+    /// zen / 切换视图会改变列数和滚动范围，等布局落定后再把选中格滚回视野。
+    func revealCurrentSelection() {
+        guard collectionView.selectionIndexPaths.first != nil else { return }
+        revealAfterLayout = true
+        revealPendingSelectionIfPossible()
+    }
+
+    private func revealPendingSelectionIfPossible() {
+        guard revealAfterLayout,
+              let index = collectionView.selectionIndexPaths.first?.item,
+              !view.isHidden,
+              view.window != nil,
+              scrollView.contentView.bounds.height > 0
+        else { return }
+
+        if reveal(index: index) {
+            revealAfterLayout = false
         }
     }
 
     /// `selectItems` / `scrollToItems` 的 scrollPosition 在手动管理 frame 的
     /// collection view 上不生效，直接按布局属性滚动 clip，并预留底部悬浮
     /// 胶片条的高度，避免选中格滚到它后面。
-    private func reveal(index: Int) {
+    @discardableResult
+    private func reveal(index: Int) -> Bool {
         guard let attrs = collectionView.layoutAttributesForItem(
             at: IndexPath(item: index, section: 0)
-        ) else { return }
+        ) else { return false }
 
         let clip = scrollView.contentView
+        guard clip.bounds.height > 0, collectionView.bounds.width > 0 else { return false }
         let currentY = clip.bounds.origin.y
         let targetY = GridLayout.scrollOffset(
             itemFrame: attrs.frame,
@@ -232,9 +258,10 @@ final class GridViewController: ThumbnailBrowserViewController {
             contentHeight: collectionView.bounds.height,
             bottomInset: bottomOverlayInset
         )
-        guard abs(targetY - currentY) > 0.5 else { return }
+        guard abs(targetY - currentY) > 0.5 else { return true }
         clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: targetY))
         scrollView.reflectScrolledClipView(clip)
+        return true
     }
 
     func moveSelection(direction: GridDirection) {

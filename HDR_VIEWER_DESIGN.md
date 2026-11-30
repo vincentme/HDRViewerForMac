@@ -1596,7 +1596,10 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 | 内层分栏可拖动 / 可隐藏 | `NSSplitViewController` 的 `setPosition` 在 Auto Layout 下无效；裸 `NSSplitView` 的 `isHidden` 不会让另一块占满，恢复时比例错乱 | 自定义 `PaneDividerView` 拖动改高度约束，隐藏时把高度设为 0，高度与隐藏状态写 UserDefaults |
 | 目录树失焦时选中行变黑 | source list 样式在失焦状态下把选中行画成黑底，文字不可见 | 改用 `.plain` 样式 + 自定义 `SidebarRowView`：聚焦用强调色、失焦用系统灰色，文字始终可读 |
 | 进入网格 / 禅模式后胶片条不跟随当前图 | `selectItems(at:scrollPosition:)` 在手动管理 frame 的 collection view 上不滚动；隐藏 / 折叠时选中变化没有延迟处理 | 按布局属性手动横向滚动；隐藏 / 折叠时记下索引，恢复可见后再滚，进入网格时也主动 reveal |
-| 禅模式左右键失效 | 禅模式折叠目录栏后第一响应者链失效，方向键没有响应者 | 本地 key monitor 在 zen 下接管方向键：网格模式移动选中，单张模式切上一张 / 下一张 |
+| 禅模式左右键 / Return 失效 | 禅模式折叠目录栏后第一响应者链失效，方向键和 Return 没有响应者 | 本地 key monitor 在 zen 下接管方向键与 Return：网格移动选中，单张切图；Return 循环网格 / 单张 |
+| 退出禅模式后网格不在当前图片位置 | 折叠 / 展开侧栏改变网格宽度和滚动范围，动画期间旧的滚动位置被重算 | 禅模式动画完成后按新布局把选中格滚回视野；网格用 pending reveal + `viewDidLayout` 兜底 |
+| 胶片条选中项贴边，后续缩略图看不见 | 原来只按「最近边缘」滚动，选中项总停在可视区边缘 | 改为居中滚动（首尾自然贴边），左右都能看到相邻缩略图；新增 `ThumbnailStripLayout` 纯函数测试 |
+| 切换 Gain map 自融合后画面不变 | 解码缓存 key 不包含融合开关，重新加载会命中旧缓存 | 切换后先清空解码缓存，再重新解码当前图 |
 | 只有子目录的目录仍显示空胶片条 | 胶片条只按折叠状态控制，没有考虑当前目录没有直接图片 | `ContentContainerViewController.setFilmstripAvailable`：无直接图片时高度归零并隐藏整条 |
 | 点击文件夹不更新预览 | `outlineViewSelectionDidChange` 对文件夹直接 return，注释写的是「选中文件夹时保持当前画面不变」 | 文件夹分支改为预览 `firstImageNode`（本目录优先，其次子目录）；同时记住选中的文件夹路径，重建树后还原的是文件夹行而不是被预览的图片 |
 | 目录改名会丢选中并重新解码 | 改名被拆成「旧路径删除 + 新目录补扫」，选中项按 URL 找不到 | 扫描时记录目录的 `fileResourceIdentifier`，改名配对后按前缀迁移 URL/displayPath；选中项在 URL 失配时按文件 ID 找回 |

@@ -120,6 +120,7 @@ targets:
       - path: HDRViewer/UI/BrowserNode.swift
       - path: HDRViewer/UI/BrowserViewController.swift
       - path: HDRViewer/UI/GridLayout.swift
+      - path: HDRViewer/UI/ThumbnailStripLayout.swift
       - path: HDRViewer/UI/ImageOutlineView.swift
       - path: HDRViewer/UI/FolderCellView.swift
       - path: HDRViewer/UI/Theme.swift

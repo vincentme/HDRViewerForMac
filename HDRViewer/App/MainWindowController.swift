@@ -119,8 +119,9 @@ final class MainWindowController: NSWindowController {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
 
-            // zen 收起目录栏后，方向键需要绕过失效的第一响应者链。
+            // zen 收起目录栏后，方向键 / Return 需要绕过失效的第一响应者链。
             if self.handleZenArrow(event) { return nil }
+            if self.handleZenReturn(event) { return nil }
 
             guard let key = event.charactersIgnoringModifiers?.lowercased(),
                   key == "f" || key == "g" || key == "e"
@@ -155,8 +156,10 @@ final class MainWindowController: NSWindowController {
             || event.keyCode == KeyCode.rightArrow
             || event.keyCode == KeyCode.upArrow
             || event.keyCode == KeyCode.downArrow
+        let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
         guard mainViewController.isZenMode,
               isArrow,
+              event.modifierFlags.intersection(blocked).isEmpty,
               event.windowNumber == window?.windowNumber,
               window?.attachedSheet == nil,
               mainViewController.hasNavigableImages
@@ -185,6 +188,23 @@ final class MainWindowController: NSWindowController {
                 mainViewController.selectNextImage()
             }
         }
+        return true
+    }
+
+    /// zen 下 Return 同样在网格 / 单张之间循环。
+    private func handleZenReturn(_ event: NSEvent) -> Bool {
+        let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
+        guard mainViewController.isZenMode,
+              KeyCode.isReturn(event.keyCode),
+              event.modifierFlags.intersection(blocked).isEmpty,
+              event.windowNumber == window?.windowNumber,
+              window?.attachedSheet == nil
+        else { return false }
+
+        let responder = window?.firstResponder
+        guard !(responder is NSText || responder is NSTextField) else { return false }
+
+        mainViewController.toggleViewMode()
         return true
     }
 
