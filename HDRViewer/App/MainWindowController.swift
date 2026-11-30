@@ -438,22 +438,24 @@ private extension NSToolbarItem.Identifier {
     static let sidebarToggle = NSToolbarItem.Identifier("HDRViewer.toolbar.sidebar")
     static let openFolder = NSToolbarItem.Identifier("HDRViewer.toolbar.open")
     static let recentFolders = NSToolbarItem.Identifier("HDRViewer.toolbar.recent")
-    static let refresh = NSToolbarItem.Identifier("HDRViewer.toolbar.refresh")
     static let status = NSToolbarItem.Identifier("HDRViewer.toolbar.status")
     static let hudToggle = NSToolbarItem.Identifier("HDRViewer.toolbar.hud")
     static let inspectorToggle = NSToolbarItem.Identifier("HDRViewer.toolbar.inspector")
     static let filmstripToggle = NSToolbarItem.Identifier("HDRViewer.toolbar.filmstrip")
     static let zoomMode = NSToolbarItem.Identifier("HDRViewer.toolbar.zoom")
+    static let zoomOut = NSToolbarItem.Identifier("HDRViewer.toolbar.zoomout")
+    static let zoomIn = NSToolbarItem.Identifier("HDRViewer.toolbar.zoomin")
     static let title = NSToolbarItem.Identifier("HDRViewer.toolbar.title")
 }
 
 extension MainWindowController: NSToolbarDelegate {
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.sidebarToggle, .sidebarTrackingSeparator, .openFolder, .recentFolders, .refresh, .title, .flexibleSpace, .space, .status, .zoomMode, .filmstripToggle, .hudToggle, .inspectorToggle]
+        // 刷新不在工具栏：自动刷新（FSEvents 增量）是主路径，兜底用「文件 → 刷新 ⌘R」。
+        [.sidebarToggle, .sidebarTrackingSeparator, .openFolder, .recentFolders, .title, .flexibleSpace, .space, .status, .zoomMode, .zoomOut, .zoomIn, .filmstripToggle, .hudToggle, .inspectorToggle]
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.sidebarTrackingSeparator, .sidebarToggle, .openFolder, .recentFolders, .refresh, .flexibleSpace, .title, .flexibleSpace, .status, .zoomMode, .filmstripToggle, .hudToggle, .inspectorToggle]
+        [.sidebarTrackingSeparator, .sidebarToggle, .openFolder, .recentFolders, .flexibleSpace, .title, .flexibleSpace, .status, .zoomMode, .zoomOut, .zoomIn, .filmstripToggle, .hudToggle, .inspectorToggle]
     }
 
     func toolbar(
@@ -472,10 +474,15 @@ extension MainWindowController: NSToolbarDelegate {
                 itemIdentifier, symbol: "folder",
                 label: L10n.t("打开文件夹", "Open Folder"), action: #selector(openFolder(_:))
             )
-        case .refresh:
+        case .zoomOut:
             return symbolItem(
-                itemIdentifier, symbol: "arrow.clockwise",
-                label: L10n.t("刷新", "Refresh"), action: #selector(refresh(_:))
+                itemIdentifier, symbol: "minus.magnifyingglass",
+                label: L10n.t("缩小", "Zoom Out"), action: #selector(zoomOutAction(_:))
+            )
+        case .zoomIn:
+            return symbolItem(
+                itemIdentifier, symbol: "plus.magnifyingglass",
+                label: L10n.t("放大", "Zoom In"), action: #selector(zoomInAction(_:))
             )
         case .inspectorToggle:
             return symbolItem(
@@ -590,9 +597,6 @@ extension MainWindowController: NSMenuDelegate {
 
 extension MainWindowController: NSToolbarItemValidation {
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
-        if item.itemIdentifier == .refresh {
-            return mainViewController.hasOpenFolder
-        }
         if item.itemIdentifier == .filmstripToggle {
             // 目录没有直接图片时胶片条整条隐藏，开关无意义。
             return mainViewController.isFilmstripAvailable
