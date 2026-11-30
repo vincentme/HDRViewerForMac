@@ -1,36 +1,59 @@
 import XCTest
 
 final class ThumbnailStripLayoutTests: XCTestCase {
-    func testCentersMiddleItem() {
-        let offset = ThumbnailStripLayout.centeredOffset(
+    func testKeepsOffsetWhileItemInsideDeadZone() {
+        // viewport 320，margin 64：可视安全区是 364..556。
+        let offset = ThumbnailStripLayout.scrollOffset(
             itemFrame: NSRect(x: 400, y: 0, width: 100, height: 100),
+            currentOffset: 300,
+            viewportWidth: 320,
+            contentWidth: 1000
+        )
+        XCTAssertEqual(offset, 300)
+    }
+
+    func testCentersWhenItemCrossesRightBuffer() {
+        let offset = ThumbnailStripLayout.scrollOffset(
+            itemFrame: NSRect(x: 300, y: 0, width: 100, height: 100),
+            currentOffset: 0,
+            viewportWidth: 320,
+            contentWidth: 1000
+        )
+        XCTAssertEqual(offset, 190)
+    }
+
+    func testCentersWhenItemCrossesLeftBuffer() {
+        let offset = ThumbnailStripLayout.scrollOffset(
+            itemFrame: NSRect(x: 400, y: 0, width: 100, height: 100),
+            currentOffset: 500,
             viewportWidth: 320,
             contentWidth: 1000
         )
         XCTAssertEqual(offset, 290)
     }
 
-    func testClampsAtStart() {
-        let offset = ThumbnailStripLayout.centeredOffset(
+    func testClampsAtStartAndEnd() {
+        let start = ThumbnailStripLayout.scrollOffset(
             itemFrame: NSRect(x: 0, y: 0, width: 100, height: 100),
+            currentOffset: 0,
             viewportWidth: 320,
             contentWidth: 1000
         )
-        XCTAssertEqual(offset, 0)
-    }
+        XCTAssertEqual(start, 0)
 
-    func testClampsAtEnd() {
-        let offset = ThumbnailStripLayout.centeredOffset(
+        let end = ThumbnailStripLayout.scrollOffset(
             itemFrame: NSRect(x: 900, y: 0, width: 100, height: 100),
+            currentOffset: 0,
             viewportWidth: 320,
             contentWidth: 1000
         )
-        XCTAssertEqual(offset, 680)
+        XCTAssertEqual(end, 680)
     }
 
     func testShortContentDoesNotScroll() {
-        let offset = ThumbnailStripLayout.centeredOffset(
+        let offset = ThumbnailStripLayout.scrollOffset(
             itemFrame: NSRect(x: 0, y: 0, width: 100, height: 100),
+            currentOffset: 0,
             viewportWidth: 320,
             contentWidth: 200
         )

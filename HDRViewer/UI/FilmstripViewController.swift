@@ -210,8 +210,9 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
 
         let clip = scrollView.contentView
         let currentX = clip.bounds.origin.x
-        let targetX = ThumbnailStripLayout.centeredOffset(
+        let targetX = ThumbnailStripLayout.scrollOffset(
             itemFrame: attrs.frame,
+            currentOffset: currentX,
             viewportWidth: clip.bounds.width,
             contentWidth: collectionView.bounds.width
         )
