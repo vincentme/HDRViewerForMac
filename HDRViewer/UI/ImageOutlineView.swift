@@ -16,17 +16,17 @@ final class ImageOutlineView: NSOutlineView {
 
     override func keyDown(with event: NSEvent) {
         switch event.keyCode {
-        case 123, 124: // ← / →
-            let offset = event.keyCode == 124 ? 1 : -1
+        case KeyCode.leftArrow, KeyCode.rightArrow:
+            let offset = event.keyCode == KeyCode.rightArrow ? 1 : -1
             if onNavigateImage?(offset) == true { return }
             super.keyDown(with: event)
-        case 49: // 空格
+        case KeyCode.space:
             onTogglePlayback?()
-        case 43: // ,
+        case KeyCode.comma:
             onPreviousFrame?()
-        case 47: // .
+        case KeyCode.period:
             onNextFrame?()
-        case 36, 76: // Return / Enter
+        case KeyCode.returnKey, KeyCode.keypadEnter:
             if !event.modifierFlags.contains(.option), let onToggleViewMode {
                 onToggleViewMode()
                 return

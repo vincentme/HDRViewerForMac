@@ -56,17 +56,17 @@ final class GridViewController: ThumbnailBrowserViewController {
         collectionView.onKeyDown = { [weak self] event in
             guard let self else { return false }
             switch event.keyCode {
-            case 123: // ←
+            case KeyCode.leftArrow:
                 self.moveSelection(direction: .left)
-            case 124: // →
+            case KeyCode.rightArrow:
                 self.moveSelection(direction: .right)
-            case 125: // ↓
+            case KeyCode.downArrow:
                 self.moveSelection(direction: .down)
-            case 126: // ↑
+            case KeyCode.upArrow:
                 self.moveSelection(direction: .up)
-            case 36, 76: // Return / Enter
+            case KeyCode.returnKey, KeyCode.keypadEnter:
                 self.openSelection()
-            case 53: // Esc
+            case KeyCode.escape:
                 self.onExitGrid?()
             default:
                 return false

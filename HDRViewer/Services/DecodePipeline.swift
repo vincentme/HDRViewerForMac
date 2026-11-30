@@ -38,7 +38,7 @@ enum DecodePreferences {
         UserDefaults.standard.object(forKey: selfFusionKey) as? Bool ?? true
     }
 
-    /// 大图解码的长边上限，0 表示全尺寸；默认按渲染器纹理上限 8192 做代理解码。
+    /// 大图解码的长边上限，0 表示全尺寸；默认按渲染器纹理上限做代理解码。
     static var maxDecodeDimension: Int {
         guard UserDefaults.standard.object(forKey: maxDecodeDimensionKey) != nil else {
             return JXLImageDecoder.defaultProxyMaxDimension

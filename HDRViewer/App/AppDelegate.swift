@@ -484,7 +484,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let decodeItem = NSMenuItem(title: L10n.t("大图解码", "Large Image Decoding"), action: nil, keyEquivalent: "")
         let decodeMenu = NSMenu(title: L10n.t("大图解码", "Large Image Decoding"))
         for (title, value) in [
-            (L10n.t("自动代理（长边 ≤ 8192）", "Auto proxy (long edge ≤ 8192)"), JXLImageDecoder.defaultProxyMaxDimension),
+            (L10n.t(
+                "自动代理（长边 ≤ \(RenderLimits.maxTextureDimension)）",
+                "Auto proxy (long edge ≤ \(RenderLimits.maxTextureDimension))"
+            ), JXLImageDecoder.defaultProxyMaxDimension),
             (L10n.t("全尺寸（更慢、更占内存）", "Full size (slower, more memory)"), 0)
         ] {
             let item = NSMenuItem(

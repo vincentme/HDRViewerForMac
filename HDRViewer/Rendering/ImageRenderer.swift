@@ -129,7 +129,7 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
             ciImage = ciImage.oriented(forExifOrientation: Int32(metadata.orientation.rawValue))
         }
 
-        let maxDimension: CGFloat = 8192
+        let maxDimension = CGFloat(RenderLimits.maxTextureDimension)
         let extent = ciImage.extent
         guard extent.width > 0, extent.height > 0 else { return }
 

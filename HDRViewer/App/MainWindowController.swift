@@ -187,7 +187,7 @@ final class MainWindowController: NSWindowController {
     /// 调试用：给当前窗口注入一次方向键。
     func sendArrowKey(forward: Bool) {
         guard let window, window.isKeyWindow else { return }
-        let keyCode: UInt16 = forward ? 124 : 123
+        let keyCode: UInt16 = forward ? KeyCode.rightArrow : KeyCode.leftArrow
         let scalar = forward ? NSRightArrowFunctionKey : NSLeftArrowFunctionKey
         let chars = String(UnicodeScalar(UInt32(scalar))!)
         guard let event = NSEvent.keyEvent(
@@ -344,22 +344,22 @@ final class MainWindowController: NSWindowController {
         let characters: String
         switch key {
         case "left":
-            keyCode = 123
+            keyCode = KeyCode.leftArrow
             characters = String(UnicodeScalar(UInt32(NSLeftArrowFunctionKey))!)
         case "right":
-            keyCode = 124
+            keyCode = KeyCode.rightArrow
             characters = String(UnicodeScalar(UInt32(NSRightArrowFunctionKey))!)
         case "down":
-            keyCode = 125
+            keyCode = KeyCode.downArrow
             characters = String(UnicodeScalar(UInt32(NSDownArrowFunctionKey))!)
         case "up":
-            keyCode = 126
+            keyCode = KeyCode.upArrow
             characters = String(UnicodeScalar(UInt32(NSUpArrowFunctionKey))!)
         case "return":
-            keyCode = 36
+            keyCode = KeyCode.returnKey
             characters = "\r"
         case "escape":
-            keyCode = 53
+            keyCode = KeyCode.escape
             characters = "\u{1b}"
         default:
             keyCode = 0

@@ -69,15 +69,15 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
         collectionView.onKeyDown = { [weak self] event in
             guard let self else { return false }
             switch event.keyCode {
-            case 123: // ←
+            case KeyCode.leftArrow:
                 self.selectRelative(offset: -1)
-            case 124: // →
+            case KeyCode.rightArrow:
                 self.selectRelative(offset: 1)
-            case 49: // 空格
+            case KeyCode.space:
                 self.onTogglePlayback?()
-            case 43: // ,
+            case KeyCode.comma:
                 self.onPreviousFrame?()
-            case 47: // .
+            case KeyCode.period:
                 self.onNextFrame?()
             default:
                 return false

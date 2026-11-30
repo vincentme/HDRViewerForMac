@@ -185,14 +185,9 @@ final class MainViewController: NSViewController {
             guard let self else { return }
             self.showImage(item)
             // 点击缩略图后 AppKit 会把焦点给 NSCollectionView；延后一帧交回
-            // 当前模式的导航视图：网格里继续走网格，单张时回到目录树。
+            // 当前模式的导航视图（网格或目录树）。
             DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                if self.viewMode == .grid {
-                    self.gridViewController.focus()
-                } else {
-                    self.browserViewController.focus()
-                }
+                self?.focusNavigationView()
             }
         }
         gridViewController.onSelectImage = { [weak self] item in
@@ -223,9 +218,9 @@ final class MainViewController: NSViewController {
         filmstripViewController.onNextFrame = { [weak self] in
             self?.imageViewController.stepFrame(by: 1)
         }
-        // 键盘导航先统一交给目录树；点击图像时把焦点还回列表。
+        // 键盘导航先统一交给目录树；点击图像时把焦点还回当前模式的导航视图。
         imageViewController.onActivate = { [weak self] in
-            self?.browserViewController.focus()
+            self?.focusNavigationView()
         }
         browserViewController.onTogglePlayback = { [weak self] in
             self?.imageViewController.togglePlayback()

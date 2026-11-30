@@ -33,7 +33,7 @@ final class JXLImageDecoder {
     static let maximumAnimationBytes = 1024 * 1024 * 1024
 
     /// 超过这个尺寸就按整数倍降采样输出代理图，避免为 77MP 分配 600MB 输出缓冲。
-    static let defaultProxyMaxDimension = 8192
+    static let defaultProxyMaxDimension = RenderLimits.maxTextureDimension
 
     /// 只读文件头解析尺寸，供预取判断解码后的内存占用。
     static func imageSize(url: URL) -> (width: Int, height: Int)? {
