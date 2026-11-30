@@ -1588,6 +1588,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 | float 容器的 headroom 被压成 1 | EXR / Radiance / float TIFF 的 `contentHeadroom` 为 0，取 `max(0, 1.0)` 后 HUD 显示 1.0、渲染器也不做 tone mapping，4× 高光直接顶到 EDR 上限 | 新增 `HeadroomEstimator`：float 容器且 headroom ≤ 1 时用 `CIAreaMaximum` 统计峰值通道（转成线性 BT.2020 后取值），按文件路径缓存，上限 64 |
 | 目录树点击后高亮有时不出现 | `selectionHighlightStyle = .none` 时 AppKit 不传播 emphasis（窗口 key）变化、也不保证失效选中行视图：启动/FolderWatcher 重建在窗口未激活时选中一行，行按失焦档（55% alpha，浅色下近不可见）绘制后不再更新；点击已选中行也完全不重绘 | `SidebarRowView` 绘制时直接读 `window.isKeyWindow`（不信任行视图自带的 `isEmphasized` 旧值）；失焦用中性灰 `Theme.selectionFillInactive`、聚焦用全强度 `selectionFill`；窗口 `didBecomeKey`/`didResignKey` 通知异步一拍 `enumerateAvailableRowViews` 失效可见行；`outlineViewSelectionDidChange` 也显式失效可见行；外观切换时行自行 `needsDisplay`。顺带修正浅色模式选中行文字对比度（浅蓝底保留深字，不再误用 emphasized 白字） |
 | 胶片条悬浮胶囊挡住竖图底部 | 预览画布铺满整个右侧区域，fit 模式按整窗构图，悬浮胶片条（112pt + 底部 16pt）正好盖住竖图的底边 | `ImageRenderer` 新增 `bottomInset`：fit 模式把图像完整放进「去掉胶片条后的可见区域」并在其中居中（`fitMapping` 纯函数，NDC 上移半个 inset；inset 为 0 时与旧整窗公式逐项一致）；fill / 1:1 / 缩放平移保持整窗构图；胶片条隐藏、折叠或当前目录无图时 inset 自动归零。`fitMapping` 数值与离线渲染几何（真实 shader 读回像素）均有单元测试 |
+| 调试脚本污染用户真实偏好 | `--ui-script` 的 zoom:/bg:/thumb:/hidestrip/appearance:/togglemeta 步骤复用会持久化的用户设置路径，而调试二进制与正式版同 bundle ID、共享 defaults——一次验收运行把用户默认缩放模式写成了填充、胶片条写成隐藏 | 调试路径全部改走非持久化变体：`MainViewController.setZoomMode/setBackground/setThumbnailSize/toggleMetadata` 加 `persist: Bool = true` 参数，`--ui-script` 与 `--hide-meta`/`--hide-strip` 分支统一传 `persist: false`；`debugSetHistogramMode` 直接应用模式不写偏好；zen 模式本来就传 persist: false 不变。实测跑完整污染脚本后 defaults 逐键比对无变化 |
 
 ### 15.4 当前限制
 

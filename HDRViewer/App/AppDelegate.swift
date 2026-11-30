@@ -90,7 +90,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     } else if step.hasPrefix("appearance:") {
                         let value = String(step.dropFirst("appearance:".count))
                         let mode: AppearancePreferences.Mode = value == "light" ? .light : value == "dark" ? .dark : .system
-                        controller.setAppearanceMode(mode)
+                        // 调试步骤不持久化：同 bundle ID 共享真实 defaults。
+                        controller.setAppearanceMode(mode, persist: false)
                     } else if step == "togglesidebar" {
                         controller.toggleSidebar(nil)
                     } else if step.hasPrefix("edge:") {
@@ -100,7 +101,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         let d = Double(step.dropFirst("realedge:".count)) ?? 0
                         controller.realDragSidebarEdge(by: CGFloat(d))
                     } else if step == "togglemeta" {
-                        controller.toggleMetadata(nil)
+                        // 调试路径，不持久化 MetadataHidden。
+                        controller.toggleMetaCollapse()
                     } else if step == "scrollmeta" {
                         controller.scrollMetadataToBottom()
                     } else if step == "right" {
@@ -114,10 +116,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         #if DEBUG
         if arguments.contains("--hide-meta") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { controller.toggleMetadata(nil) }
+            // 调试路径（toggleMetaCollapse），不持久化 MetadataHidden。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { controller.toggleMetaCollapse() }
         }
         if arguments.contains("--hide-strip") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { controller.toggleFilmstripVisibility(nil) }
+            // 调试路径（debugSetFilmstripHidden），不持久化 FilmstripHidden。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { controller.setFilmstripHidden(true) }
         }
         #endif
 

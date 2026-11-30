@@ -207,8 +207,9 @@ final class MainWindowController: NSWindowController {
         setAppearanceMode(mode)
     }
 
-    func setAppearanceMode(_ mode: AppearancePreferences.Mode) {
-        AppearancePreferences.mode = mode
+    /// 菜单动作持久化；`--ui-script` 的 appearance 步骤传 persist: false。
+    func setAppearanceMode(_ mode: AppearancePreferences.Mode, persist: Bool = true) {
+        if persist { AppearancePreferences.mode = mode }
         AppearancePreferences.apply()
         window?.appearance = mode.appearance
         window?.backgroundColor = .windowBackgroundColor

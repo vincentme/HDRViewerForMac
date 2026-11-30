@@ -386,19 +386,22 @@ final class MainViewController: NSViewController {
     }
     #endif
 
-    func setZoomMode(_ mode: ViewPreferences.ZoomMode) {
-        ViewPreferences.zoomMode = mode
+    /// `persist` 为 false 时不写 UserDefaults——仅供 `--ui-script` 等调试
+    /// 步骤使用：调试二进制与正式版同 bundle ID，持久化会污染真实偏好
+    ///（曾把用户默认缩放模式改成填充）。
+    func setZoomMode(_ mode: ViewPreferences.ZoomMode, persist: Bool = true) {
+        if persist { ViewPreferences.zoomMode = mode }
         imageViewController.setZoomMode(mode)
         onZoomModeChange?(mode)
     }
 
-    func setBackground(_ style: ViewPreferences.Background) {
-        ViewPreferences.background = style
+    func setBackground(_ style: ViewPreferences.Background, persist: Bool = true) {
+        if persist { ViewPreferences.background = style }
         imageViewController.applyBackground(style)
     }
 
-    func setThumbnailSize(_ size: ViewPreferences.ThumbnailSize) {
-        ViewPreferences.thumbnailSize = size
+    func setThumbnailSize(_ size: ViewPreferences.ThumbnailSize, persist: Bool = true) {
+        if persist { ViewPreferences.thumbnailSize = size }
         filmstripViewController.applyThumbnailSizePreference()
     }
 
@@ -499,7 +502,7 @@ final class MainViewController: NSViewController {
         toggleMetadata()
     }
     func debugSetFilmstripHidden(_ hidden: Bool) {
-        contentContainer.setFilmstripHidden(hidden)
+        contentContainer.setFilmstripHidden(hidden, persist: false)
     }
     func debugCaptureBackdrop(to path: String) {
         guard let rep = backdropView.bitmapImageRepForCachingDisplay(in: backdropView.bounds) else { return }
@@ -509,9 +512,11 @@ final class MainViewController: NSViewController {
         NSLog("[HDRViewer] backdrop snapshot \(path)")
     }
     #if DEBUG
-    func debugSetZoom(_ raw: Int) { if let m = ViewPreferences.ZoomMode(rawValue: raw) { setZoomMode(m) } }
-    func debugSetBackground(_ raw: Int) { if let b = ViewPreferences.Background(rawValue: raw) { setBackground(b) } }
-    func debugSetThumb(_ raw: Int) { if let t = ViewPreferences.ThumbnailSize(rawValue: raw) { setThumbnailSize(t) } }
+    // 调试路径一律 persist: false：`--ui-script` 是验收工具，不允许改写
+    // 用户的真实偏好（同 bundle ID 共享 defaults）。
+    func debugSetZoom(_ raw: Int) { if let m = ViewPreferences.ZoomMode(rawValue: raw) { setZoomMode(m, persist: false) } }
+    func debugSetBackground(_ raw: Int) { if let b = ViewPreferences.Background(rawValue: raw) { setBackground(b, persist: false) } }
+    func debugSetThumb(_ raw: Int) { if let t = ViewPreferences.ThumbnailSize(rawValue: raw) { setThumbnailSize(t, persist: false) } }
     func debugSearch(_ query: String) { browserViewController.debugSearch(query) }
     func debugToggleSection(_ title: String) { metadataPanel.debugToggleSection(title) }
     func debugHistogramMode(_ rgb: Bool) { metadataPanel.debugSetHistogramMode(rgb) }
@@ -598,16 +603,17 @@ final class MainViewController: NSViewController {
     /// 工具栏右侧的状态文字由 MainWindowController 装进 custom toolbar item。
     var statusToolbarView: NSView { statusLabel }
 
-    func toggleMetadata() {
+    func toggleMetadata(persist: Bool = true) {
         guard let item = inspectorSplitItem else { return }
         let collapsed = !item.isCollapsed
         item.animator().isCollapsed = collapsed
-        UserDefaults.standard.set(collapsed, forKey: "HDRViewer.MetadataHidden")
+        if persist { UserDefaults.standard.set(collapsed, forKey: "HDRViewer.MetadataHidden") }
     }
 
     /// 旧菜单/调试入口：现在信息面板是右侧 inspector，折叠即隐藏。
+    /// 调试链路不持久化（见 setZoomMode 的注释）。
     func toggleMetadataCollapse() {
-        toggleMetadata()
+        toggleMetadata(persist: false)
     }
 
     func toggleFilmstripVisibility() {

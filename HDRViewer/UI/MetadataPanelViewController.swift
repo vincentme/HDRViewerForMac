@@ -218,9 +218,12 @@ final class MetadataPanelViewController: NSViewController {
         rebuild()
     }
 
+    /// 调试用：切换直方图模式；不写 ViewPreferences（不持久化），
+    /// 避免 `--ui-script` 验收运行污染真实偏好。
     func debugSetHistogramMode(_ rgb: Bool) {
+        let mode: ViewPreferences.HistogramMode = rgb ? .rgb : .luminance
         histogramModeControl.selectedSegment = rgb ? 1 : 0
-        changeHistogramMode(histogramModeControl)
+        histogramView.mode = mode == .rgb ? .rgb : .luminance
     }
     #endif
 
