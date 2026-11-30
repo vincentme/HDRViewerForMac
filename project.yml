@@ -119,6 +119,7 @@ targets:
       - path: HDRViewer/UI/BrowserViewController.swift
       - path: HDRViewer/UI/ImageOutlineView.swift
       - path: HDRViewer/UI/FolderCellView.swift
+      - path: HDRViewer/UI/Theme.swift
       - path: HDRViewer/Services/ThumbnailProvider.swift
       - path: HDRViewer/Services/ThumbnailDiskCache.swift
       - path: HDRViewer/Services/FrameProvider.swift
@@ -137,6 +138,9 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.yunlu.HDRViewerTests
         GENERATE_INFOPLIST_FILE: YES
+        # 测试 bundle 不要声明 NSPrincipalClass：xctest 自己管理进程级 NSApplication，
+        # 再声明一次会触发 “More than one NSApplication instance” 崩溃。
+        INFOPLIST_KEY_NSPrincipalClass: ""
         SWIFT_OBJC_BRIDGING_HEADER: Tests/HDRViewerTests-Bridging-Header.h
         HEADER_SEARCH_PATHS: $(VENDOR_PREFIX)/include $(VCPKG_PREFIX)/include
         LIBRARY_SEARCH_PATHS: $(VENDOR_PREFIX)/lib $(VCPKG_PREFIX)/lib

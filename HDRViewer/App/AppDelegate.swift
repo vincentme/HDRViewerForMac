@@ -4,6 +4,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowController: MainWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // 暗房主题：菜单、面板、警告框统一深色，避免系统亮色干扰 HDR 画面。
+        NSApp.appearance = NSAppearance(named: .darkAqua)
         let controller = MainWindowController()
         windowController = controller
         buildMenu(openFolderTarget: controller)
@@ -53,7 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         controller.copyMetadata()
                     } else if step.hasPrefix("realdrag:") {
                         let d = Double(step.dropFirst("realdrag:".count)) ?? 0
-                        controller.realDragLeft(by: CGFloat(d))
+                        controller.realDragRight(by: CGFloat(d))
                     } else if step.hasPrefix("zoom:") {
                         controller.setZoom(Int(step.dropFirst("zoom:".count)) ?? 0)
                     } else if step.hasPrefix("bg:") {
@@ -96,8 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let kv = part.split(separator: ":")
                 guard kv.count == 2, let delta = Double(kv[1]) else { continue }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-                    if String(kv[0]) == "left" { controller.realDragLeft(by: CGFloat(delta)) }
-                    else if String(kv[0]) == "right" { controller.realDragRight(by: CGFloat(delta)) }
+                    if String(kv[0]) == "right" { controller.realDragRight(by: CGFloat(delta)) }
                 }
             }
         }
@@ -107,8 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let kv = part.split(separator: ":")
                 guard kv.count == 2, let delta = Double(kv[1]) else { continue }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                    if String(kv[0]) == "left" { controller.dragDivider(left: CGFloat(delta)) }
-                    else if String(kv[0]) == "right" { controller.dragDivider(right: CGFloat(delta)) }
+                    if String(kv[0]) == "right" { controller.dragDivider(right: CGFloat(delta)) }
                 }
             }
         }
@@ -128,6 +128,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let delay = max(2.0, 1.0 + Double(scriptSteps) * 0.7 + 1.0)
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 controller.captureSnapshot(to: path)
+                NSApp.terminate(nil)
+            }
+        }
+
+        // 调试用：连标题栏/工具栏一起渲染，检查窗口 chrome。
+        if let index = arguments.firstIndex(of: "--window-snapshot"), arguments.count > index + 1 {
+            let path = arguments[index + 1]
+            let delay = max(2.0, 1.0 + Double(scriptSteps) * 0.7 + 1.0)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                controller.captureWindowSnapshot(to: path)
                 NSApp.terminate(nil)
             }
         }

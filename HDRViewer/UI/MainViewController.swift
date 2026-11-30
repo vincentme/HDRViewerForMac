@@ -16,6 +16,7 @@ final class MainViewController: NSViewController {
     private let recentFolders = RecentFoldersStore()
     private let folderWatcher = FolderWatcher()
     private var sidebarSplitItem: NSSplitViewItem?
+    private var inspectorSplitItem: NSSplitViewItem?
     private var splitViewController: MainSplitViewController?
     private var lastExpandedSidebarWidth: CGFloat = 300
     private var sidebarDragStartPosition: CGFloat = 0
@@ -33,19 +34,12 @@ final class MainViewController: NSViewController {
     private var currentFolderURL: URL?
     private var currentFolderItems: [ImageItem] = []
     private var currentImage: ImageItem?
-    private lazy var sidebarContainer = SidebarContainerViewController(
-        treeViewController: browserViewController,
-        metadataPanel: metadataPanel
-    )
     private lazy var contentContainer = ContentContainerViewController(
         imageViewController: imageViewController,
         filmstripViewController: filmstripViewController
     )
 
-    private let openButton = NSButton(title: "打开文件夹", target: nil, action: nil)
-    private let recentButton = NSPopUpButton(frame: .zero, pullsDown: true)
-    private let refreshButton = NSButton(title: "刷新", target: nil, action: nil)
-    private let pathLabel = NSTextField(labelWithString: "未选择文件夹")
+    /// 工具栏右侧的状态文字（张数 / 临时提示）。
     private let statusLabel = NSTextField(labelWithString: "")
 
     private var scanTask: ScanTask?
@@ -58,9 +52,8 @@ final class MainViewController: NSViewController {
     private(set) var showsDebugInfo = UserDefaults.standard.bool(forKey: "HDRViewer.showDebugInfo")
 
     override func loadView() {
-        view = NSView()
+        view = ThemedBackgroundView()
         view.wantsLayer = true
-        view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
         buildUI()
     }
 
@@ -76,63 +69,41 @@ final class MainViewController: NSViewController {
     }
 
     private func buildUI() {
-        let topBar = NSVisualEffectView()
-        topBar.material = .headerView
-        topBar.blendingMode = .withinWindow
-        topBar.state = .active
-        topBar.translatesAutoresizingMaskIntoConstraints = false
-
-        openButton.target = self
-        openButton.action = #selector(openFolder(_:))
-        openButton.bezelStyle = .rounded
-
-        refreshButton.target = self
-        refreshButton.action = #selector(refreshClicked(_:))
-        refreshButton.bezelStyle = .rounded
-        refreshButton.isEnabled = false
-
-        recentButton.bezelStyle = .rounded
-        recentButton.controlSize = .regular
-        recentButton.setContentHuggingPriority(.required, for: .horizontal)
-        recentButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 96).isActive = true
-        rebuildRecentMenu()
-
-        pathLabel.textColor = .secondaryLabelColor
-        pathLabel.lineBreakMode = .byTruncatingMiddle
-        pathLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
         statusLabel.textColor = .secondaryLabelColor
-        statusLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
-        statusLabel.setContentHuggingPriority(.required, for: .horizontal)
+        statusLabel.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
+        statusLabel.alignment = .right
+        statusLabel.lineBreakMode = .byTruncatingTail
+        statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        statusLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 88).isActive = true
+        statusLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 220).isActive = true
 
-        let spacer = NSView()
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        spacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-
-        let stack = NSStackView(views: [openButton, recentButton, refreshButton, pathLabel, spacer, statusLabel])
-        stack.orientation = .horizontal
-        stack.alignment = .centerY
-        stack.spacing = 10
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        topBar.addSubview(stack)
-        view.addSubview(topBar)
-
-        // 左栏：上半目录树、下半元数据；右栏：上半预览、下半胶片条。
-        let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebarContainer)
+        // 左：全高目录树；中：预览 + 胶片条；右：信息 inspector。
+        let sidebarItem = NSSplitViewItem(sidebarWithViewController: browserViewController)
         sidebarItem.minimumThickness = 240
-        sidebarItem.maximumThickness = 520
+        sidebarItem.maximumThickness = 420
         sidebarItem.canCollapse = true
+        sidebarItem.allowsFullHeightLayout = true
 
         let contentItem = NSSplitViewItem(viewController: contentContainer)
-        contentItem.minimumThickness = 320
+        contentItem.minimumThickness = 420
+
+        let inspectorItem = NSSplitViewItem(inspectorWithViewController: metadataPanel)
+        inspectorItem.minimumThickness = 260
+        inspectorItem.maximumThickness = 360
+        inspectorItem.canCollapse = true
+        // 沿用旧「信息面板隐藏」键，升级后状态不丢。
+        inspectorItem.isCollapsed = UserDefaults.standard.bool(forKey: "HDRViewer.MetadataHidden")
 
         let splitViewController = MainSplitViewController()
         splitViewController.splitView.isVertical = true
         splitViewController.splitView.dividerStyle = .thin
-        splitViewController.splitView.autosaveName = "HDRViewer.MainSplit"
+        // 结构从两栏变成三栏，换一个 autosave 键，避免恢复旧宽度。
+        splitViewController.splitView.autosaveName = "HDRViewer.MainSplit.v2"
         splitViewController.addSplitViewItem(sidebarItem)
         splitViewController.addSplitViewItem(contentItem)
+        splitViewController.addSplitViewItem(inspectorItem)
         sidebarSplitItem = sidebarItem
+        self.inspectorSplitItem = inspectorItem
         self.splitViewController = splitViewController
 
         addChild(splitViewController)
@@ -143,16 +114,7 @@ final class MainViewController: NSViewController {
         view.addSubview(sidebarEdgeHandle)
 
         NSLayoutConstraint.activate([
-            topBar.topAnchor.constraint(equalTo: view.topAnchor),
-            topBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            topBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            topBar.heightAnchor.constraint(equalToConstant: 46),
-
-            stack.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: 12),
-            stack.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -12),
-            stack.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
-
-            splitView.topAnchor.constraint(equalTo: topBar.bottomAnchor),
+            splitView.topAnchor.constraint(equalTo: view.topAnchor),
             splitView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             splitView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             splitView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -245,16 +207,11 @@ final class MainViewController: NSViewController {
         else {
             NSLog("[HDRViewer] not a directory: \(url.path)")
             recentFolders.remove(url)
-            rebuildRecentMenu()
             return
         }
 
         rootURL = url
-        pathLabel.stringValue = url.path
-        view.window?.title = "HDR Viewer — \(url.lastPathComponent)"
-        refreshButton.isEnabled = true
         recentFolders.add(url)
-        rebuildRecentMenu()
         filmstripViewController.removeAllThumbnails()
         folderWatcher.start(url: url)
         startScan(preserveSelection: false)
@@ -265,18 +222,15 @@ final class MainViewController: NSViewController {
         openFolder(at: url)
     }
 
-    private func rebuildRecentMenu() {
-        if recentButton.menu == nil {
-            recentButton.menu = NSMenu()
-        }
-        recentButton.removeAllItems()
-        recentButton.addItem(withTitle: "最近")
+    /// 工具栏「最近」菜单每次弹出前重建，保证列表是最新的。
+    func rebuildRecentMenu(into menu: NSMenu) {
+        menu.removeAllItems()
 
         let urls = recentFolders.urls
         guard !urls.isEmpty else {
             let empty = NSMenuItem(title: "暂无最近文件夹", action: nil, keyEquivalent: "")
             empty.isEnabled = false
-            recentButton.menu?.addItem(empty)
+            menu.addItem(empty)
             return
         }
 
@@ -289,12 +243,8 @@ final class MainViewController: NSViewController {
             item.target = self
             item.representedObject = url
             item.toolTip = url.path
-            recentButton.menu?.addItem(item)
+            menu.addItem(item)
         }
-    }
-
-    @objc private func refreshClicked(_ sender: Any?) {
-        refresh()
     }
 
     func refresh() {
@@ -321,7 +271,7 @@ final class MainViewController: NSViewController {
         item.isCollapsed = false
         splitView.layoutSubtreeIfNeeded()
         // 折叠时侧栏视图留在 split view 里但宽度为 0。
-        var start = sidebarContainer.view.frame.width
+        var start = browserViewController.view.frame.width
         if start < item.minimumThickness {
             // 展开尚未布局完成（或尚未恢复宽度），退回折叠前记录的宽度。
             start = min(max(lastExpandedSidebarWidth, item.minimumThickness), item.maximumThickness)
@@ -354,7 +304,7 @@ final class MainViewController: NSViewController {
 
     @objc private func splitViewDidResizeSubviews(_ notification: Notification) {
         if !isSidebarCollapsed {
-            let width = sidebarContainer.view.frame.width
+            let width = browserViewController.view.frame.width
             if width >= (sidebarSplitItem?.minimumThickness ?? 0) {
                 lastExpandedSidebarWidth = width
             }
@@ -372,7 +322,7 @@ final class MainViewController: NSViewController {
         dragSidebar(by: delta)
         endSidebarEdgeDrag()
         NSLog(
-            "[HDRViewer] sidebar edge delta=\(delta) collapsed=\(isSidebarCollapsed) width=\(sidebarContainer.view.frame.width)"
+            "[HDRViewer] sidebar edge delta=\(delta) collapsed=\(isSidebarCollapsed) width=\(browserViewController.view.frame.width)"
         )
     }
 
@@ -500,20 +450,11 @@ final class MainViewController: NSViewController {
     }
 
     #if DEBUG
-    /// 调试用：拖动左栏/右栏分隔线（delta 向上为正）。
-    func debugDragDivider(left delta: CGFloat) {
-        sidebarContainer.debugDragMetadata(by: delta)
-    }
-
-    /// 调试用：在左栏分隔线上注入真实鼠标拖动事件。
-    func debugRealDragLeft(by delta: CGFloat) {
-        sidebarContainer.debugRealDrag(by: delta)
-    }
     func debugRealDragRight(by delta: CGFloat) {
         contentContainer.debugRealDrag(by: delta)
     }
     func debugToggleMetadataCollapse() {
-        sidebarContainer.toggleMetadataCollapse()
+        toggleMetadata()
     }
     #if DEBUG
     func debugSetZoom(_ raw: Int) { if let m = ViewPreferences.ZoomMode(rawValue: raw) { setZoomMode(m) } }
@@ -558,19 +499,23 @@ final class MainViewController: NSViewController {
         contentContainer.toggleFilmstrip()
     }
 
-    var isMetadataHidden: Bool { sidebarContainer.isMetadataHidden }
+    var isMetadataHidden: Bool { inspectorSplitItem?.isCollapsed ?? false }
     var isFilmstripHidden: Bool { contentContainer.isFilmstripHidden }
+    var hasOpenFolder: Bool { rootURL != nil }
+
+    /// 工具栏右侧的状态文字由 MainWindowController 装进 custom toolbar item。
+    var statusToolbarView: NSView { statusLabel }
 
     func toggleMetadata() {
-        if sidebarContainer.isMetadataHidden {
-            sidebarContainer.revealMetadata()
-        } else {
-            sidebarContainer.setMetadataHidden(true)
-        }
+        guard let item = inspectorSplitItem else { return }
+        let collapsed = !item.isCollapsed
+        item.animator().isCollapsed = collapsed
+        UserDefaults.standard.set(collapsed, forKey: "HDRViewer.MetadataHidden")
     }
 
+    /// 旧菜单/调试入口：现在信息面板是右侧 inspector，折叠即隐藏。
     func toggleMetadataCollapse() {
-        sidebarContainer.toggleMetadataCollapse()
+        toggleMetadata()
     }
 
     func toggleFilmstripVisibility() {
@@ -904,5 +849,15 @@ final class MainViewController: NSViewController {
               let newIndex = items.firstIndex(where: { $0.url == item.url })
         else { return }
         prefetchDirection = newIndex >= oldIndex ? 1 : -1
+    }
+}
+
+/// 根视图：在 `updateLayer` 里取色，避免 CGColor 在加载时被固定、
+/// 切换外观后不更新。
+private final class ThemedBackgroundView: NSView {
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        layer?.backgroundColor = Theme.window.cgColor
     }
 }

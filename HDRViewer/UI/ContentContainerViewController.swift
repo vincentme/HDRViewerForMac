@@ -37,6 +37,8 @@ final class ContentContainerViewController: NSViewController {
 
     override func loadView() {
         view = NSView()
+        view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor.black.cgColor
 
         let defaults = UserDefaults.standard
         isFilmstripHidden = defaults.bool(forKey: Self.hiddenKey)
@@ -64,7 +66,8 @@ final class ContentContainerViewController: NSViewController {
         )
 
         NSLayoutConstraint.activate([
-            imageView.topAnchor.constraint(equalTo: view.topAnchor),
+            // 工具栏是悬浮的：预览从安全区下方开始，侧栏/检查器仍保持全高。
+            imageView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             imageView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             imageView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             imageView.bottomAnchor.constraint(equalTo: filmstripView.topAnchor),

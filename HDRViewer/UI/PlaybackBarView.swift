@@ -14,10 +14,9 @@ final class PlaybackBarView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
 
-        wantsLayer = true
-        layer?.backgroundColor = NSColor.black.withAlphaComponent(0.62).cgColor
-        layer?.cornerRadius = 10
-        layer?.masksToBounds = true
+        // 悬浮在图像上的播放条：26 走玻璃，15 退回 HUD 毛玻璃。
+        let glass = GlassSurfaceView(cornerRadius: 11, tint: NSColor.black.withAlphaComponent(0.35))
+        addSubview(glass)
 
         playButton.bezelStyle = .regularSquare
         playButton.isBordered = false
@@ -49,6 +48,11 @@ final class PlaybackBarView: NSView {
         addSubview(stack)
 
         NSLayoutConstraint.activate([
+            glass.topAnchor.constraint(equalTo: topAnchor),
+            glass.leadingAnchor.constraint(equalTo: leadingAnchor),
+            glass.trailingAnchor.constraint(equalTo: trailingAnchor),
+            glass.bottomAnchor.constraint(equalTo: bottomAnchor),
+
             stack.topAnchor.constraint(equalTo: topAnchor, constant: 6),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 12),

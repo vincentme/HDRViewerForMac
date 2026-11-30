@@ -13,21 +13,21 @@ final class FolderCellView: NSTableCellView {
         identifier = Self.identifier
 
         iconView.translatesAutoresizingMaskIntoConstraints = false
-        iconView.image = NSImage(systemSymbolName: "folder.fill", accessibilityDescription: nil)
-        iconView.contentTintColor = .controlAccentColor
+        iconView.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+        iconView.contentTintColor = .secondaryLabelColor
         iconView.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
         addSubview(iconView)
         imageView = iconView
 
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        titleLabel.font = .systemFont(ofSize: 12.5, weight: .medium)
+        titleLabel.font = .systemFont(ofSize: 12.5, weight: .regular)
         titleLabel.lineBreakMode = .byTruncatingMiddle
         addSubview(titleLabel)
         textField = titleLabel
 
         countLabel.translatesAutoresizingMaskIntoConstraints = false
-        countLabel.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
-        countLabel.textColor = .secondaryLabelColor
+        countLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
+        countLabel.textColor = .tertiaryLabelColor
         countLabel.alignment = .right
         countLabel.setContentHuggingPriority(.required, for: .horizontal)
         countLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -46,6 +46,20 @@ final class FolderCellView: NSTableCellView {
             countLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
             countLabel.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
+        updateColors()
+    }
+
+    override var backgroundStyle: NSView.BackgroundStyle {
+        didSet { updateColors() }
+    }
+
+    private func updateColors() {
+        let selected = backgroundStyle == .emphasized
+        titleLabel.textColor = selected ? .white : .labelColor
+        countLabel.textColor = selected
+            ? NSColor.white.withAlphaComponent(0.72)
+            : .tertiaryLabelColor
+        iconView.contentTintColor = selected ? .white : .secondaryLabelColor
     }
 
     required init?(coder: NSCoder) {

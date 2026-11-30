@@ -8,8 +8,7 @@ final class FilmstripViewController: NSViewController {
     var onPreviousFrame: (() -> Void)?
     var onNextFrame: (() -> Void)?
 
-    private let backgroundView = NSVisualEffectView()
-    private let titleLabel = NSTextField(labelWithString: "胶片条")
+    private let titleLabel = NSTextField(labelWithString: "胶片")
     private let subtitleLabel = NSTextField(labelWithString: "")
     private let hintLabel = NSTextField(labelWithString: "")
     private let collapseButton = NSButton()
@@ -23,25 +22,22 @@ final class FilmstripViewController: NSViewController {
 
     override func loadView() {
         view = NSView()
+        view.wantsLayer = true
+        view.layer?.backgroundColor = Theme.filmstrip.cgColor
 
-        backgroundView.material = .contentBackground
-        backgroundView.blendingMode = .withinWindow
-        backgroundView.state = .followsWindowActiveState
-        backgroundView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(backgroundView)
-
-        let separator = NSBox()
-        separator.boxType = .separator
+        let separator = NSView()
+        separator.wantsLayer = true
+        separator.layer?.backgroundColor = Theme.hairline.cgColor
         separator.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(separator)
 
-        titleLabel.font = .systemFont(ofSize: 11.5, weight: .medium)
+        titleLabel.font = .systemFont(ofSize: 10.5, weight: .medium)
         titleLabel.textColor = .secondaryLabelColor
         titleLabel.setContentHuggingPriority(.required, for: .horizontal)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(titleLabel)
 
-        subtitleLabel.font = .systemFont(ofSize: 11.5)
+        subtitleLabel.font = .systemFont(ofSize: 10.5)
         subtitleLabel.textColor = .tertiaryLabelColor
         subtitleLabel.lineBreakMode = .byTruncatingMiddle
         subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -51,7 +47,7 @@ final class FilmstripViewController: NSViewController {
         collapseButton.isBordered = false
         collapseButton.bezelStyle = .inline
         collapseButton.imagePosition = .imageOnly
-        collapseButton.contentTintColor = .secondaryLabelColor
+        collapseButton.contentTintColor = .tertiaryLabelColor
         collapseButton.target = self
         collapseButton.action = #selector(toggleCollapse(_:))
         collapseButton.translatesAutoresizingMaskIntoConstraints = false
@@ -107,11 +103,6 @@ final class FilmstripViewController: NSViewController {
         view.addSubview(hintLabel)
 
         NSLayoutConstraint.activate([
-            backgroundView.topAnchor.constraint(equalTo: view.topAnchor),
-            backgroundView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            backgroundView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            backgroundView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-
             separator.topAnchor.constraint(equalTo: view.topAnchor),
             separator.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             separator.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -363,7 +354,7 @@ private final class FilmstripItem: NSCollectionViewItem {
         }
         view = container
         view.wantsLayer = true
-        view.layer?.cornerRadius = 4
+        view.layer?.cornerRadius = 6
         view.layer?.masksToBounds = true
 
         thumbnailView.imageScaling = .scaleProportionallyUpOrDown
@@ -393,11 +384,11 @@ private final class FilmstripItem: NSCollectionViewItem {
     }
 
     private func updateAppearance() {
-        view.layer?.borderWidth = isSelected ? 2 : 0.5
+        view.layer?.borderWidth = isSelected ? 2 : 0
         view.layer?.borderColor = isSelected
-            ? NSColor.controlAccentColor.cgColor
-            : NSColor.separatorColor.cgColor
-        view.layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.18).cgColor
+            ? Theme.accent.cgColor
+            : nil
+        view.layer?.backgroundColor = Theme.thumbnailFill.cgColor
     }
 }
 

@@ -201,23 +201,27 @@
 
 ### 3.5 窗口布局
 
-三段式：左栏「目录树 + 信息」，右栏「预览 + 胶片条」。两条内部边界都可以拖动改高度，
-高度与隐藏状态持久化；菜单「浏览」里可分别隐藏信息面板与胶片条，隐藏后另一块占满。
+统一工具栏 + 三栏：左「全高目录树」、中「预览 + 胶片条」、右「信息 inspector」。
+窗口使用 `.fullSizeContentView` + 透明标题栏；侧栏与检查器全高，预览从工具栏下方开始。
+两侧分隔线可拖动改宽度，宽度与检查器折叠状态持久化。
 
-| 区域 | 高度 | 行为 |
+| 区域 | 尺寸 | 行为 |
 |---|---|---|
-| 顶栏 | 46pt | 打开 / 最近 / 刷新、路径与计数 |
-| 目录树 | 自适应 | 吸收剩余高度；递归模式按目录层级展示 |
-| 信息面板 | 默认 300pt，可拖动（120pt 起），折叠 28pt | 名称、尺寸、位深、帧、色彩空间、headroom、方向、代理；有 EXIF 时追加「拍摄」分组（机身 / 镜头 / 焦段 / 光圈 / 快门 / ISO / 拍摄时间）；默认高度足够看到机身 / 镜头 / 焦段 / 光圈，其余滚动；支持「复制」按钮与逐行右键复制 |
-| 预览 | 自适应 | 吸收窗口变化，缩放 / 平移保持不变 |
-| 胶片条 | 默认 112pt，可拖动（28pt 起）；折叠 28pt | 当前目录的直接图片，横向缩略图；选中项与预览同步；没有直接图片时整条隐藏 |
+| 工具栏 | 系统统一工具栏 | 侧栏开关、打开 / 最近 / 刷新、居中标题、状态计数、检查器开关 |
+| 目录树 | 240–420pt，全高 | 只留目录；`NSTableView.style = .sourceList`，内嵌圆角选中；底部显示根路径 |
+| 预览 | 自适应 | 从工具栏下方开始；缩放 / 平移保持不变 |
+| 胶片条 | 默认 112pt（28pt 起）；折叠 28pt | 当前目录的直接图片，横向缩略图；选中项与预览同步；没有直接图片时整条隐藏 |
+| 信息 inspector | 260–360pt，全高 | 名称、尺寸、位深、帧、色彩空间、headroom、方向、代理；有 EXIF 时追加「拍摄」分组；支持复制全部与逐行右键复制 |
 
 实现要点：
 
-- 外层仍用 `NSSplitViewController` 的 sidebar item，保留拖动侧栏宽度。
-- 内层不用 `NSSplitViewController`：`preferredThicknessFraction` 会被 `holdingPriority` 压到最小厚度（实测 120pt），而 `setPosition` 在 Auto Layout 下不生效。改为 `SidebarContainerViewController` / `ContentContainerViewController` 两个容器，用固定高度约束，任何窗口尺寸下比例都稳定。
-- 折叠只收起内容、保留 28pt 标题栏与箭头，避免收起后没有展开入口。
-- 外层 sidebar 的 `.thin` 分隔线命中区向两侧各加宽 4pt（`MainSplitViewController`）；折叠后没有分隔线可拖，窗口左缘留一条 8pt 透明的 `SidebarEdgeHandleView`，按下即展开、继续拖动调宽，避免「收起来就打不开」。
+- 外层 `MainSplitViewController` 用三个 `NSSplitViewItem`：sidebar、content、inspector；侧栏 `allowsFullHeightLayout = true`，检查器用 `NSSplitViewItem(inspectorWithViewController:)`。
+- 统一工具栏用 `NSTrackingSeparatorToolbarItem`（`.sidebarTrackingSeparator`）与侧栏分隔线对齐；居中标题用 `centeredItemIdentifiers` 固定。
+- 侧栏 / 检查器头部用 `safeAreaLayoutGuide` 避开交通灯与工具栏；预览用安全区上边界，避免图像被工具栏覆盖。
+- 浮动播放条背景用 `GlassSurfaceView`：macOS 26 走 `NSGlassEffectView`，15 退回 `NSVisualEffectView(.hudWindow)`。
+- 折叠胶片条只收起内容、保留 28pt 标题栏与箭头；侧栏 / 检查器的折叠由 split item 负责。
+- 外层 sidebar 的 `.thin` 分隔线命中区向两侧各加宽 4pt；折叠后没有分隔线可拖，窗口左缘留一条 8pt 透明的 `SidebarEdgeHandleView`，按下即展开、继续拖动调宽。
+- 暗房主题固定深色外观；`SidebarRowView` 自绘 azure 圆角选中，不依赖系统 accent。
 | 拖拽 | 平移 |
 | 双击 | 复位缩放和平移 |
 
@@ -1432,6 +1436,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | README 与 Release 打包 | 完成 | `README.md` 覆盖安装（含 Gatekeeper 放行）、命令行/Finder 打开、格式矩阵、构建与测试；`scripts/package-release.sh` 构建 Release、校验 arm64 与签名、收集第三方许可，产出 `dist/HDRViewer-<版本>-macos15-arm64.zip` |
 | ISO 21496-1 端到端 | 完成 | 用 ImageIO 的 `kCGImageDestinationEncodeToISOGainmap` 生成 HEIC/AVIF（float 图 + `CGImageCreateCopyWithContentHeadroom` 标记 headroom），测试覆盖「解析 `HDRToneMap` 元数据 → 取增益图像素 → GPU 融合」，并与 ImageIO 的 HDR 解码逐带对照 |
 | 目录栏可达性 | 完成 | 外层 sidebar 分隔线的命中区两侧各加宽 4pt；折叠后没有分隔线可拖，窗口左缘留一条 8pt 透明命中带（`SidebarEdgeHandleView`），按下即展开、继续拖动调宽；菜单项补上 `⌃⌘S` |
+| A+B 暗房界面 | 完成 | 统一 `NSToolbar`（侧栏跟踪分隔线 + 居中标题）、全高目录树、右侧信息 inspector、固定深色外观；`sourceList` 内嵌圆角选中、等宽数字、暗色胶片条与缩略图；浮动播放条走 `GlassSurfaceView`（26 Liquid Glass / 15 HUD 毛玻璃） |
 
 ### 15.2 已验证
 

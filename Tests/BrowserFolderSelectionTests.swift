@@ -14,6 +14,7 @@ final class BrowserFolderSelectionTests: XCTestCase {
     }
 
     private func makeController() -> BrowserViewController {
+        _ = AppKitBootstrap.application
         let controller = BrowserViewController()
         _ = controller.view
         return controller

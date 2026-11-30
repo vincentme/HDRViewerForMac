@@ -5,27 +5,16 @@ import AppKit
 /// 第 1 期先接上已有的 `ImageMetadata`（尺寸、位深、色彩空间、headroom、帧数与方向），
 /// EXIF 采集信息在第 3 期由 `MetadataSummary` 追加一组，面板本身不需要改结构。
 final class MetadataPanelViewController: NSViewController {
-    /// 点击折叠箭头时通知外层改高度。
-    var onToggleCollapse: (() -> Void)?
-
-    private let backgroundView = NSVisualEffectView()
     private let headerLabel = NSTextField(labelWithString: "信息")
-    private lazy var collapseButton: NSButton = {
+    private lazy var copyButton: NSButton = {
         let button = NSButton()
         button.isBordered = false
         button.bezelStyle = .inline
         button.imagePosition = .imageOnly
+        button.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "复制全部信息")
         button.contentTintColor = .secondaryLabelColor
         button.target = self
-        button.action = #selector(toggleCollapse(_:))
-        button.translatesAutoresizingMaskIntoConstraints = false
-        return button
-    }()
-    private lazy var copyButton: NSButton = {
-        let button = NSButton(title: "复制", target: self, action: #selector(copyAll))
-        button.bezelStyle = .rounded
-        button.controlSize = .small
-        button.font = .systemFont(ofSize: 10.5)
+        button.action = #selector(copyAll)
         button.translatesAutoresizingMaskIntoConstraints = false
         button.toolTip = "复制全部信息"
         return button
@@ -40,25 +29,19 @@ final class MetadataPanelViewController: NSViewController {
 
     override func loadView() {
         view = NSView()
+        view.wantsLayer = true
+        view.layer?.backgroundColor = Theme.inspector.cgColor
 
-        backgroundView.material = .sidebar
-        backgroundView.blendingMode = .behindWindow
-        backgroundView.state = .followsWindowActiveState
-        backgroundView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(backgroundView)
-
-        headerLabel.font = .systemFont(ofSize: 12.5, weight: .semibold)
-        headerLabel.textColor = .labelColor
+        headerLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+        headerLabel.textColor = .secondaryLabelColor
         headerLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(headerLabel)
         view.addSubview(copyButton)
-        view.addSubview(collapseButton)
-        updateCollapseButton(collapsed: false)
 
         contentStack.orientation = .vertical
         contentStack.alignment = .leading
         contentStack.distribution = .fill
-        contentStack.spacing = 5
+        contentStack.spacing = 3
         contentStack.translatesAutoresizingMaskIntoConstraints = false
 
         documentView.addSubview(contentStack)
@@ -73,26 +56,21 @@ final class MetadataPanelViewController: NSViewController {
         view.addSubview(scrollView)
 
         emptyLabel.font = .systemFont(ofSize: 11.5)
-        emptyLabel.textColor = .tertiaryLabelColor
+        emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.alignment = .center
         emptyLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(emptyLabel)
 
         NSLayoutConstraint.activate([
-            backgroundView.topAnchor.constraint(equalTo: view.topAnchor),
-            backgroundView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            backgroundView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            backgroundView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-
             headerLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
-            headerLabel.topAnchor.constraint(equalTo: view.topAnchor, constant: 10),
-            copyButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -36),
-            copyButton.topAnchor.constraint(equalTo: view.topAnchor, constant: 4),
-            collapseButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8),
-            collapseButton.centerYAnchor.constraint(equalTo: copyButton.centerYAnchor),
-            collapseButton.widthAnchor.constraint(equalToConstant: 18),
-            collapseButton.heightAnchor.constraint(equalToConstant: 18),
+            headerLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
 
+            copyButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+            copyButton.centerYAnchor.constraint(equalTo: headerLabel.centerYAnchor),
+            copyButton.widthAnchor.constraint(equalToConstant: 18),
+            copyButton.heightAnchor.constraint(equalToConstant: 18),
+
+            scrollView.topAnchor.constraint(equalTo: headerLabel.bottomAnchor, constant: 6),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -111,12 +89,6 @@ final class MetadataPanelViewController: NSViewController {
             emptyLabel.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 16),
             emptyLabel.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -16)
         ])
-
-        // 面板隐藏时高度为 0，scrollView 的「顶部偏移 + 底部贴合」无法同时满足；
-        // 顶部约束降到 defaultHigh，允许被断开。
-        let scrollTop = scrollView.topAnchor.constraint(equalTo: headerLabel.bottomAnchor, constant: 6)
-        scrollTop.priority = .defaultHigh
-        scrollTop.isActive = true
 
         rebuild()
     }
@@ -139,27 +111,6 @@ final class MetadataPanelViewController: NSViewController {
         lastFileName = nil
         lastMetadata = nil
         rebuild()
-    }
-
-    /// 折叠时只留标题栏，隐藏内容与复制按钮。
-    func setCollapsed(_ collapsed: Bool) {
-        scrollView.isHidden = collapsed
-        emptyLabel.isHidden = collapsed
-        copyButton.isHidden = collapsed
-        updateCollapseButton(collapsed: collapsed)
-    }
-
-    @objc private func toggleCollapse(_ sender: Any?) {
-        onToggleCollapse?()
-    }
-
-    private func updateCollapseButton(collapsed: Bool) {
-        let name = collapsed ? "chevron.up" : "chevron.down"
-        collapseButton.image = NSImage(
-            systemSymbolName: name,
-            accessibilityDescription: collapsed ? "展开信息面板" : "收起信息面板"
-        )
-        collapseButton.toolTip = collapsed ? "展开信息面板" : "收起信息面板"
     }
 
     #if DEBUG
@@ -207,11 +158,11 @@ final class MetadataPanelViewController: NSViewController {
 
         for (sectionIndex, section) in sections.enumerated() {
             let title = NSTextField(labelWithString: section.title)
-            title.font = .systemFont(ofSize: 11, weight: .medium)
-            title.textColor = .secondaryLabelColor
+            title.font = .systemFont(ofSize: 10.5, weight: .semibold)
+            title.textColor = .tertiaryLabelColor
             contentStack.addArrangedSubview(title)
             title.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
-            contentStack.setCustomSpacing(4, after: title)
+            contentStack.setCustomSpacing(5, after: title)
 
             for row in section.rows {
                 let rowView = MetadataRowView(label: row.label, value: row.value)
@@ -221,7 +172,7 @@ final class MetadataPanelViewController: NSViewController {
 
             if sectionIndex < sections.count - 1 {
                 if let last = contentStack.arrangedSubviews.last {
-                    contentStack.setCustomSpacing(14, after: last)
+                    contentStack.setCustomSpacing(12, after: last)
                 }
             }
         }
@@ -254,14 +205,14 @@ private final class MetadataRowView: NSView {
         self.menu = menu
 
         let labelField = NSTextField(labelWithString: label)
-        labelField.font = .systemFont(ofSize: 11.5)
+        labelField.font = .systemFont(ofSize: 11)
         labelField.textColor = .secondaryLabelColor
         labelField.setContentHuggingPriority(.required, for: .horizontal)
         labelField.setContentCompressionResistancePriority(.required, for: .horizontal)
         labelField.translatesAutoresizingMaskIntoConstraints = false
 
         let valueField = NSTextField(labelWithString: value)
-        valueField.font = .systemFont(ofSize: 11.5)
+        valueField.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         valueField.textColor = .labelColor
         valueField.lineBreakMode = .byTruncatingMiddle
         valueField.usesSingleLineMode = true

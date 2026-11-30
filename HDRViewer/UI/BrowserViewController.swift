@@ -15,9 +15,9 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
 
     let outlineView = ImageOutlineView()
 
-    private let backgroundView = NSVisualEffectView()
     private let headerTitleLabel = NSTextField(labelWithString: "目录")
     private let headerCountLabel = NSTextField(labelWithString: "")
+    private let pathLabel = NSTextField(labelWithString: "")
     private let scrollView = NSScrollView()
     private var suppressSelectionCallback = false
 
@@ -47,19 +47,16 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
 
     override func loadView() {
         view = NSView()
+        view.wantsLayer = true
+        view.layer?.backgroundColor = Theme.sidebar.cgColor
 
-        backgroundView.material = .sidebar
-        backgroundView.blendingMode = .behindWindow
-        backgroundView.state = .followsWindowActiveState
-        backgroundView.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(backgroundView)
-
-        headerTitleLabel.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        headerTitleLabel.font = .systemFont(ofSize: 11, weight: .semibold)
+        headerTitleLabel.textColor = .secondaryLabelColor
         headerTitleLabel.lineBreakMode = .byTruncatingMiddle
         headerTitleLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        headerCountLabel.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
-        headerCountLabel.textColor = .secondaryLabelColor
+        headerCountLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
+        headerCountLabel.textColor = .tertiaryLabelColor
         headerCountLabel.alignment = .right
         headerCountLabel.setContentHuggingPriority(.required, for: .horizontal)
         headerCountLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -75,10 +72,10 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         outlineView.addTableColumn(column)
         outlineView.outlineTableColumn = column
         outlineView.headerView = nil
-        outlineView.style = .plain
-        outlineView.selectionHighlightStyle = .regular
-        outlineView.rowHeight = 32
-        outlineView.indentationPerLevel = 12
+        outlineView.style = .sourceList
+        outlineView.selectionHighlightStyle = .none
+        outlineView.rowHeight = 30
+        outlineView.indentationPerLevel = 14
         outlineView.usesAlternatingRowBackgroundColors = false
         outlineView.allowsMultipleSelection = false
         outlineView.allowsEmptySelection = true
@@ -99,9 +96,6 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         outlineView.onNavigateImage = { [weak self] offset in
             self?.onNavigateImage?(offset) ?? false
         }
-        outlineView.onNavigateImage = { [weak self] offset in
-            self?.onNavigateImage?(offset) ?? false
-        }
 
         scrollView.documentView = outlineView
         scrollView.hasVerticalScroller = true
@@ -110,6 +104,22 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         scrollView.automaticallyAdjustsContentInsets = false
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scrollView)
+
+        // 侧栏底部显示根目录路径，替代原来顶栏里那条长路径。
+        pathLabel.font = .systemFont(ofSize: 10)
+        pathLabel.textColor = .tertiaryLabelColor
+        pathLabel.lineBreakMode = .byTruncatingMiddle
+        pathLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        let footer = NSView()
+        footer.translatesAutoresizingMaskIntoConstraints = false
+        let footerLine = NSView()
+        footerLine.wantsLayer = true
+        footerLine.layer?.backgroundColor = Theme.hairline.cgColor
+        footerLine.translatesAutoresizingMaskIntoConstraints = false
+        footer.addSubview(footerLine)
+        footer.addSubview(pathLabel)
+        view.addSubview(footer)
 
         emptyTitleLabel.font = .systemFont(ofSize: 15, weight: .medium)
         emptyTitleLabel.alignment = .center
@@ -128,15 +138,10 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         view.addSubview(emptyStateStack)
 
         NSLayoutConstraint.activate([
-            backgroundView.topAnchor.constraint(equalTo: view.topAnchor),
-            backgroundView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            backgroundView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            backgroundView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-
-            header.topAnchor.constraint(equalTo: view.topAnchor),
+            header.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 6),
             header.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             header.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            header.heightAnchor.constraint(equalToConstant: 38),
+            header.heightAnchor.constraint(equalToConstant: 36),
 
             headerTitleLabel.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 14),
             headerTitleLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
@@ -148,7 +153,21 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
             scrollView.topAnchor.constraint(equalTo: header.bottomAnchor),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: footer.topAnchor),
+
+            footer.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            footer.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            footer.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            footer.heightAnchor.constraint(equalToConstant: 28),
+
+            footerLine.topAnchor.constraint(equalTo: footer.topAnchor),
+            footerLine.leadingAnchor.constraint(equalTo: footer.leadingAnchor),
+            footerLine.trailingAnchor.constraint(equalTo: footer.trailingAnchor),
+            footerLine.heightAnchor.constraint(equalToConstant: 1),
+
+            pathLabel.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: 14),
+            pathLabel.trailingAnchor.constraint(equalTo: footer.trailingAnchor, constant: -10),
+            pathLabel.centerYAnchor.constraint(equalTo: footer.centerYAnchor),
 
             emptyStateStack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             emptyStateStack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
@@ -169,6 +188,7 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         self.rootURL = root
         self.allItems = items
         headerCountLabel.stringValue = "\(items.count) 张"
+        pathLabel.stringValue = root.path
 
         if items.isEmpty {
             showEmptyState(title: "没有找到可显示的图像", subtitle: "换一个文件夹，或检查格式是否受支持")
@@ -202,6 +222,7 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         expandedPaths.removeAll()
         selectedFolderPath = nil
         headerCountLabel.stringValue = ""
+        pathLabel.stringValue = ""
         outlineView.deselectAll(nil)
         outlineView.reloadData()
         showEmptyState(title: "打开一个文件夹开始", subtitle: "支持 HEIC、AVIF、JXL、RAW、Ultra HDR 等格式")
@@ -439,18 +460,19 @@ private final class SidebarRowView: NSTableRowView {
     }
 
     override func drawBackground(in dirtyRect: NSRect) {
-        // 行背景交给侧边栏材质
+        // 行背景交给侧边栏底色；选中态自己画成内嵌圆角，不依赖系统 accent。
+        guard isSelected else { return }
+        let rect = bounds.insetBy(dx: 6, dy: 2)
+        guard rect.width > 0 else { return }
+        let path = NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7)
+        let color = isEmphasized
+            ? Theme.accent
+            : Theme.accent.withAlphaComponent(0.45)
+        color.setFill()
+        path.fill()
     }
 
     override func drawSelection(in dirtyRect: NSRect) {
-        guard isSelected else { return }
-
-        let rect = bounds.insetBy(dx: 4, dy: 1)
-        let path = NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6)
-        let color = isEmphasized
-            ? NSColor.controlAccentColor
-            : NSColor.unemphasizedSelectedContentBackgroundColor
-        color.setFill()
-        path.fill()
+        // 选中态已在 drawBackground 绘制。
     }
 }

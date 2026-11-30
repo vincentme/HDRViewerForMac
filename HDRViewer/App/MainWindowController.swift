@@ -2,24 +2,30 @@ import AppKit
 
 final class MainWindowController: NSWindowController {
     private let mainViewController = MainViewController()
+    private let recentMenu = NSMenu()
+    private let titleLabel = NSTextField(labelWithString: "HDR Viewer")
 
     convenience init() {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1280, height: 820),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            contentRect: NSRect(x: 0, y: 0, width: 1320, height: 860),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = "HDR Viewer"
-        // 胶片条与元数据面板占掉一部分高度，最小窗口相应抬高
-        window.minSize = NSSize(width: 980, height: 660)
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.toolbarStyle = .unified
+        window.backgroundColor = Theme.window
+        window.minSize = NSSize(width: 1040, height: 700)
         window.isReleasedWhenClosed = false
 
         self.init(window: window)
         window.contentViewController = mainViewController
+        window.toolbar = makeToolbar()
 
         // 设置 contentViewController 会把窗口收缩到最小尺寸，尺寸恢复必须放在其后。
-        window.setContentSize(NSSize(width: 1280, height: 820))
+        window.setContentSize(NSSize(width: 1320, height: 860))
         window.center()
         window.setFrameUsingName("HDRViewer.MainWindow")
         window.setFrameAutosaveName("HDRViewer.MainWindow")
@@ -91,9 +97,7 @@ final class MainWindowController: NSWindowController {
     }
 
     #if DEBUG
-    func dragDivider(left delta: CGFloat) { mainViewController.debugDragDivider(left: delta) }
-    func realDragLeft(by delta: CGFloat) { mainViewController.debugRealDragLeft(by: delta) }
-    func realDragRight(by delta: CGFloat) { mainViewController.debugRealDragRight(by: delta) }
+    func dragDivider(right delta: CGFloat) { mainViewController.debugDragDivider(right: delta) }
     func toggleMetaCollapse() { mainViewController.debugToggleMetadataCollapse() }
     func dragSidebarEdge(by delta: CGFloat) { mainViewController.debugDragSidebarEdge(by: delta) }
     func realDragSidebarEdge(by delta: CGFloat) { mainViewController.debugRealDragSidebarEdge(by: delta) }
@@ -102,7 +106,7 @@ final class MainWindowController: NSWindowController {
     func setBg(_ raw: Int) { mainViewController.debugSetBackground(raw) }
     func setThumb(_ raw: Int) { mainViewController.debugSetThumb(raw) }
     #endif
-    func dragDivider(right delta: CGFloat) { mainViewController.debugDragDivider(right: delta) }
+    func realDragRight(by delta: CGFloat) { mainViewController.debugRealDragRight(by: delta) }
     #endif
 
     /// 把窗口内容渲染成 PNG（Metal 视图会是黑底，其余界面正常）。
@@ -113,6 +117,16 @@ final class MainWindowController: NSWindowController {
         guard let data = rep.representation(using: .png, properties: [:]) else { return }
         try? data.write(to: URL(fileURLWithPath: path))
         NSLog("[HDRViewer] snapshot \(path)")
+    }
+
+    /// 调试用：连标题栏与工具栏一起渲染，便于验证窗口 chrome。
+    func captureWindowSnapshot(to path: String) {
+        guard let window, let frameView = window.contentView?.superview else { return }
+        guard let rep = frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds) else { return }
+        frameView.cacheDisplay(in: frameView.bounds, to: rep)
+        guard let data = rep.representation(using: .png, properties: [:]) else { return }
+        try? data.write(to: URL(fileURLWithPath: path))
+        NSLog("[HDRViewer] window snapshot \(path) size=\(frameView.bounds.size)")
     }
     #endif
 
@@ -244,6 +258,144 @@ extension MainWindowController: NSMenuItemValidation {
             menuItem.state = value == DecodePreferences.maxDecodeDimension ? .on : .off
         default:
             break
+        }
+        return true
+    }
+}
+
+// MARK: - 工具栏
+
+private extension NSToolbarItem.Identifier {
+    static let sidebarToggle = NSToolbarItem.Identifier("HDRViewer.toolbar.sidebar")
+    static let openFolder = NSToolbarItem.Identifier("HDRViewer.toolbar.open")
+    static let recentFolders = NSToolbarItem.Identifier("HDRViewer.toolbar.recent")
+    static let refresh = NSToolbarItem.Identifier("HDRViewer.toolbar.refresh")
+    static let status = NSToolbarItem.Identifier("HDRViewer.toolbar.status")
+    static let inspectorToggle = NSToolbarItem.Identifier("HDRViewer.toolbar.inspector")
+    static let title = NSToolbarItem.Identifier("HDRViewer.toolbar.title")
+}
+
+extension MainWindowController: NSToolbarDelegate {
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.sidebarToggle, .sidebarTrackingSeparator, .openFolder, .recentFolders, .refresh, .title, .flexibleSpace, .space, .status, .inspectorToggle]
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.sidebarTrackingSeparator, .sidebarToggle, .openFolder, .recentFolders, .refresh, .flexibleSpace, .title, .flexibleSpace, .status, .inspectorToggle]
+    }
+
+    func toolbar(
+        _ toolbar: NSToolbar,
+        itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        switch itemIdentifier {
+        case .sidebarToggle:
+            return symbolItem(
+                itemIdentifier, symbol: "sidebar.leading",
+                label: "目录栏", action: #selector(toggleSidebar(_:))
+            )
+        case .openFolder:
+            return symbolItem(
+                itemIdentifier, symbol: "folder",
+                label: "打开文件夹", action: #selector(openFolder(_:))
+            )
+        case .refresh:
+            return symbolItem(
+                itemIdentifier, symbol: "arrow.clockwise",
+                label: "刷新", action: #selector(refresh(_:))
+            )
+        case .inspectorToggle:
+            return symbolItem(
+                itemIdentifier, symbol: "sidebar.trailing",
+                label: "信息面板", action: #selector(toggleMetadata(_:))
+            )
+        case .recentFolders:
+            let item = NSMenuToolbarItem(itemIdentifier: itemIdentifier)
+            item.label = "最近"
+            item.paletteLabel = "最近"
+            item.toolTip = "最近文件夹"
+            item.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: "最近")
+            item.menu = recentMenu
+            item.showsIndicator = true
+            return item
+        case .status:
+            let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+            item.label = "状态"
+            item.paletteLabel = "状态"
+            item.view = mainViewController.statusToolbarView
+            return item
+        case .title:
+            return titleToolbarItem()
+        default:
+            return nil
+        }
+    }
+
+    private func titleToolbarItem() -> NSToolbarItem {
+        let item = NSToolbarItem(itemIdentifier: .title)
+        item.label = "HDR Viewer"
+        item.paletteLabel = "HDR Viewer"
+
+        titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        titleLabel.alignment = .center
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(titleLabel)
+        NSLayoutConstraint.activate([
+            titleLabel.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 10),
+            titleLabel.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -10),
+            titleLabel.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+            container.heightAnchor.constraint(equalToConstant: 24)
+        ])
+        item.view = container
+        return item
+    }
+
+    private func symbolItem(
+        _ identifier: NSToolbarItem.Identifier,
+        symbol: String,
+        label: String,
+        action: Selector
+    ) -> NSToolbarItem {
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        item.label = label
+        item.paletteLabel = label
+        item.toolTip = label
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        item.target = self
+        item.action = action
+        item.isBordered = true
+        // 窗口变窄时也不要把侧栏/检查器开关挤掉。
+        item.visibilityPriority = .high
+        return item
+    }
+
+    private func makeToolbar() -> NSToolbar {
+        let toolbar = NSToolbar(identifier: "HDRViewer.MainToolbar")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        toolbar.autosavesConfiguration = false
+        toolbar.centeredItemIdentifiers = [.title]
+        recentMenu.delegate = self
+        return toolbar
+    }
+}
+
+extension MainWindowController: NSMenuDelegate {
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu === recentMenu else { return }
+        mainViewController.rebuildRecentMenu(into: menu)
+    }
+}
+
+extension MainWindowController: NSToolbarItemValidation {
+    func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
+        if item.itemIdentifier == .refresh {
+            return mainViewController.hasOpenFolder
         }
         return true
     }
