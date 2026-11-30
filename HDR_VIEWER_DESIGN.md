@@ -139,7 +139,7 @@
 | `DecodeService` | 格式探测、解码、色彩空间归一化、取消与错误处理 |
 | `ImageModel` | 像素、元数据、gain map、方向、内容 headroom |
 | `ColorPipeline` | 传递函数、色域矩阵、增益图、tone mapping |
-| `Renderer` | Metal 管线、纹理上传、缩放/平移、EDR 输出 |
+| `Renderer` | Metal 管线、异步纹理上传、缩放/平移、EDR 输出 |
 | `Cache` | 解码结果 LRU、缩略图缓存、内存预算 |
 | `MetadataInspector` | 位深、原色、传递函数、headroom、gain map 参数 |
 
@@ -1441,6 +1441,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 增益图自融合 | 完成 | 解析 ISO 21496-1 / `HDRToneMap` 元数据，用 Core Image 内核在 GPU 上融合 `HDR = max(0, (SDR + baseOffset) * recovery - alternateOffset)`；失败回退 ImageIO |
 | 调试面板 | 完成 | 「调试」菜单 / `Cmd+D`：gain map 来源、base/alt headroom、增益范围、gamma、offset；「Gain map 自融合」可切换实现 |
 | 浏览性能 | 完成 | 可配置内存缓存预算（默认自动）、小图 `NSCache` + 大图 LRU 槽位、方向感知 3 张预读（最多 2 路并发）、在途预取接管、可取消解码、JXL 切换先出预览、命中时零加载态 |
+| 纹理上传异步化 | 完成 | `ImageRenderer.setImage` 不再在主线程序列化 `CIContext.render` + `waitUntilCompleted`：纹理创建与渲染移到串行上传队列，主线程只提交请求；上传 / 绘制使用不同 `MTLCommandQueue`，旧帧重绘不被上传阻塞；可取消 token 只允许最新一次上传落地，成功后回主线程原子替换 texture / imageSize / headroom 并触发重绘；新增 `ImageRendererUploadTests` |
 | HUD | 完成 | 内容/显示/潜在 headroom、色彩空间、位深等 |
 | 解码管线 | 完成 | 从 `ImageLoader` 抽出 `DecodePipeline`：URL → `CIImage` + 元数据的纯解码入口，不依赖缓存、队列与 UI；`ImageLoader` 只保留缓存、预取与调度 |
 | 解码集成测试 | 完成 | `Tests/DecodePipelineTests.swift`，素材在运行时生成（32×32 / 64×64）：PNG 8/16-bit、JPEG（EXIF 方向）、HEIC、32-bit float TIFF、JXL（无损 sRGB + PQ）、Ultra HDR、EXR、Radiance、JPEG 2000、`rgba16Float` 纹理回读；真实 RAW 通过环境变量做可选回归 |

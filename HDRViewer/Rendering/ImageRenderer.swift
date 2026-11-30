@@ -1,10 +1,37 @@
 import MetalKit
 import CoreImage
 
+/// 一次纹理上传的取消令牌；只允许最新请求落地。
+private final class TextureUploadTask {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
+    }
+}
+
 final class ImageRenderer: NSObject, MTKViewDelegate {
 
     private let device: MTLDevice
     private let commandQueue: MTLCommandQueue
+    private let uploadCommandQueue: MTLCommandQueue
+    private let uploadQueue = DispatchQueue(
+        label: "com.yunlu.HDRViewer.textureUpload",
+        qos: .userInitiated
+    )
+    private var uploadTask: TextureUploadTask?
+
+    /// 新纹理已就绪，视图应重绘。主线程回调。
+    var onTextureReady: (() -> Void)?
 
     private var texture: MTLTexture?
     private var imageSize: CGSize = .zero
@@ -30,7 +57,9 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
     private let toneMap: ToneMapPipeline
 
     init?(device: MTLDevice) {
-        guard let commandQueue = device.makeCommandQueue() else {
+        guard let commandQueue = device.makeCommandQueue(),
+              let uploadCommandQueue = device.makeCommandQueue()
+        else {
             NSLog("[HDRViewer] Metal: 无法创建 command queue")
             return nil
         }
@@ -41,9 +70,14 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
 
         self.device = device
         self.commandQueue = commandQueue
+        self.uploadCommandQueue = uploadCommandQueue
         self.toneMap = toneMap
 
         super.init()
+    }
+
+    deinit {
+        uploadTask?.cancel()
     }
 
     func setDisplayHeadroom(_ headroom: Float) {
@@ -121,66 +155,121 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
     }
 
     /// `resetView` 为 false 时保留当前的缩放/平移，用于动画换帧。
+    ///
+    /// 纹理创建和 `CIContext` 渲染放在串行后台队列，主线程只提交请求；
+    /// 上传完成后再回主线程替换 texture / headroom 并请求重绘。
     func setImage(_ image: CIImage, metadata: ImageMetadata, resetView: Bool = true) {
-        imageHeadroom = max(metadata.contentHeadroom, 1.0)
+        uploadTask?.cancel()
+        let task = TextureUploadTask()
+        uploadTask = task
 
+        if resetView { resetTransform() }
+        let headroom = max(metadata.contentHeadroom, 1.0)
+        let orientation = metadata.orientation
+        // 上传过程不持有 renderer，视图关闭后 token 取消即可让它尽快结束。
+        let device = self.device
+        let uploadCommandQueue = self.uploadCommandQueue
+        let ciContext = self.toneMap.ciContext
+        let colorSpace = self.toneMap.colorSpace
+
+        uploadQueue.async {
+            guard !task.isCancelled else { return }
+            guard let prepared = Self.prepareUpload(image: image, orientation: orientation) else {
+                return
+            }
+            guard !task.isCancelled else { return }
+
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .rgba16Float,
+                width: prepared.width,
+                height: prepared.height,
+                mipmapped: false
+            )
+            // CIContext.render 通过 CIRenderDestination 写入纹理，usage 必须包含 .shaderWrite。
+            descriptor.usage = [.shaderRead, .shaderWrite, .renderTarget]
+            descriptor.storageMode = .private
+
+            guard let texture = device.makeTexture(descriptor: descriptor) else {
+                NSLog("[HDRViewer] Metal: 无法创建 \(prepared.width)x\(prepared.height) 纹理")
+                return
+            }
+            guard !task.isCancelled else { return }
+            // 上传和绘制分属两条 queue，旧帧的重绘不必排在纹理上传之后。
+            guard let commandBuffer = uploadCommandQueue.makeCommandBuffer() else { return }
+
+            ciContext.render(
+                prepared.image,
+                to: texture,
+                commandBuffer: commandBuffer,
+                bounds: prepared.bounds,
+                colorSpace: colorSpace
+            )
+            commandBuffer.commit()
+            commandBuffer.waitUntilCompleted()
+
+            guard commandBuffer.status == .completed else {
+                NSLog("[HDRViewer] Metal: 纹理上传失败 status=\(commandBuffer.status.rawValue)")
+                return
+            }
+            guard !task.isCancelled else { return }
+
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.uploadTask === task, !task.isCancelled else { return }
+                self.texture = texture
+                self.imageSize = prepared.size
+                self.imageHeadroom = headroom
+                NSLog("[HDRViewer] texture \(prepared.width)x\(prepared.height) headroom=\(headroom)")
+                self.onTextureReady?()
+            }
+        }
+    }
+
+    func clear() {
+        uploadTask?.cancel()
+        uploadTask = nil
+        texture = nil
+        imageSize = .zero
+        imageHeadroom = 1.0
+        resetTransform()
+    }
+
+    private struct PreparedUpload {
+        let image: CIImage
+        let width: Int
+        let height: Int
+        let size: CGSize
+        let bounds: CGRect
+    }
+
+    private static func prepareUpload(
+        image: CIImage,
+        orientation: CGImagePropertyOrientation
+    ) -> PreparedUpload? {
         var ciImage = image
-        if metadata.orientation != .up {
-            ciImage = ciImage.oriented(forExifOrientation: Int32(metadata.orientation.rawValue))
+        if orientation != .up {
+            ciImage = ciImage.oriented(forExifOrientation: Int32(orientation.rawValue))
         }
 
         let maxDimension = CGFloat(RenderLimits.maxTextureDimension)
         let extent = ciImage.extent
-        guard extent.width > 0, extent.height > 0 else { return }
+        guard extent.width > 0, extent.height > 0 else { return nil }
 
         let scale = min(1.0, maxDimension / max(extent.width, extent.height))
         let width = max(1, Int((extent.width * scale).rounded()))
         let height = max(1, Int((extent.height * scale).rounded()))
-
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .rgba16Float,
-            width: width,
-            height: height,
-            mipmapped: false
-        )
-        // CIContext.render 通过 CIRenderDestination 写入纹理，usage 必须包含 .shaderWrite。
-        descriptor.usage = [.shaderRead, .shaderWrite, .renderTarget]
-        descriptor.storageMode = .private
-
-        guard let texture = device.makeTexture(descriptor: descriptor) else {
-            NSLog("[HDRViewer] Metal: 无法创建 \(width)x\(height) 纹理")
-            return
-        }
-
         let scaled = ciImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         let translated = scaled.transformed(by: CGAffineTransform(
             translationX: -scaled.extent.minX,
             y: -scaled.extent.minY
         ))
 
-        guard let commandBuffer = commandQueue.makeCommandBuffer() else { return }
-        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-        toneMap.ciContext.render(
-            translated,
-            to: texture,
-            commandBuffer: commandBuffer,
-            bounds: bounds,
-            colorSpace: toneMap.colorSpace
+        return PreparedUpload(
+            image: translated,
+            width: width,
+            height: height,
+            size: CGSize(width: width, height: height),
+            bounds: CGRect(x: 0, y: 0, width: width, height: height)
         )
-        commandBuffer.commit()
-        commandBuffer.waitUntilCompleted()
-
-        self.texture = texture
-        self.imageSize = CGSize(width: width, height: height)
-        if resetView { resetTransform() }
-        NSLog("[HDRViewer] texture \(width)x\(height) headroom=\(imageHeadroom)")
-    }
-
-    func clear() {
-        texture = nil
-        imageSize = .zero
-        imageHeadroom = 1.0
-        resetTransform()
     }
 
     func draw(in view: MTKView) {

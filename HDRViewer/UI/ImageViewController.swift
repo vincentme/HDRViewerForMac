@@ -170,6 +170,10 @@ final class ImageViewController: NSViewController {
         renderer.onZoomPercentChange = { [weak self] percent in
             self?.onZoomPercentChange?(percent)
         }
+        renderer.onTextureReady = { [weak self] in
+            guard let self else { return }
+            self.metalView.setNeedsDisplay(self.metalView.bounds)
+        }
         metalView.device = device
         metalView.delegate = renderer
 
