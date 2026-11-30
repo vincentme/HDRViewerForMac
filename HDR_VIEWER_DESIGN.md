@@ -227,7 +227,9 @@
 - 外层 sidebar 的 `.thin` 分隔线命中区向两侧各加宽 4pt；折叠后没有分隔线可拖，窗口左缘留一条 8pt 透明的 `SidebarEdgeHandleView`，按下即展开、继续拖动调宽。
 - 外观支持跟随系统 / 浅色 / 深色；`Theme` 用动态色，侧栏选中在浅色下用浅蓝底深字，深色下用蓝底白字；玻璃、底图与层背景在 `viewDidChangeEffectiveAppearance` 里刷新。
 - 图片画布默认跟随主题：深色炭灰 / 浅色暖灰；`ToneMapPipeline` 的清屏色改用 `MTKView.clearColor`，不再硬编码黑色。
-- 右侧 inspector 顶部固定 HDR 亮度直方图（-8…+4 EV，标出 1× 与内容 headroom）和内容 / 显示 / 潜在 headroom 仪表；直方图在 192px 缩略图上异步计算，用 token 丢弃换图后的旧结果；参数按文件 / 图像 / 拍摄分组并可折叠。
+- 右侧 inspector 顶部固定 HDR 直方图（-8…+4 EV，标出 1× 与内容 headroom，可切换亮度 / RGB）和内容 / 显示 headroom 仪表；直方图在 192px 缩略图上异步计算，用 token 丢弃换图后的旧结果；参数按图像 / 拍摄 / 文件分组并可折叠，文件分组放最后，显示目录、大小、修改时间、格式。
+- 潜在 headroom 是屏幕的固定能力（如 16×），不作为常驻仪表行；放在仪表 tooltip 与 Cmd+D HUD 里。
+- 主菜单补全标准「编辑」菜单，搜索框与可选中的参数值支持 Cmd+A / C / V。
 - 左栏顶部是目录搜索框，按名称定位并选中目录；F 通过本地 key monitor 切换左右侧栏，文本输入获得焦点时放行字符；启动时信息面板按 `HDRViewer.MetadataHidden` 恢复，避免 split autosave 记住禅模式下的折叠状态。
 | 拖拽 | 平移 |
 | 双击 | 复位缩放和平移 |
@@ -1447,6 +1449,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 浅色主题 | 完成 | `Theme` 改动态色（窗口/分隔线/玻璃 tint/底图压暗/选中色）；「设置 → 外观」支持跟随系统 / 浅色 / 深色并持久化；侧栏浅蓝底深字、深色下蓝底白字；胶片条、播放条随主题切换玻璃与文字；层背景与底图在 `viewDidChangeEffectiveAppearance` 刷新 |
 | 画布配色与目录树单选 | 完成 | 背景样式新增「跟随主题」并设为默认（深色炭灰 / 浅色暖灰）；`ToneMapPipeline` 清屏色改用 `MTKView.clearColor`，修复纯黑背景；目录树通过 proposed selection / selectionDidChange / `selectAll` 三重约束保证单选 |
 | 右侧 inspector 分析区 | 完成 | 顶部 HDR 亮度直方图（log 亮度、1× 与内容 headroom 标记）、内容 / 显示 / 潜在 headroom 仪表；元数据分组折叠；直方图在后台 192px 缩略图上计算并用 token 丢弃旧结果 |
+| 直方图 RGB、文件分组与编辑菜单 | 完成 | 直方图支持亮度 / RGB 切换并持久化；headroom 仪表去掉固定的潜在行；文件分组移到最后并增加目录、大小、修改时间、格式；补全标准编辑菜单，搜索框 Cmd+A 恢复 |
 | 目录搜索与禅模式 | 完成 | 左栏搜索框定位目录；F 用本地事件监听一键收起 / 恢复左右侧栏，文本输入时放行；启动时按显式偏好恢复信息面板，避免禅模式退出后右栏消失 |
 
 ### 15.2 已验证

@@ -1,10 +1,13 @@
 import Foundation
 
-/// 当前图像的对数亮度直方图（相对 SDR 白，单位 EV）。
+/// 当前图像的对数亮度 / RGB 直方图（相对 SDR 白，单位 EV）。
 struct ImageHistogram {
     static let binCount = 256
 
-    let bins: [Float]
+    let luminance: [Float]
+    let red: [Float]
+    let green: [Float]
+    let blue: [Float]
     let minEV: Float
     let maxEV: Float
     let contentHeadroom: Float

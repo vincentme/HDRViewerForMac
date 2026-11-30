@@ -223,6 +223,10 @@ final class MainWindowController: NSWindowController {
     func debugToggleSection(_ title: String) {
         mainViewController.debugToggleSection(title)
     }
+
+    func debugHistogramMode(_ rgb: Bool) {
+        mainViewController.debugHistogramMode(rgb)
+    }
     #endif
 
     @objc func toggleMetadata(_ sender: Any?) {

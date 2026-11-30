@@ -493,6 +493,7 @@ final class MainViewController: NSViewController {
     func debugSetThumb(_ raw: Int) { if let t = ViewPreferences.ThumbnailSize(rawValue: raw) { setThumbnailSize(t) } }
     func debugSearch(_ query: String) { browserViewController.debugSearch(query) }
     func debugToggleSection(_ title: String) { metadataPanel.debugToggleSection(title) }
+    func debugHistogramMode(_ rgb: Bool) { metadataPanel.debugSetHistogramMode(rgb) }
     #endif
 
     /// 调试用：信息面板滚到底部。
@@ -793,7 +794,7 @@ final class MainViewController: NSViewController {
                 remember(item)
                 filmstripViewController.select(item: item, notify: false)
                 imageViewController.updateFileName(item.displayPath)
-                metadataPanel.updateFileName(item.displayPath)
+                metadataPanel.updateFileName(item.displayPath, fileURL: item.url)
                 return
             }
         }
@@ -833,7 +834,7 @@ final class MainViewController: NSViewController {
         if let loaded = loader.takeImmediate(item: item) {
             previewToken &+= 1
             imageViewController.display(loaded, fileName: item.displayPath)
-            metadataPanel.update(fileName: item.displayPath, metadata: loaded.metadata)
+            metadataPanel.update(fileName: item.displayPath, metadata: loaded.metadata, fileURL: item.url)
             prefetchAround(item)
             return
         }
@@ -861,7 +862,7 @@ final class MainViewController: NSViewController {
                 switch result {
                 case .success(let loaded):
                     self.imageViewController.display(loaded, fileName: item.displayPath)
-                    self.metadataPanel.update(fileName: item.displayPath, metadata: loaded.metadata)
+                    self.metadataPanel.update(fileName: item.displayPath, metadata: loaded.metadata, fileURL: item.url)
                 case .failure(let error):
                     if case ImageLoadError.cancelled = error { return }
                     self.metadataPanel.clear()

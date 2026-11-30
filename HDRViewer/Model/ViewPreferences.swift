@@ -31,10 +31,16 @@ enum ViewPreferences {
         }
     }
 
+    enum HistogramMode: Int {
+        case luminance = 0
+        case rgb = 1
+    }
+
     private static let zoomKey = "HDRViewer.ZoomMode"
     private static let backgroundKey = "HDRViewer.Background"
     private static let thumbnailKey = "HDRViewer.ThumbnailSize"
     private static let customColorKey = "HDRViewer.CustomBackground"
+    private static let histogramModeKey = "HDRViewer.HistogramMode"
 
     static var zoomMode: ZoomMode {
         get { ZoomMode(rawValue: defaults.integer(forKey: zoomKey)) ?? .fit }
@@ -69,6 +75,11 @@ enum ViewPreferences {
     static var thumbnailSize: ThumbnailSize {
         get { ThumbnailSize(rawValue: defaults.integer(forKey: thumbnailKey)) ?? .medium }
         set { defaults.set(newValue.rawValue, forKey: thumbnailKey) }
+    }
+
+    static var histogramMode: HistogramMode {
+        get { HistogramMode(rawValue: defaults.integer(forKey: histogramModeKey)) ?? .luminance }
+        set { defaults.set(newValue.rawValue, forKey: histogramModeKey) }
     }
 
     private static var defaults: UserDefaults { .standard }

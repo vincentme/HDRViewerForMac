@@ -28,7 +28,14 @@ final class MetadataPanelViewController: NSViewController {
     private let documentView = FlippedView()
     private let contentStack = NSStackView()
 
-    private let histogramTitleLabel = NSTextField(labelWithString: "亮度直方图")
+    private let histogramTitleLabel = NSTextField(labelWithString: "直方图")
+    private let histogramModeControl = NSSegmentedControl(
+        labels: ["亮度", "RGB"],
+        trackingMode: .selectOne,
+        target: nil,
+        action: nil
+    )
+    private let histogramHeaderStack = NSStackView()
     private let histogramView = HistogramView()
     private let headroomView = HeadroomMeterView()
     private let statsStack = NSStackView()
@@ -36,6 +43,7 @@ final class MetadataPanelViewController: NSViewController {
 
     private var lastFileName: String?
     private var lastMetadata: ImageMetadata?
+    private var lastFileURL: URL?
 
     override func loadView() {
         view = NSView()
@@ -53,8 +61,28 @@ final class MetadataPanelViewController: NSViewController {
         histogramTitleLabel.font = .systemFont(ofSize: 10.5, weight: .semibold)
         histogramTitleLabel.textColor = .secondaryLabelColor
         histogramTitleLabel.translatesAutoresizingMaskIntoConstraints = false
+        histogramTitleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        histogramModeControl.controlSize = .small
+        histogramModeControl.segmentStyle = .rounded
+        histogramModeControl.selectedSegment = ViewPreferences.histogramMode.rawValue
+        histogramModeControl.target = self
+        histogramModeControl.action = #selector(changeHistogramMode(_:))
+        histogramModeControl.setWidth(40, forSegment: 0)
+        histogramModeControl.setWidth(40, forSegment: 1)
+        histogramModeControl.translatesAutoresizingMaskIntoConstraints = false
+        histogramModeControl.setContentHuggingPriority(.required, for: .horizontal)
+
+        histogramHeaderStack.orientation = .horizontal
+        histogramHeaderStack.alignment = .centerY
+        histogramHeaderStack.distribution = .fill
+        histogramHeaderStack.spacing = 8
+        histogramHeaderStack.translatesAutoresizingMaskIntoConstraints = false
+        histogramHeaderStack.addArrangedSubview(histogramTitleLabel)
+        histogramHeaderStack.addArrangedSubview(histogramModeControl)
 
         histogramView.translatesAutoresizingMaskIntoConstraints = false
+        histogramView.mode = ViewPreferences.histogramMode == .rgb ? .rgb : .luminance
         headroomView.translatesAutoresizingMaskIntoConstraints = false
         headroomView.isHidden = true
 
@@ -64,7 +92,7 @@ final class MetadataPanelViewController: NSViewController {
         statsStack.spacing = 6
         statsStack.detachesHiddenViews = true
         statsStack.translatesAutoresizingMaskIntoConstraints = false
-        statsStack.addArrangedSubview(histogramTitleLabel)
+        statsStack.addArrangedSubview(histogramHeaderStack)
         statsStack.addArrangedSubview(histogramView)
         statsStack.addArrangedSubview(headroomView)
         view.addSubview(statsStack)
@@ -106,8 +134,10 @@ final class MetadataPanelViewController: NSViewController {
 
             histogramView.widthAnchor.constraint(equalTo: statsStack.widthAnchor),
             histogramView.heightAnchor.constraint(equalToConstant: 110),
+            histogramHeaderStack.widthAnchor.constraint(equalTo: statsStack.widthAnchor),
+            histogramHeaderStack.heightAnchor.constraint(equalToConstant: 20),
             headroomView.widthAnchor.constraint(equalTo: statsStack.widthAnchor),
-            headroomView.heightAnchor.constraint(equalToConstant: 62),
+            headroomView.heightAnchor.constraint(equalToConstant: 44),
 
             scrollView.topAnchor.constraint(equalTo: statsStack.bottomAnchor, constant: 10),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -129,25 +159,36 @@ final class MetadataPanelViewController: NSViewController {
 
     // MARK: - 数据入口
 
-    func update(fileName: String?, metadata: ImageMetadata?) {
+    func update(fileName: String?, metadata: ImageMetadata?, fileURL: URL? = nil) {
         lastFileName = fileName
         lastMetadata = metadata
+        lastFileURL = fileURL
         rebuild()
     }
 
     /// 文件被改名或移动时只换名称，不重新解码。
-    func updateFileName(_ fileName: String) {
+    func updateFileName(_ fileName: String, fileURL: URL? = nil) {
         lastFileName = fileName
+        if let fileURL {
+            lastFileURL = fileURL
+        }
         rebuild()
     }
 
     func clear() {
         lastFileName = nil
         lastMetadata = nil
+        lastFileURL = nil
         rebuild()
     }
 
     // MARK: - 图像统计
+
+    @objc private func changeHistogramMode(_ sender: NSSegmentedControl) {
+        let mode: ViewPreferences.HistogramMode = sender.selectedSegment == 1 ? .rgb : .luminance
+        ViewPreferences.histogramMode = mode
+        histogramView.mode = mode == .rgb ? .rgb : .luminance
+    }
 
     func updateStats(histogram: ImageHistogram?, headroom: HeadroomStats?) {
         histogramView.histogram = histogram
@@ -176,12 +217,21 @@ final class MetadataPanelViewController: NSViewController {
         }
         rebuild()
     }
+
+    func debugSetHistogramMode(_ rgb: Bool) {
+        histogramModeControl.selectedSegment = rgb ? 1 : 0
+        changeHistogramMode(histogramModeControl)
+    }
     #endif
 
     // MARK: - 复制
 
     @objc private func copyAll() {
-        let sections = MetadataSummary.sections(fileName: lastFileName, metadata: lastMetadata)
+        let sections = MetadataSummary.sections(
+            fileName: lastFileName,
+            metadata: lastMetadata,
+            fileURL: lastFileURL
+        )
         guard !sections.isEmpty else { return }
         var lines: [String] = []
         for section in sections {
@@ -202,7 +252,11 @@ final class MetadataPanelViewController: NSViewController {
             arranged.removeFromSuperview()
         }
 
-        let sections = MetadataSummary.sections(fileName: lastFileName, metadata: lastMetadata)
+        let sections = MetadataSummary.sections(
+            fileName: lastFileName,
+            metadata: lastMetadata,
+            fileURL: lastFileURL
+        )
         let hasContent = !sections.isEmpty
         scrollView.isHidden = !hasContent
         copyButton.isEnabled = hasContent

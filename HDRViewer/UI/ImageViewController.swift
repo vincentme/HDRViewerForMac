@@ -281,7 +281,17 @@ final class ImageViewController: NSViewController {
         let minEV: Float = -8
         let maxEV = max(Float(4), log2(max(contentHeadroom, 1)) + 0.5)
         let span = max(maxEV - minEV, 0.001)
-        var bins = [Float](repeating: 0, count: ImageHistogram.binCount)
+        var luminanceBins = [Float](repeating: 0, count: ImageHistogram.binCount)
+        var redBins = [Float](repeating: 0, count: ImageHistogram.binCount)
+        var greenBins = [Float](repeating: 0, count: ImageHistogram.binCount)
+        var blueBins = [Float](repeating: 0, count: ImageHistogram.binCount)
+
+        func binIndex(for value: Float) -> Int {
+            guard value > 1e-6 else { return 0 }
+            let ev = log2(value)
+            let normalized = min(max((ev - minEV) / span, 0), 0.9999)
+            return min(Int(normalized * Float(ImageHistogram.binCount)), ImageHistogram.binCount - 1)
+        }
 
         for index in stride(from: 0, to: pixels.count, by: 4) {
             let alpha = pixels[index + 3]
@@ -290,20 +300,19 @@ final class ImageViewController: NSViewController {
             let r = max(pixels[index], 0)
             let g = max(pixels[index + 1], 0)
             let b = max(pixels[index + 2], 0)
-            let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
-            if luminance <= 1e-6 {
-                bins[0] += 1
-                continue
-            }
+            redBins[binIndex(for: r)] += 1
+            greenBins[binIndex(for: g)] += 1
+            blueBins[binIndex(for: b)] += 1
 
-            let ev = log2(luminance)
-            let normalized = min(max((ev - minEV) / span, 0), 0.9999)
-            let bin = min(Int(normalized * Float(ImageHistogram.binCount)), ImageHistogram.binCount - 1)
-            bins[bin] += 1
+            let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            luminanceBins[binIndex(for: luminance)] += 1
         }
 
         return ImageHistogram(
-            bins: bins,
+            luminance: luminanceBins,
+            red: redBins,
+            green: greenBins,
+            blue: blueBins,
             minEV: minEV,
             maxEV: maxEV,
             contentHeadroom: contentHeadroom

@@ -1,14 +1,26 @@
 import AppKit
 
-/// HDR 亮度直方图：横轴为相对 SDR 白的 EV，纵轴为 log 计数。
+/// HDR 亮度 / RGB 直方图：横轴为相对 SDR 白的 EV，纵轴为 log 计数。
 ///
-/// 图上标出 1×（SDR 白）和内容 headroom；没有图像时显示占位网格。
+/// 图上标出 1×（SDR 白）和内容 headroom；没有图像时显示占位。
 final class HistogramView: NSView {
+    enum Mode {
+        case luminance
+        case rgb
+    }
+
     var histogram: ImageHistogram? {
         didSet { needsDisplay = true }
     }
 
+    var mode: Mode = .luminance {
+        didSet { needsDisplay = true }
+    }
+
     private let labelFont = NSFont.systemFont(ofSize: 9, weight: .regular)
+    private static let redColor = NSColor(srgbRed: 1.0, green: 0.28, blue: 0.25, alpha: 1)
+    private static let greenColor = NSColor(srgbRed: 0.22, green: 0.78, blue: 0.42, alpha: 1)
+    private static let blueColor = NSColor(srgbRed: 0.30, green: 0.55, blue: 1.0, alpha: 1)
 
     override func draw(_ dirtyRect: NSRect) {
         let background = NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8)
@@ -23,16 +35,54 @@ final class HistogramView: NSView {
         )
 
         guard let histogram,
-              histogram.bins.count == ImageHistogram.binCount,
-              let maxCount = histogram.bins.max(),
-              maxCount > 0
+              histogram.luminance.count == ImageHistogram.binCount,
+              histogram.red.count == ImageHistogram.binCount,
+              histogram.green.count == ImageHistogram.binCount,
+              histogram.blue.count == ImageHistogram.binCount
         else {
             drawPlaceholder(in: plot)
             return
         }
 
         drawGrid(in: plot)
-        drawBars(histogram, in: plot, maxCount: maxCount)
+
+        switch mode {
+        case .luminance:
+            guard let maxCount = histogram.luminance.max(), maxCount > 0 else {
+                drawPlaceholder(in: plot)
+                return
+            }
+            drawBars(
+                bins: histogram.luminance,
+                maxCount: maxCount,
+                in: plot,
+                color: Theme.accent,
+                fillAlpha: 0.38,
+                strokeAlpha: 0.85
+            )
+        case .rgb:
+            let channels: [(bins: [Float], color: NSColor)] = [
+                (histogram.red, Self.redColor),
+                (histogram.green, Self.greenColor),
+                (histogram.blue, Self.blueColor)
+            ]
+            let maxCount = channels.reduce(Float(0)) { max($0, $1.bins.max() ?? 0) }
+            guard maxCount > 0 else {
+                drawPlaceholder(in: plot)
+                return
+            }
+            for channel in channels {
+                drawBars(
+                    bins: channel.bins,
+                    maxCount: maxCount,
+                    in: plot,
+                    color: channel.color,
+                    fillAlpha: 0.14,
+                    strokeAlpha: 0.9
+                )
+            }
+        }
+
         drawMarkers(histogram, in: plot)
     }
 
@@ -55,11 +105,18 @@ final class HistogramView: NSView {
         }
     }
 
-    private func drawBars(_ histogram: ImageHistogram, in plot: NSRect, maxCount: Float) {
+    private func drawBars(
+        bins: [Float],
+        maxCount: Float,
+        in plot: NSRect,
+        color: NSColor,
+        fillAlpha: CGFloat,
+        strokeAlpha: CGFloat
+    ) {
         let logMax = log1p(maxCount)
-        let bins = histogram.bins
-        let barWidth = plot.width / CGFloat(bins.count)
+        guard logMax > 0 else { return }
 
+        let barWidth = plot.width / CGFloat(bins.count)
         let path = NSBezierPath()
         path.move(to: NSPoint(x: plot.minX, y: plot.minY))
         for (index, count) in bins.enumerated() {
@@ -71,9 +128,9 @@ final class HistogramView: NSView {
         path.line(to: NSPoint(x: plot.maxX, y: plot.minY))
         path.close()
 
-        Theme.accent.withAlphaComponent(0.38).setFill()
+        color.withAlphaComponent(fillAlpha).setFill()
         path.fill()
-        Theme.accent.withAlphaComponent(0.85).setStroke()
+        color.withAlphaComponent(strokeAlpha).setStroke()
         path.lineWidth = 1
         path.stroke()
     }

@@ -1,9 +1,13 @@
 import AppKit
 
-/// 内容 / 显示 / 潜在 headroom 的紧凑读数与比例条。
+/// 内容 / 显示 headroom 的紧凑读数与比例条。潜在 headroom 是屏幕能力，
+/// 固定不变，放在 tooltip 和 Cmd+D HUD 里即可。
 final class HeadroomMeterView: NSView {
     var stats: HeadroomStats? {
-        didSet { needsDisplay = true }
+        didSet {
+            toolTip = stats.map { String(format: "屏幕潜在 headroom：%.2f×", $0.potential) }
+            needsDisplay = true
+        }
     }
 
     override var isFlipped: Bool { true }
@@ -16,10 +20,9 @@ final class HeadroomMeterView: NSView {
 
         let rows: [(String, Float, NSColor)] = [
             ("内容", stats.content, Theme.accent),
-            ("显示", stats.display, NSColor(srgbRed: 0.24, green: 0.72, blue: 0.45, alpha: 1)),
-            ("潜在", stats.potential, NSColor.secondaryLabelColor.withAlphaComponent(0.55))
+            ("显示", stats.display, NSColor(srgbRed: 0.24, green: 0.72, blue: 0.45, alpha: 1))
         ]
-        let maxValue = max(stats.content, stats.display, stats.potential, 1)
+        let maxValue = max(stats.content, stats.display, 1)
         let barX: CGFloat = 34
         let valueWidth: CGFloat = 46
         let barWidth = max(1, bounds.width - barX - valueWidth)

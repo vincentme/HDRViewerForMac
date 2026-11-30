@@ -17,16 +17,14 @@ struct MetadataSection: Equatable {
 /// 当前只有文件与图像信息；EXIF（机身、镜头、曝光、拍摄时间）在第 3 期接入，
 /// 届时在这里追加一组即可，面板本身不用改。
 enum MetadataSummary {
-    static func sections(fileName: String?, metadata: ImageMetadata?) -> [MetadataSection] {
+    static func sections(
+        fileName: String?,
+        metadata: ImageMetadata?,
+        fileURL: URL? = nil
+    ) -> [MetadataSection] {
         guard let metadata else { return [] }
 
         var sections: [MetadataSection] = []
-
-        if let fileName, !fileName.isEmpty {
-            sections.append(MetadataSection(title: "文件", rows: [
-                MetadataRow(label: "名称", value: fileName)
-            ]))
-        }
 
         var imageRows: [MetadataRow] = [
             MetadataRow(label: "尺寸", value: "\(metadata.width) × \(metadata.height)"),
@@ -62,6 +60,56 @@ enum MetadataSummary {
             }
         }
 
+        // 文件放最后：名称、目录、大小、修改时间、格式。
+        if let fileSection = fileSection(fileName: fileName, fileURL: fileURL) {
+            sections.append(fileSection)
+        }
+
         return sections
     }
+
+    private static func fileSection(fileName: String?, fileURL: URL?) -> MetadataSection? {
+        let name = fileURL?.lastPathComponent ?? fileName
+        guard let name, !name.isEmpty else { return nil }
+
+        var rows = [MetadataRow(label: "名称", value: name)]
+
+        if let fileURL {
+            let parent = fileURL.deletingLastPathComponent().lastPathComponent
+            if !parent.isEmpty {
+                rows.append(MetadataRow(label: "目录", value: parent))
+            }
+
+            if let values = try? fileURL.resourceValues(
+                forKeys: [.fileSizeKey, .contentModificationDateKey]
+            ) {
+                if let size = values.fileSize {
+                    rows.append(MetadataRow(
+                        label: "大小",
+                        value: ByteCountFormatter.string(
+                            fromByteCount: Int64(size),
+                            countStyle: .file
+                        )
+                    ))
+                }
+                if let date = values.contentModificationDate {
+                    rows.append(MetadataRow(label: "修改时间", value: dateFormatter.string(from: date)))
+                }
+            }
+
+            let format = fileURL.pathExtension.uppercased()
+            if !format.isEmpty {
+                rows.append(MetadataRow(label: "格式", value: format))
+            }
+        }
+
+        return MetadataSection(title: "文件", rows: rows)
+    }
+
+    private static let dateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return formatter
+    }()
 }

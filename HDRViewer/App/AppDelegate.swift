@@ -79,6 +79,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     #if DEBUG
                         controller.debugToggleSection(String(step.dropFirst("section:".count)))
                     #endif
+                    } else if step.hasPrefix("histogram:") {
+                    #if DEBUG
+                        controller.debugHistogramMode(step == "histogram:rgb")
+                    #endif
                     } else if step.hasPrefix("appearance:") {
                         let value = String(step.dropFirst("appearance:".count))
                         let mode: AppearancePreferences.Mode = value == "light" ? .light : value == "dark" ? .dark : .system
@@ -199,6 +203,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         fileMenu.addItem(.separator())
         fileMenu.addItem(clearCacheItem)
         fileMenuItem.submenu = fileMenu
+
+        // 编辑：搜索框、可选中的元数据值都依赖标准 Edit 菜单提供 Cmd+A/C/V。
+        let editMenuItem = NSMenuItem(title: "编辑", action: nil, keyEquivalent: "")
+        mainMenu.addItem(editMenuItem)
+        let editMenu = NSMenu(title: "编辑")
+        editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
+        let redoItem = NSMenuItem(title: "重做", action: Selector(("redo:")), keyEquivalent: "z")
+        redoItem.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(redoItem)
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenuItem.submenu = editMenu
 
         let viewMenuItem = NSMenuItem(title: "浏览", action: nil, keyEquivalent: "")
         mainMenu.addItem(viewMenuItem)
