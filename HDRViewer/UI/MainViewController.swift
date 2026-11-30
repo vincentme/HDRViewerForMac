@@ -41,6 +41,9 @@ final class MainViewController: NSViewController {
 
     /// 工具栏右侧的状态文字（张数 / 临时提示）。
     private let statusLabel = NSTextField(labelWithString: "")
+    /// 窗口最底层的模糊图像；侧栏/检查器/工具栏的玻璃采样它。
+    private let backdropView = ImageBackdropView()
+    private var backdropToken: UInt64 = 0
 
     private var scanTask: ScanTask?
     private var scanGeneration: UInt64 = 0
@@ -109,11 +112,19 @@ final class MainViewController: NSViewController {
         addChild(splitViewController)
         let splitView = splitViewController.view
         splitView.translatesAutoresizingMaskIntoConstraints = false
+        // 底图先加，split view 与命中带叠在它上面。
+        backdropView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(backdropView)
         view.addSubview(splitView)
         // 折叠后左缘的可拖动命中带，必须叠在 split view 之上才能收到事件。
         view.addSubview(sidebarEdgeHandle)
 
         NSLayoutConstraint.activate([
+            backdropView.topAnchor.constraint(equalTo: view.topAnchor),
+            backdropView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            backdropView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            backdropView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
             splitView.topAnchor.constraint(equalTo: view.topAnchor),
             splitView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             splitView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -456,6 +467,13 @@ final class MainViewController: NSViewController {
     func debugSetFilmstripHidden(_ hidden: Bool) {
         contentContainer.setFilmstripHidden(hidden)
     }
+    func debugCaptureBackdrop(to path: String) {
+        guard let rep = backdropView.bitmapImageRepForCachingDisplay(in: backdropView.bounds) else { return }
+        backdropView.cacheDisplay(in: backdropView.bounds, to: rep)
+        guard let data = rep.representation(using: .png, properties: [:]) else { return }
+        try? data.write(to: URL(fileURLWithPath: path))
+        NSLog("[HDRViewer] backdrop snapshot \(path)")
+    }
     #if DEBUG
     func debugSetZoom(_ raw: Int) { if let m = ViewPreferences.ZoomMode(rawValue: raw) { setZoomMode(m) } }
     func debugSetBackground(_ raw: Int) { if let b = ViewPreferences.Background(rawValue: raw) { setBackground(b) } }
@@ -545,6 +563,7 @@ final class MainViewController: NSViewController {
             currentImage = nil
             imageViewController.clear()
             metadataPanel.clear()
+            updateBackdrop(for: nil)
         }
         browserViewController.beginScanning()
         statusLabel.stringValue = "扫描中…"
@@ -693,8 +712,6 @@ final class MainViewController: NSViewController {
 
         contentContainer.setFilmstripAvailable(!images.isEmpty)
 
-        contentContainer.setFilmstripAvailable(!images.isEmpty)
-
         let preferred = folderMemory.preferredImage(in: url, from: images)
         filmstripViewController.configure(
             folderName: name,
@@ -711,6 +728,7 @@ final class MainViewController: NSViewController {
             imageViewController.clear()
             metadataPanel.clear()
             imageViewController.showMessage(emptyHint)
+            updateBackdrop(for: nil)
             return
         }
 
@@ -739,7 +757,22 @@ final class MainViewController: NSViewController {
         currentImage = item
         remember(item)
         filmstripViewController.select(item: item, notify: false)
+        updateBackdrop(for: item)
         loadImage(item)
+    }
+
+    /// 换图时刷新窗口底图；先到的主线程回调用 token 丢掉过期结果。
+    private func updateBackdrop(for item: ImageItem?) {
+        backdropToken &+= 1
+        let token = backdropToken
+        guard let item else {
+            backdropView.setImage(nil)
+            return
+        }
+        filmstripViewController.backdropThumbnail(for: item) { [weak self] image in
+            guard let self, self.backdropToken == token else { return }
+            self.backdropView.setImage(image)
+        }
     }
 
     private func remember(_ item: ImageItem) {

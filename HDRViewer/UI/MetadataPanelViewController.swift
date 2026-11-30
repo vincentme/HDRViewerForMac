@@ -30,7 +30,14 @@ final class MetadataPanelViewController: NSViewController {
     override func loadView() {
         view = NSView()
         view.wantsLayer = true
-        view.layer?.backgroundColor = Theme.inspector.cgColor
+
+        // Inspector 玻璃：与侧栏共用窗口底层的模糊图像。
+        let glass = GlassSurfaceView(
+            cornerRadius: 0,
+            tint: NSColor.black.withAlphaComponent(0.35),
+            fallbackMaterial: .sidebar
+        )
+        view.addSubview(glass)
 
         headerLabel.font = .systemFont(ofSize: 11, weight: .semibold)
         headerLabel.textColor = .secondaryLabelColor
@@ -62,6 +69,11 @@ final class MetadataPanelViewController: NSViewController {
         view.addSubview(emptyLabel)
 
         NSLayoutConstraint.activate([
+            glass.topAnchor.constraint(equalTo: view.topAnchor),
+            glass.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            glass.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            glass.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
             headerLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
             headerLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
 

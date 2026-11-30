@@ -48,7 +48,14 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
     override func loadView() {
         view = NSView()
         view.wantsLayer = true
-        view.layer?.backgroundColor = Theme.sidebar.cgColor
+
+        // 全高玻璃：采样窗口底层的模糊图像，侧栏本身不遮挡画面。
+        let glass = GlassSurfaceView(
+            cornerRadius: 0,
+            tint: NSColor.black.withAlphaComponent(0.35),
+            fallbackMaterial: .sidebar
+        )
+        view.addSubview(glass)
 
         headerTitleLabel.font = .systemFont(ofSize: 11, weight: .semibold)
         headerTitleLabel.textColor = .secondaryLabelColor
@@ -138,6 +145,11 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         view.addSubview(emptyStateStack)
 
         NSLayoutConstraint.activate([
+            glass.topAnchor.constraint(equalTo: view.topAnchor),
+            glass.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            glass.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            glass.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
             header.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 6),
             header.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             header.trailingAnchor.constraint(equalTo: view.trailingAnchor),

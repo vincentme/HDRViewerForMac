@@ -127,6 +127,12 @@ final class MainWindowController: NSWindowController {
         try? data.write(to: URL(fileURLWithPath: path))
         NSLog("[HDRViewer] window snapshot \(path) size=\(frameView.bounds.size)")
     }
+
+    #if DEBUG
+    func captureBackdropSnapshot(to path: String) {
+        mainViewController.debugCaptureBackdrop(to: path)
+    }
+    #endif
     #endif
 
     @objc func setDecodeDimension(_ sender: NSMenuItem) {

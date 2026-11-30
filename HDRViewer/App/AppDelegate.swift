@@ -126,6 +126,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.terminate(nil)
             }
         }
+
+        if let index = arguments.firstIndex(of: "--backdrop-snapshot"), arguments.count > index + 1 {
+            let path = arguments[index + 1]
+            let delay = max(2.0, 1.0 + Double(scriptSteps) * 0.7 + 1.0)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                controller.captureBackdropSnapshot(to: path)
+                NSApp.terminate(nil)
+            }
+        }
         #endif
 
         NSApp.activate(ignoringOtherApps: true)

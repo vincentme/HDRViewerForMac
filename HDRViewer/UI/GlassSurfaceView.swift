@@ -6,7 +6,11 @@ import AppKit
 /// `NSVisualEffectView` 的 HUD 毛玻璃。调用方只负责把内容叠在它上面，
 /// 布局与主题不区分系统版本。
 final class GlassSurfaceView: NSView {
-    init(cornerRadius: CGFloat = 12, tint: NSColor? = nil) {
+    init(
+        cornerRadius: CGFloat = 12,
+        tint: NSColor? = nil,
+        fallbackMaterial: NSVisualEffectView.Material = .hudWindow
+    ) {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
@@ -20,7 +24,7 @@ final class GlassSurfaceView: NSView {
             effect = glass
         } else {
             let visual = NSVisualEffectView()
-            visual.material = .hudWindow
+            visual.material = fallbackMaterial
             visual.blendingMode = .withinWindow
             visual.state = .active
             visual.wantsLayer = true

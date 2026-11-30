@@ -233,6 +233,11 @@ final class FilmstripViewController: NSViewController {
 
     // MARK: - 缩略图缓存
 
+    /// 供窗口底图使用：给当前图像生成一张稍大的模糊源图。
+    func backdropThumbnail(for item: ImageItem, completion: @escaping (NSImage?) -> Void) {
+        thumbnailProvider.thumbnail(for: item, maxPixelSize: 320, completion: completion)
+    }
+
     func thumbnailCacheSize(completion: @escaping (Int64) -> Void) {
         thumbnailProvider.diskCacheSize(completion: completion)
     }
