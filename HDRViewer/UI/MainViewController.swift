@@ -71,6 +71,11 @@ final class MainViewController: NSViewController {
         if sidebarSplitItem?.isCollapsed == true {
             sidebarSplitItem?.isCollapsed = false
         }
+        // split autosave 会记住上次退出时的折叠状态；信息面板以显式偏好为准，
+        // 避免在禅模式下退出后下次启动右栏消失。
+        if let inspector = inspectorSplitItem {
+            inspector.isCollapsed = UserDefaults.standard.bool(forKey: "HDRViewer.MetadataHidden")
+        }
         updateSidebarEdgeHandle()
         browserViewController.focus()
     }
@@ -190,6 +195,9 @@ final class MainViewController: NSViewController {
             self?.handleFolderChange(change)
         }
         imageViewController.setDebugInfoVisible(showsDebugInfo)
+        imageViewController.onInspectorStatsChanged = { [weak self] histogram, headroom in
+            self?.metadataPanel.updateStats(histogram: histogram, headroom: headroom)
+        }
         imageViewController.setZoomMode(ViewPreferences.zoomMode)
         imageViewController.applyBackground(ViewPreferences.background)
         imageViewController.clear()
@@ -483,6 +491,8 @@ final class MainViewController: NSViewController {
     func debugSetZoom(_ raw: Int) { if let m = ViewPreferences.ZoomMode(rawValue: raw) { setZoomMode(m) } }
     func debugSetBackground(_ raw: Int) { if let b = ViewPreferences.Background(rawValue: raw) { setBackground(b) } }
     func debugSetThumb(_ raw: Int) { if let t = ViewPreferences.ThumbnailSize(rawValue: raw) { setThumbnailSize(t) } }
+    func debugSearch(_ query: String) { browserViewController.debugSearch(query) }
+    func debugToggleSection(_ title: String) { metadataPanel.debugToggleSection(title) }
     #endif
 
     /// 调试用：信息面板滚到底部。
@@ -522,6 +532,35 @@ final class MainViewController: NSViewController {
     var isMetadataHidden: Bool { inspectorSplitItem?.isCollapsed ?? false }
     var isFilmstripHidden: Bool { contentContainer.isFilmstripHidden }
     var hasOpenFolder: Bool { rootURL != nil }
+
+    private var zenRestoreState: (sidebar: Bool, inspector: Bool)?
+    var isZenMode: Bool { zenRestoreState != nil }
+
+    /// F：一键收起左右侧栏；再按恢复进入前的状态。
+    func toggleZenMode() {
+        guard let sidebar = sidebarSplitItem, let inspector = inspectorSplitItem else { return }
+
+        if let restore = zenRestoreState {
+            sidebar.animator().isCollapsed = restore.sidebar
+            inspector.animator().isCollapsed = restore.inspector
+            zenRestoreState = nil
+            updateSidebarEdgeHandle()
+            return
+        }
+
+        // 两侧已经手工收起时，F 作为“全部展开”。
+        if sidebar.isCollapsed, inspector.isCollapsed {
+            sidebar.animator().isCollapsed = false
+            inspector.animator().isCollapsed = false
+            updateSidebarEdgeHandle()
+            return
+        }
+
+        zenRestoreState = (sidebar.isCollapsed, inspector.isCollapsed)
+        sidebar.animator().isCollapsed = true
+        inspector.animator().isCollapsed = true
+        updateSidebarEdgeHandle()
+    }
 
     /// 工具栏右侧的状态文字由 MainWindowController 装进 custom toolbar item。
     var statusToolbarView: NSView { statusLabel }

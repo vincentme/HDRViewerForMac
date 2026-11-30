@@ -27,7 +27,12 @@ final class MetadataPanelViewController: NSViewController {
     private let scrollView = NSScrollView()
     private let documentView = FlippedView()
     private let contentStack = NSStackView()
-    private let emptyLabel = NSTextField(labelWithString: "选择一张图像查看参数")
+
+    private let histogramTitleLabel = NSTextField(labelWithString: "亮度直方图")
+    private let histogramView = HistogramView()
+    private let headroomView = HeadroomMeterView()
+    private let statsStack = NSStackView()
+    private var collapsedSections: Set<String> = []
 
     private var lastFileName: String?
     private var lastMetadata: ImageMetadata?
@@ -44,6 +49,25 @@ final class MetadataPanelViewController: NSViewController {
         headerLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(headerLabel)
         view.addSubview(copyButton)
+
+        histogramTitleLabel.font = .systemFont(ofSize: 10.5, weight: .semibold)
+        histogramTitleLabel.textColor = .secondaryLabelColor
+        histogramTitleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        histogramView.translatesAutoresizingMaskIntoConstraints = false
+        headroomView.translatesAutoresizingMaskIntoConstraints = false
+        headroomView.isHidden = true
+
+        statsStack.orientation = .vertical
+        statsStack.alignment = .leading
+        statsStack.distribution = .fill
+        statsStack.spacing = 6
+        statsStack.detachesHiddenViews = true
+        statsStack.translatesAutoresizingMaskIntoConstraints = false
+        statsStack.addArrangedSubview(histogramTitleLabel)
+        statsStack.addArrangedSubview(histogramView)
+        statsStack.addArrangedSubview(headroomView)
+        view.addSubview(statsStack)
 
         contentStack.orientation = .vertical
         contentStack.alignment = .leading
@@ -62,12 +86,6 @@ final class MetadataPanelViewController: NSViewController {
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scrollView)
 
-        emptyLabel.font = .systemFont(ofSize: 11.5)
-        emptyLabel.textColor = .secondaryLabelColor
-        emptyLabel.alignment = .center
-        emptyLabel.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(emptyLabel)
-
         NSLayoutConstraint.activate([
             glassView.topAnchor.constraint(equalTo: view.topAnchor),
             glassView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -82,7 +100,16 @@ final class MetadataPanelViewController: NSViewController {
             copyButton.widthAnchor.constraint(equalToConstant: 18),
             copyButton.heightAnchor.constraint(equalToConstant: 18),
 
-            scrollView.topAnchor.constraint(equalTo: headerLabel.bottomAnchor, constant: 6),
+            statsStack.topAnchor.constraint(equalTo: headerLabel.bottomAnchor, constant: 8),
+            statsStack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
+            statsStack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
+
+            histogramView.widthAnchor.constraint(equalTo: statsStack.widthAnchor),
+            histogramView.heightAnchor.constraint(equalToConstant: 110),
+            headroomView.widthAnchor.constraint(equalTo: statsStack.widthAnchor),
+            headroomView.heightAnchor.constraint(equalToConstant: 62),
+
+            scrollView.topAnchor.constraint(equalTo: statsStack.bottomAnchor, constant: 10),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -94,12 +121,7 @@ final class MetadataPanelViewController: NSViewController {
             contentStack.topAnchor.constraint(equalTo: documentView.topAnchor, constant: 4),
             contentStack.leadingAnchor.constraint(equalTo: documentView.leadingAnchor, constant: 14),
             contentStack.trailingAnchor.constraint(equalTo: documentView.trailingAnchor, constant: -14),
-            contentStack.bottomAnchor.constraint(equalTo: documentView.bottomAnchor, constant: -14),
-
-            emptyLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            emptyLabel.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            emptyLabel.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 16),
-            emptyLabel.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -16)
+            contentStack.bottomAnchor.constraint(equalTo: documentView.bottomAnchor, constant: -14)
         ])
 
         rebuild()
@@ -125,6 +147,14 @@ final class MetadataPanelViewController: NSViewController {
         rebuild()
     }
 
+    // MARK: - 图像统计
+
+    func updateStats(histogram: ImageHistogram?, headroom: HeadroomStats?) {
+        histogramView.histogram = histogram
+        headroomView.stats = headroom
+        headroomView.isHidden = headroom == nil
+    }
+
     #if DEBUG
     /// 调试用：把信息面板滚到底部，检查新增的拍摄行是否可达。
     func debugCopyAll() {
@@ -136,6 +166,15 @@ final class MetadataPanelViewController: NSViewController {
         let maxY = max(0, documentView.frame.height - clip.bounds.height)
         clip.scroll(to: NSPoint(x: 0, y: maxY))
         scrollView.reflectScrolledClipView(clip)
+    }
+
+    func debugToggleSection(_ title: String) {
+        if collapsedSections.contains(title) {
+            collapsedSections.remove(title)
+        } else {
+            collapsedSections.insert(title)
+        }
+        rebuild()
     }
     #endif
 
@@ -166,27 +205,25 @@ final class MetadataPanelViewController: NSViewController {
         let sections = MetadataSummary.sections(fileName: lastFileName, metadata: lastMetadata)
         let hasContent = !sections.isEmpty
         scrollView.isHidden = !hasContent
-        emptyLabel.isHidden = hasContent
+        copyButton.isEnabled = hasContent
 
-        for (sectionIndex, section) in sections.enumerated() {
-            let title = NSTextField(labelWithString: section.title)
-            title.font = .systemFont(ofSize: 10.5, weight: .semibold)
-            title.textColor = .secondaryLabelColor
-            contentStack.addArrangedSubview(title)
-            title.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
-            contentStack.setCustomSpacing(5, after: title)
-
-            for row in section.rows {
-                let rowView = MetadataRowView(label: row.label, value: row.value)
-                contentStack.addArrangedSubview(rowView)
-                rowView.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
-            }
-
-            if sectionIndex < sections.count - 1 {
-                if let last = contentStack.arrangedSubviews.last {
-                    contentStack.setCustomSpacing(12, after: last)
+        for section in sections {
+            let sectionView = MetadataSectionView(
+                title: section.title,
+                rows: section.rows,
+                collapsed: collapsedSections.contains(section.title)
+            )
+            sectionView.onToggle = { [weak self] collapsed in
+                guard let self else { return }
+                if collapsed {
+                    self.collapsedSections.insert(section.title)
+                } else {
+                    self.collapsedSections.remove(section.title)
                 }
             }
+            contentStack.addArrangedSubview(sectionView)
+            sectionView.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
+            contentStack.setCustomSpacing(10, after: sectionView)
         }
     }
 }
@@ -263,5 +300,93 @@ private final class MetadataRowView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) 未实现")
+    }
+}
+
+/// 可折叠的元数据分组：标题行 + 若干参数行。
+private final class MetadataSectionView: NSView {
+    private let title: String
+    private let headerButton = NSButton()
+    private let rowsStack = NSStackView()
+    private let sectionStack = NSStackView()
+    private var collapsed: Bool
+    var onToggle: ((Bool) -> Void)?
+
+    init(title: String, rows: [MetadataRow], collapsed: Bool) {
+        self.title = title
+        self.collapsed = collapsed
+        super.init(frame: .zero)
+
+        headerButton.isBordered = false
+        headerButton.bezelStyle = .inline
+        headerButton.alignment = .left
+        headerButton.imagePosition = .imageLeading
+        headerButton.contentTintColor = .tertiaryLabelColor
+        headerButton.target = self
+        headerButton.action = #selector(toggleCollapsed(_:))
+        headerButton.translatesAutoresizingMaskIntoConstraints = false
+
+        rowsStack.orientation = .vertical
+        rowsStack.alignment = .leading
+        rowsStack.distribution = .fill
+        rowsStack.spacing = 3
+        rowsStack.translatesAutoresizingMaskIntoConstraints = false
+        for row in rows {
+            let rowView = MetadataRowView(label: row.label, value: row.value)
+            rowsStack.addArrangedSubview(rowView)
+            rowView.widthAnchor.constraint(equalTo: rowsStack.widthAnchor).isActive = true
+        }
+
+        sectionStack.orientation = .vertical
+        sectionStack.alignment = .leading
+        sectionStack.distribution = .fill
+        sectionStack.spacing = 2
+        sectionStack.detachesHiddenViews = true
+        sectionStack.translatesAutoresizingMaskIntoConstraints = false
+        sectionStack.addArrangedSubview(headerButton)
+        sectionStack.addArrangedSubview(rowsStack)
+        addSubview(sectionStack)
+
+        NSLayoutConstraint.activate([
+            sectionStack.topAnchor.constraint(equalTo: topAnchor),
+            sectionStack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            sectionStack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            sectionStack.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            headerButton.widthAnchor.constraint(equalTo: sectionStack.widthAnchor),
+            headerButton.heightAnchor.constraint(equalToConstant: 18),
+            rowsStack.widthAnchor.constraint(equalTo: sectionStack.widthAnchor)
+        ])
+
+        updateHeader()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) 未实现")
+    }
+
+    @objc private func toggleCollapsed(_ sender: Any?) {
+        collapsed.toggle()
+        updateHeader()
+        onToggle?(collapsed)
+    }
+
+    private func updateHeader() {
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold),
+            .foregroundColor: NSColor.secondaryLabelColor
+        ]
+        headerButton.attributedTitle = NSAttributedString(string: title, attributes: attributes)
+
+        let symbol = NSImage(
+            systemSymbolName: collapsed ? "chevron.right" : "chevron.down",
+            accessibilityDescription: collapsed ? "展开" : "收起"
+        )
+        headerButton.image = symbol?.withSymbolConfiguration(
+            NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)
+        )
+        headerButton.contentTintColor = .tertiaryLabelColor
+        rowsStack.isHidden = collapsed
     }
 }

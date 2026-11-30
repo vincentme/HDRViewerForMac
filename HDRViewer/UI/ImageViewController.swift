@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import MetalKit
 
 final class ImageViewController: NSViewController {
@@ -13,6 +14,24 @@ final class ImageViewController: NSViewController {
     private var renderer: ImageRenderer?
     private var lastMetadata: ImageMetadata?
     private var observerTokens: [NSObjectProtocol] = []
+
+    /// 直方图与 headroom 数据回传给右侧 inspector。
+    var onInspectorStatsChanged: ((ImageHistogram?, HeadroomStats?) -> Void)?
+    private var currentHistogram: ImageHistogram?
+    private var contentHeadroom: Float = 1
+    private var displayHeadroom: Float = 1
+    private var potentialHeadroom: Float = 1
+    private var histogramToken: UInt64 = 0
+    private let histogramQueue = DispatchQueue(label: "com.yunlu.HDRViewer.histogram", qos: .userInitiated)
+    private let histogramColorSpace = CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020)
+    private lazy var histogramContext: CIContext? = {
+        guard let space = histogramColorSpace else { return nil }
+        return CIContext(options: [
+            .workingColorSpace: space,
+            .outputColorSpace: space,
+            .cacheIntermediates: false
+        ])
+    }()
 
     // 动画/多帧
     private var player: AnimationPlayer?
@@ -196,9 +215,99 @@ final class ImageViewController: NSViewController {
         let potentialValue = screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? CGFloat(current)
         let potential = Float(potentialValue)
 
-        renderer?.setDisplayHeadroom(max(current, 1.0))
-        hud.setDisplayHeadroom(current, potential: potential)
+        displayHeadroom = max(current, 1.0)
+        potentialHeadroom = potential
+        renderer?.setDisplayHeadroom(displayHeadroom)
+        hud.setDisplayHeadroom(displayHeadroom, potential: potentialHeadroom)
+        notifyStats()
         metalView.setNeedsDisplay(metalView.bounds)
+    }
+
+    private func notifyStats() {
+        let stats = lastMetadata.map { _ in
+            HeadroomStats(
+                content: contentHeadroom,
+                display: displayHeadroom,
+                potential: potentialHeadroom
+            )
+        }
+        onInspectorStatsChanged?(currentHistogram, stats)
+    }
+
+    /// 异步算一张小图的 log 亮度直方图；换图时用 token 丢弃旧结果。
+    private func scheduleHistogram(for image: CIImage, contentHeadroom: Float) {
+        histogramToken &+= 1
+        let token = histogramToken
+        histogramQueue.async { [weak self] in
+            guard let self else { return }
+            let histogram = self.makeHistogram(from: image, contentHeadroom: contentHeadroom)
+            DispatchQueue.main.async {
+                guard self.histogramToken == token else { return }
+                self.currentHistogram = histogram
+                self.notifyStats()
+            }
+        }
+    }
+
+    private func makeHistogram(from image: CIImage, contentHeadroom: Float) -> ImageHistogram? {
+        guard let context = histogramContext, let colorSpace = histogramColorSpace else { return nil }
+        let extent = image.extent
+        guard extent.width > 0, extent.height > 0 else { return nil }
+
+        let maxDimension: CGFloat = 192
+        let scale = min(1, maxDimension / max(extent.width, extent.height))
+        let width = max(1, Int((extent.width * scale).rounded()))
+        let height = max(1, Int((extent.height * scale).rounded()))
+        let scaled = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        let translated = scaled.transformed(by: CGAffineTransform(
+            translationX: -scaled.extent.minX,
+            y: -scaled.extent.minY
+        ))
+        let bounds = CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height))
+
+        var pixels = [Float](repeating: 0, count: width * height * 4)
+        pixels.withUnsafeMutableBytes { buffer in
+            guard let base = buffer.baseAddress else { return }
+            context.render(
+                translated,
+                toBitmap: base,
+                rowBytes: width * 4 * MemoryLayout<Float>.size,
+                bounds: bounds,
+                format: .RGBAf,
+                colorSpace: colorSpace
+            )
+        }
+
+        let minEV: Float = -8
+        let maxEV = max(Float(4), log2(max(contentHeadroom, 1)) + 0.5)
+        let span = max(maxEV - minEV, 0.001)
+        var bins = [Float](repeating: 0, count: ImageHistogram.binCount)
+
+        for index in stride(from: 0, to: pixels.count, by: 4) {
+            let alpha = pixels[index + 3]
+            guard alpha > 0 else { continue }
+
+            let r = max(pixels[index], 0)
+            let g = max(pixels[index + 1], 0)
+            let b = max(pixels[index + 2], 0)
+            let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            if luminance <= 1e-6 {
+                bins[0] += 1
+                continue
+            }
+
+            let ev = log2(luminance)
+            let normalized = min(max((ev - minEV) / span, 0), 0.9999)
+            let bin = min(Int(normalized * Float(ImageHistogram.binCount)), ImageHistogram.binCount - 1)
+            bins[bin] += 1
+        }
+
+        return ImageHistogram(
+            bins: bins,
+            minEV: minEV,
+            maxEV: maxEV,
+            contentHeadroom: contentHeadroom
+        )
     }
 
     func display(_ loaded: LoadedImage, fileName: String) {
@@ -208,6 +317,10 @@ final class ImageViewController: NSViewController {
         hud.isHidden = false
         hud.update(fileName: fileName, metadata: loaded.metadata)
         lastMetadata = loaded.metadata
+        contentHeadroom = max(loaded.metadata.contentHeadroom, 1)
+        currentHistogram = nil
+        updateHeadroom()
+        scheduleHistogram(for: loaded.image, contentHeadroom: contentHeadroom)
         renderer?.setImage(loaded.image, metadata: loaded.metadata)
         metalView.setNeedsDisplay(metalView.bounds)
 
@@ -450,6 +563,10 @@ final class ImageViewController: NSViewController {
         messageLabel.stringValue = text
         updateMessageColor()
         hud.isHidden = true
+        lastMetadata = nil
+        contentHeadroom = 1
+        currentHistogram = nil
+        notifyStats()
     }
 
     func clear() {
@@ -462,6 +579,10 @@ final class ImageViewController: NSViewController {
         messageLabel.stringValue = "选择一张图像"
         updateMessageColor()
         hud.isHidden = true
+        lastMetadata = nil
+        contentHeadroom = 1
+        currentHistogram = nil
+        notifyStats()
         renderer?.clear()
         metalView.setNeedsDisplay(metalView.bounds)
     }

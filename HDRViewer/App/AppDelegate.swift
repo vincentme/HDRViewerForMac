@@ -69,6 +69,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         controller.toggleFilmstrip()
                     } else if step == "debuginfo" {
                         controller.toggleDebugInfo(nil)
+                    } else if step == "zen" {
+                        controller.toggleZenMode(nil)
+                    } else if step.hasPrefix("search:") {
+                    #if DEBUG
+                        controller.debugSearch(String(step.dropFirst("search:".count)))
+                    #endif
+                    } else if step.hasPrefix("section:") {
+                    #if DEBUG
+                        controller.debugToggleSection(String(step.dropFirst("section:".count)))
+                    #endif
                     } else if step.hasPrefix("appearance:") {
                         let value = String(step.dropFirst("appearance:".count))
                         let mode: AppearancePreferences.Mode = value == "light" ? .light : value == "dark" ? .dark : .system
@@ -277,9 +287,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             keyEquivalent: "")
         toggleDebugItem.target = openFolderTarget
 
+        let zenItem = NSMenuItem(
+            title: "禅模式（F）", action: #selector(MainWindowController.toggleZenMode(_:)),
+            keyEquivalent: "")
+        zenItem.target = openFolderTarget
+
         inspectMenu.addItem(toggleSidebarItem)
         inspectMenu.addItem(showMetadataItem)
         inspectMenu.addItem(showFilmstripItem)
+        inspectMenu.addItem(zenItem)
         inspectMenu.addItem(.separator())
 
         // 缩放适配

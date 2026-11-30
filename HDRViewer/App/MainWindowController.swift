@@ -4,6 +4,7 @@ final class MainWindowController: NSWindowController {
     private let mainViewController = MainViewController()
     private let recentMenu = NSMenu()
     private let titleLabel = NSTextField(labelWithString: "HDR Viewer")
+    private var zenKeyMonitor: Any?
 
     convenience init() {
         let window = NSWindow(
@@ -35,6 +36,36 @@ final class MainWindowController: NSWindowController {
     override func windowDidLoad() {
         super.windowDidLoad()
         window?.makeKeyAndOrderFront(nil)
+        installZenKeyMonitor()
+    }
+
+    deinit {
+        if let zenKeyMonitor {
+            NSEvent.removeMonitor(zenKeyMonitor)
+        }
+    }
+
+    /// 纯 F 键不能用菜单 keyEquivalent（会和搜索框输入冲突），
+    /// 用本地事件监听，并在文本输入获得焦点时放行。
+    private func installZenKeyMonitor() {
+        zenKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self,
+                  event.window === self.window,
+                  event.charactersIgnoringModifiers?.lowercased() == "f"
+            else { return event }
+
+            let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
+            guard event.modifierFlags.intersection(blocked).isEmpty else { return event }
+
+            let responder = self.window?.firstResponder
+            guard !(responder is NSText || responder is NSTextField) else { return event }
+
+            // 长按 F 只切换一次。
+            if event.isARepeat { return nil }
+
+            self.toggleZenMode(nil)
+            return nil
+        }
     }
 
     @objc func openFolder(_ sender: Any?) {
@@ -183,8 +214,23 @@ final class MainWindowController: NSWindowController {
         mainViewController.selectNextImage()
     }
 
+    #if DEBUG
+    /// 调试用：执行搜索定位，便于脚本验证。
+    func debugSearch(_ query: String) {
+        mainViewController.debugSearch(query)
+    }
+
+    func debugToggleSection(_ title: String) {
+        mainViewController.debugToggleSection(title)
+    }
+    #endif
+
     @objc func toggleMetadata(_ sender: Any?) {
         mainViewController.toggleMetadata()
+    }
+
+    @objc func toggleZenMode(_ sender: Any?) {
+        mainViewController.toggleZenMode()
     }
 
     @objc func toggleSidebar(_ sender: Any?) {
@@ -271,6 +317,9 @@ extension MainWindowController: NSMenuItemValidation {
             menuItem.title = mainViewController.isSidebarCollapsed ? "显示目录栏" : "隐藏目录栏"
         case #selector(toggleMetadata(_:)):
             menuItem.title = mainViewController.isMetadataHidden ? "显示信息面板" : "隐藏信息面板"
+        case #selector(toggleZenMode(_:)):
+            menuItem.title = mainViewController.isZenMode ? "退出禅模式" : "禅模式（F）"
+            menuItem.state = mainViewController.isZenMode ? .on : .off
         case #selector(toggleFilmstripVisibility(_:)):
             menuItem.title = mainViewController.isFilmstripHidden ? "显示胶片条" : "隐藏胶片条"
         case #selector(setDecodeDimension(_:)):

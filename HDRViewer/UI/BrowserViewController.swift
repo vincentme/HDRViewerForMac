@@ -25,6 +25,8 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         fallbackMaterial: .sidebar
     )
     private let scrollView = NSScrollView()
+    private let searchField = NSSearchField()
+    private var searchWorkItem: DispatchWorkItem?
     private var suppressSelectionCallback = false
 
     private let emptyTitleLabel = NSTextField(labelWithString: "打开一个文件夹开始")
@@ -74,6 +76,16 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         header.addSubview(headerTitleLabel)
         header.addSubview(headerCountLabel)
         view.addSubview(header)
+
+        searchField.placeholderString = "搜索目录"
+        searchField.controlSize = .small
+        searchField.font = .systemFont(ofSize: 11)
+        searchField.isEnabled = false
+        searchField.target = self
+        searchField.action = #selector(submitSearch(_:))
+        searchField.delegate = self
+        searchField.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(searchField)
 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("node"))
         column.resizingMask = .autoresizingMask
@@ -160,10 +172,15 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
             headerCountLabel.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -12),
             headerCountLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
 
-            scrollView.topAnchor.constraint(equalTo: header.bottomAnchor),
+            scrollView.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 6),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: footer.topAnchor),
+
+            searchField.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 2),
+            searchField.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
+            searchField.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
+            searchField.heightAnchor.constraint(equalToConstant: 24),
 
             footer.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             footer.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -199,6 +216,7 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         self.allItems = items
         headerCountLabel.stringValue = "\(items.count) 张"
         pathLabel.stringValue = root.path
+        searchField.isEnabled = true
 
         if items.isEmpty {
             showEmptyState(title: "没有找到可显示的图像", subtitle: "换一个文件夹，或检查格式是否受支持")
@@ -233,12 +251,32 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         selectedFolderPath = nil
         headerCountLabel.stringValue = ""
         pathLabel.stringValue = ""
+        searchField.isEnabled = false
+        searchField.stringValue = ""
+        searchWorkItem?.cancel()
         outlineView.deselectAll(nil)
         outlineView.reloadData()
         showEmptyState(title: "打开一个文件夹开始", subtitle: "支持 HEIC、AVIF、JXL、RAW、Ultra HDR 等格式")
     }
 
     // MARK: - 选中
+
+    @objc private func submitSearch(_ sender: Any?) {
+        searchWorkItem?.cancel()
+        selectSearchMatch(searchField.stringValue)
+    }
+
+    private func selectSearchMatch(_ raw: String) {
+        let query = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+
+        let match = nodeByPath.values
+            .filter { $0.title.localizedCaseInsensitiveContains(query) }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+            .first
+        guard let match else { return }
+        select(node: match, notify: true)
+    }
 
     /// 当前选中目录是否有直接图片，决定 ←/→ 是切图还是折叠/展开。
     var selectedFolderHasImages: Bool {
@@ -311,6 +349,12 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
     func debugSelectFolder(titled title: String) {
         guard let node = nodeByPath.values.first(where: { $0.title == title }) else { return }
         select(node: node, notify: true)
+    }
+
+    /// 调试用：走搜索框同一条定位链路。
+    func debugSearch(_ query: String) {
+        searchField.stringValue = query
+        selectSearchMatch(query)
     }
     #endif
 
@@ -483,6 +527,18 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
 
     private func hideEmptyState() {
         emptyStateStack.isHidden = true
+    }
+}
+
+extension BrowserViewController: NSSearchFieldDelegate {
+    func controlTextDidChange(_ obj: Notification) {
+        searchWorkItem?.cancel()
+        let query = searchField.stringValue
+        let work = DispatchWorkItem { [weak self] in
+            self?.selectSearchMatch(query)
+        }
+        searchWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
     }
 }
 
