@@ -1447,6 +1447,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 解码 / 帧缓存稳定性 | 完成 | `FrameCache` 所有公开入口加锁，修复主线程展示与 `frameQueue` 解码的并发读写；`ImageLoader.cancelAllRequests()` 在清空预览 / 空目录时取消用户与预取任务并作废在途回调；`MainViewController` 用当前图像身份丢弃过期解码 / 预览结果；新增 LRU、超预算与并发访问测试，Thread Sanitizer 通过 |
 | 浏览层复用 | 完成 | `ImageIdentity` 统一文件身份、`isSameFile`/`hasSameContent` 与缓存 key，供解码、预览、缩略图、FolderMemory 和浏览器共用；`DecodeCoordinator` 接管加载去抖、预览、预取与取消，`MainViewController` 只做视图同步；Filmstrip/Grid 共用 `ThumbnailBrowserViewController`、缩略图 cell、选择 / index / 滚动钩子，`selectInBrowsers` 统一双视图选中；`FolderItemMerger` 以纯函数合并 FSEvents diff（改名前缀迁移、删除前缀、自然排序） |
 | 解码缓存拆分 | 完成 | `MemoryCachePreferences` / `MemoryCacheBudget` 与 `DecodedImageCache` 从 `ImageLoader` 移出；小图 `NSCache` + 大图 LRU/pin 独立测试，覆盖超预算跳过、LRU、pin、小图升级大图和预算切换 |
+| 解码调度拆分 | 完成 | `DecodeScheduler` 接管用户 / 预取队列、在途去重、generation 取消和并发门；`ImageLoader` 只组合缓存与预取策略；新增冷解码 → 缓存命中的 `ImageLoaderTests` |
 | 渲染 / 键盘常量 | 完成 | `RenderLimits.maxTextureDimension` 统一 JXL 代理上限、`ImageRenderer` 纹理尺寸与菜单文案；`KeyCode` 常量替代视图里的裸 keyCode；缩略图点击后的焦点统一走 `focusNavigationView` |
 | 窗口 / 调试拆分 | 完成 | `MainWindowController` 的工具栏、菜单校验与调试入口拆到独立扩展文件，主文件 803→359 行；调试截图、按键注入与 `--ui-script` 驱动入口集中到 `HDRViewer/Debug/` |
 | EXIF 信息与复制（第 3 期） | 完成 | `ExifSummary` 从 ImageIO 属性解析机身 / 镜头 / 光圈 / 快门 / ISO / 焦段 / 拍摄时间，拼进「拍摄」分组；面板标题栏「复制」按钮复制全部，逐行右键复制值或整行 |
