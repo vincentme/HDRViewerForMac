@@ -6,6 +6,25 @@ final class MainWindowController: NSWindowController {
     private let titleLabel = NSTextField(labelWithString: "HDR Viewer")
     private var zenKeyMonitor: Any?
 
+    /// 胶片条开关按钮；状态变化时换图标与提示文字。
+    private weak var filmstripToolbarItem: NSToolbarItem?
+    /// 缩放适配分段控件；菜单 / 快捷键切换时同步选中段。
+    private lazy var zoomModeControl: NSSegmentedControl = {
+        let control = NSSegmentedControl(
+            labels: [
+                L10n.t("适应", "Fit"),
+                L10n.t("1:1", "1:1"),
+                L10n.t("填充", "Fill")
+            ],
+            trackingMode: .selectOne,
+            target: self,
+            action: #selector(zoomSegmentChanged(_:))
+        )
+        control.selectedSegment = ViewPreferences.zoomMode.rawValue
+        control.font = .systemFont(ofSize: 11)
+        return control
+    }()
+
     convenience init() {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1320, height: 860),
@@ -22,6 +41,14 @@ final class MainWindowController: NSWindowController {
         window.isReleasedWhenClosed = false
 
         self.init(window: window)
+        // 工具栏状态同步：缩放模式 / 胶片条可见性变化（菜单、快捷键、禅模式、
+        // 目录切换都汇聚到这两条路径）实时反映到工具栏控件上。
+        mainViewController.onZoomModeChange = { [weak self] mode in
+            self?.zoomModeControl.selectedSegment = mode.rawValue
+        }
+        mainViewController.onFilmstripStateChange = { [weak self] in
+            self?.updateFilmstripToggleItem()
+        }
         installZenKeyMonitorIfNeeded()
         window.contentViewController = mainViewController
         window.appearance = AppearancePreferences.mode.appearance
@@ -299,6 +326,29 @@ final class MainWindowController: NSWindowController {
 
     @objc func toggleFilmstripVisibility(_ sender: Any?) {
         mainViewController.toggleFilmstripVisibility()
+        updateFilmstripToggleItem()
+    }
+
+    @objc func zoomSegmentChanged(_ sender: NSSegmentedControl) {
+        guard let mode = ViewPreferences.ZoomMode(rawValue: sender.selectedSegment) else { return }
+        mainViewController.setZoomMode(mode)
+    }
+
+    /// 按胶片条当前状态换图标与提示；目录没有直接图片时整条禁用。
+    ///
+    /// 隐藏态用 `photo.on.rectangle`：`rectangle.bottomthird.inset`（非 filled）
+    /// 在运行时取不到（返回 nil，按钮会变空白），实测只有 filled 变体存在。
+    private func updateFilmstripToggleItem() {
+        guard let item = filmstripToolbarItem else { return }
+        let hidden = mainViewController.isFilmstripHidden
+        item.image = NSImage(
+            systemSymbolName: hidden ? "photo.on.rectangle" : "rectangle.bottomthird.inset.filled",
+            accessibilityDescription: nil
+        )
+        item.toolTip = hidden
+            ? L10n.t("显示胶片条", "Show Filmstrip")
+            : L10n.t("隐藏胶片条", "Hide Filmstrip")
+        item.isEnabled = mainViewController.isFilmstripAvailable
     }
 
     @objc func clearThumbnailCache(_ sender: Any?) {
@@ -381,16 +431,18 @@ private extension NSToolbarItem.Identifier {
     static let status = NSToolbarItem.Identifier("HDRViewer.toolbar.status")
     static let hudToggle = NSToolbarItem.Identifier("HDRViewer.toolbar.hud")
     static let inspectorToggle = NSToolbarItem.Identifier("HDRViewer.toolbar.inspector")
+    static let filmstripToggle = NSToolbarItem.Identifier("HDRViewer.toolbar.filmstrip")
+    static let zoomMode = NSToolbarItem.Identifier("HDRViewer.toolbar.zoom")
     static let title = NSToolbarItem.Identifier("HDRViewer.toolbar.title")
 }
 
 extension MainWindowController: NSToolbarDelegate {
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.sidebarToggle, .sidebarTrackingSeparator, .openFolder, .recentFolders, .refresh, .title, .flexibleSpace, .space, .status, .hudToggle, .inspectorToggle]
+        [.sidebarToggle, .sidebarTrackingSeparator, .openFolder, .recentFolders, .refresh, .title, .flexibleSpace, .space, .status, .zoomMode, .filmstripToggle, .hudToggle, .inspectorToggle]
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.sidebarTrackingSeparator, .sidebarToggle, .openFolder, .recentFolders, .refresh, .flexibleSpace, .title, .flexibleSpace, .status, .hudToggle, .inspectorToggle]
+        [.sidebarTrackingSeparator, .sidebarToggle, .openFolder, .recentFolders, .refresh, .flexibleSpace, .title, .flexibleSpace, .status, .zoomMode, .filmstripToggle, .hudToggle, .inspectorToggle]
     }
 
     func toolbar(
@@ -442,6 +494,22 @@ extension MainWindowController: NSToolbarDelegate {
                 itemIdentifier, symbol: "rectangle.bottomhalf.filled",
                 label: "HUD", action: #selector(toggleDebugInfo(_:))
             )
+        case .filmstripToggle:
+            let item = symbolItem(
+                itemIdentifier, symbol: "rectangle.bottomthird.inset.filled",
+                label: L10n.t("胶片条", "Filmstrip"), action: #selector(toggleFilmstripVisibility(_:))
+            )
+            filmstripToolbarItem = item
+            updateFilmstripToggleItem()
+            return item
+        case .zoomMode:
+            let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+            item.label = L10n.t("缩放适配", "Zoom")
+            item.paletteLabel = L10n.t("缩放适配", "Zoom")
+            item.toolTip = L10n.t("缩放适配（⌘1 / ⌘2 / ⌘3）", "Zoom (⌘1 / ⌘2 / ⌘3)")
+            item.view = zoomModeControl
+            item.visibilityPriority = .high
+            return item
         case .title:
             return titleToolbarItem()
         default:
@@ -513,6 +581,10 @@ extension MainWindowController: NSToolbarItemValidation {
     func validateToolbarItem(_ item: NSToolbarItem) -> Bool {
         if item.itemIdentifier == .refresh {
             return mainViewController.hasOpenFolder
+        }
+        if item.itemIdentifier == .filmstripToggle {
+            // 目录没有直接图片时胶片条整条隐藏，开关无意义。
+            return mainViewController.isFilmstripAvailable
         }
         return true
     }

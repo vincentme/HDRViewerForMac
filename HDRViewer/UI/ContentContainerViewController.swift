@@ -17,6 +17,10 @@ final class ContentContainerViewController: NSViewController {
 
     private var filmstripHeightConstraint: NSLayoutConstraint!
 
+    /// 胶片条可见性/高度变化后回调（隐藏、折叠、目录无图都会走到），
+    /// 工具栏开关按钮用它同步图标与可用状态。
+    var onLayoutChange: (() -> Void)?
+
     /// 当前目录有没有直接图片；没有时整条隐藏，把空间让给预览。
     private(set) var isFilmstripAvailable = true
     private(set) var isFilmstripCollapsed = false
@@ -102,6 +106,7 @@ final class ContentContainerViewController: NSViewController {
         guard animated else {
             updateOverlayInset()
             view.layoutSubtreeIfNeeded()
+            onLayoutChange?()
             return
         }
         NSAnimationContext.runAnimationGroup { context in
@@ -110,6 +115,7 @@ final class ContentContainerViewController: NSViewController {
             updateOverlayInset()
             view.layoutSubtreeIfNeeded()
         }
+        onLayoutChange?()
     }
 
     /// 目录没有直接图片时隐藏胶片条，有图片时按上次状态恢复。

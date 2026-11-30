@@ -322,12 +322,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         inspectMenu.addItem(zenItem)
         inspectMenu.addItem(.separator())
 
-        // 缩放适配
+        // 缩放适配；⌘1/⌘2/⌘3 按菜单顺序切换，工具栏分段控件同步高亮。
         let zoomMenuItem = NSMenuItem(title: L10n.t("缩放适配", "Zoom"), action: nil, keyEquivalent: "")
         let zoomMenu = NSMenu(title: L10n.t("缩放适配", "Zoom"))
-        zoomMenu.addItem(modeItem(L10n.t("适应窗口", "Fit"), action: #selector(MainWindowController.setZoomMode(_:)), raw: 0))
-        zoomMenu.addItem(modeItem(L10n.t("实际像素 1:1", "Actual Pixels 1:1"), action: #selector(MainWindowController.setZoomMode(_:)), raw: 1))
-        zoomMenu.addItem(modeItem(L10n.t("填充窗口", "Fill"), action: #selector(MainWindowController.setZoomMode(_:)), raw: 2))
+        zoomMenu.addItem(modeItem(L10n.t("适应窗口", "Fit"), action: #selector(MainWindowController.setZoomMode(_:)), raw: 0, key: "1"))
+        zoomMenu.addItem(modeItem(L10n.t("实际像素 1:1", "Actual Pixels 1:1"), action: #selector(MainWindowController.setZoomMode(_:)), raw: 1, key: "2"))
+        zoomMenu.addItem(modeItem(L10n.t("填充窗口", "Fill"), action: #selector(MainWindowController.setZoomMode(_:)), raw: 2, key: "3"))
         zoomMenuItem.submenu = zoomMenu
         inspectMenu.addItem(zoomMenuItem)
 

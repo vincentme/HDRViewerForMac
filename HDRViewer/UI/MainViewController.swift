@@ -39,6 +39,12 @@ final class MainViewController: NSViewController {
         filmstripViewController: filmstripViewController
     )
 
+    /// 缩放适配变化后回调（菜单 / 工具栏分段控件 / 快捷键统一走 setZoomMode），
+    /// 工具栏分段控件用它同步选中段。
+    var onZoomModeChange: ((ViewPreferences.ZoomMode) -> Void)?
+    /// 胶片条可见性变化后回调，工具栏开关按钮同步图标与可用状态。
+    var onFilmstripStateChange: (() -> Void)?
+
     /// 工具栏右侧的状态文字（张数 / 临时提示）。
     private let statusLabel = NSTextField(labelWithString: "")
     /// 窗口最底层的模糊图像；侧栏/检查器/工具栏的玻璃采样它。
@@ -193,6 +199,9 @@ final class MainViewController: NSViewController {
         }
         folderWatcher.onChange = { [weak self] change in
             self?.handleFolderChange(change)
+        }
+        contentContainer.onLayoutChange = { [weak self] in
+            self?.onFilmstripStateChange?()
         }
         imageViewController.setDebugInfoVisible(showsDebugInfo)
         imageViewController.onInspectorStatsChanged = { [weak self] histogram, headroom in
@@ -380,6 +389,7 @@ final class MainViewController: NSViewController {
     func setZoomMode(_ mode: ViewPreferences.ZoomMode) {
         ViewPreferences.zoomMode = mode
         imageViewController.setZoomMode(mode)
+        onZoomModeChange?(mode)
     }
 
     func setBackground(_ style: ViewPreferences.Background) {
@@ -543,6 +553,8 @@ final class MainViewController: NSViewController {
 
     var isMetadataHidden: Bool { inspectorSplitItem?.isCollapsed ?? false }
     var isFilmstripHidden: Bool { contentContainer.isFilmstripHidden }
+    /// 当前目录有没有直接图片；没有时胶片条整条隐藏，工具栏开关也应禁用。
+    var isFilmstripAvailable: Bool { contentContainer.isFilmstripAvailable }
     var hasOpenFolder: Bool { rootURL != nil }
 
     private var zenRestoreState: (sidebar: Bool, inspector: Bool, filmstrip: Bool, hud: Bool)?
