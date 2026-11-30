@@ -44,6 +44,32 @@ enum GridLayout {
         return NSSize(width: width, height: height)
     }
 
+    /// 让选中格进入可视区所需的纵向滚动偏移。
+    ///
+    /// `bottomInset` 是底部悬浮胶片条占用的高度；网格自身不知道胶片条，
+    /// 由调用方传入，避免选中格滚到它后面。
+    static func scrollOffset(
+        itemFrame: NSRect,
+        currentOffset: CGFloat,
+        viewportHeight: CGFloat,
+        contentHeight: CGFloat,
+        bottomInset: CGFloat,
+        margin: CGFloat = 8
+    ) -> CGFloat {
+        let visibleHeight = max(0, viewportHeight - bottomInset)
+        guard visibleHeight > 0 else { return currentOffset }
+
+        var target = currentOffset
+        if itemFrame.minY < currentOffset + margin {
+            target = itemFrame.minY - margin
+        } else if itemFrame.maxY > currentOffset + visibleHeight - margin {
+            target = itemFrame.maxY - visibleHeight + margin
+        }
+
+        let maxOffset = max(0, contentHeight - viewportHeight)
+        return min(max(0, target), maxOffset)
+    }
+
     /// 方向键目标索引。左右不跨行，上下不绕回，越界返回 nil。
     static func targetIndex(
         from index: Int,

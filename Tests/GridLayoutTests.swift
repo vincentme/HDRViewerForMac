@@ -53,6 +53,85 @@ final class GridLayoutTests: XCTestCase {
         XCTAssertNil(GridLayout.targetIndex(from: 3, direction: .down, count: 6, columns: 4))
     }
 
+    func testScrollOffsetFollowsSelectionBelowViewport() {
+        let frame = NSRect(x: 20, y: 1380, width: 182, height: 153)
+        let offset = GridLayout.scrollOffset(
+            itemFrame: frame,
+            currentOffset: 0,
+            viewportHeight: 770,
+            contentHeight: 2886,
+            bottomInset: 136
+        )
+        // 可视高度 634：选中格底部 + 8pt 间距停在胶片条上方。
+        XCTAssertEqual(offset, 1533 - 634 + 8)
+    }
+
+    func testScrollOffsetFollowsSelectionAboveViewport() {
+        let frame = NSRect(x: 20, y: 183, width: 182, height: 153)
+        let offset = GridLayout.scrollOffset(
+            itemFrame: frame,
+            currentOffset: 900,
+            viewportHeight: 770,
+            contentHeight: 2886,
+            bottomInset: 136
+        )
+        XCTAssertEqual(offset, 175)
+    }
+
+    func testScrollOffsetKeepsVisibleSelectionStill() {
+        let frame = NSRect(x: 20, y: 300, width: 182, height: 153)
+        let offset = GridLayout.scrollOffset(
+            itemFrame: frame,
+            currentOffset: 44,
+            viewportHeight: 770,
+            contentHeight: 2886,
+            bottomInset: 136
+        )
+        XCTAssertEqual(offset, 44)
+    }
+
+    func testScrollOffsetClampsToContentBounds() {
+        let frame = NSRect(x: 20, y: 2700, width: 182, height: 153)
+        let offset = GridLayout.scrollOffset(
+            itemFrame: frame,
+            currentOffset: 0,
+            viewportHeight: 770,
+            contentHeight: 2886,
+            bottomInset: 136
+        )
+        XCTAssertEqual(offset, 2886 - 770)
+
+        let top = GridLayout.scrollOffset(
+            itemFrame: NSRect(x: 20, y: 12, width: 182, height: 153),
+            currentOffset: 500,
+            viewportHeight: 770,
+            contentHeight: 2886,
+            bottomInset: 136
+        )
+        XCTAssertEqual(top, 4)
+    }
+
+    func testScrollOffsetWithoutInsetOrViewport() {
+        let frame = NSRect(x: 20, y: 700, width: 182, height: 153)
+        let offset = GridLayout.scrollOffset(
+            itemFrame: frame,
+            currentOffset: 600,
+            viewportHeight: 770,
+            contentHeight: 2886,
+            bottomInset: 0
+        )
+        XCTAssertEqual(offset, 600)
+
+        let noViewport = GridLayout.scrollOffset(
+            itemFrame: frame,
+            currentOffset: 600,
+            viewportHeight: 0,
+            contentHeight: 2886,
+            bottomInset: 0
+        )
+        XCTAssertEqual(noViewport, 600)
+    }
+
     func testInvalidInputsReturnNil() {
         XCTAssertNil(GridLayout.targetIndex(from: 0, direction: .down, count: 0, columns: 4))
         XCTAssertNil(GridLayout.targetIndex(from: -1, direction: .down, count: 10, columns: 4))

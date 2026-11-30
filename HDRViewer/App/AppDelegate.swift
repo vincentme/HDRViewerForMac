@@ -79,6 +79,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         controller.debugSetViewMode(ViewPreferences.ViewMode.grid.rawValue)
                     } else if step == "loupe" {
                         controller.debugSetViewMode(ViewPreferences.ViewMode.loupe.rawValue)
+                    } else if step.hasPrefix("gridmove:") {
+                        controller.debugGridMove(String(step.dropFirst("gridmove:".count)))
                     } else if step == "debuginfo" {
                         controller.toggleDebugInfo(nil)
                     } else if step == "zen" {

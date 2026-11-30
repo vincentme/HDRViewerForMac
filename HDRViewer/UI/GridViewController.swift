@@ -191,6 +191,16 @@ final class GridViewController: NSViewController {
     }
 
     #if DEBUG
+    func debugMove(_ direction: String) {
+        switch direction {
+        case "up": moveSelection(direction: .up)
+        case "down": moveSelection(direction: .down)
+        case "left": moveSelection(direction: .left)
+        case "right": moveSelection(direction: .right)
+        default: break
+        }
+    }
+
     /// 调试用：只渲染网格层。窗口内容截图在暗色下会被已移除的 Metal
     /// 视图残留层污染，网格自身的亮/暗验收走这个入口。
     func debugCapture(to path: String) {
@@ -233,6 +243,10 @@ final class GridViewController: NSViewController {
 
     func focus() {
         guard !images.isEmpty else { return }
+        // 从单张进入网格时，选中格可能远在当前滚动位置之外。
+        if let index = collectionView.selectionIndexPaths.first?.item {
+            reveal(index: index)
+        }
         view.window?.makeFirstResponder(collectionView)
     }
 
@@ -251,14 +265,35 @@ final class GridViewController: NSViewController {
 
         suppressSelectionCallback = true
         // selectItems 是追加选中；先清空才能保持单选。
+        let indexPath = IndexPath(item: index, section: 0)
         collectionView.deselectAll(nil)
-        collectionView.selectItems(
-            at: [IndexPath(item: index, section: 0)],
-            scrollPosition: .nearestVerticalEdge
-        )
+        collectionView.selectItems(at: [indexPath], scrollPosition: [])
+        reveal(index: index)
         suppressSelectionCallback = false
 
         if notify { onSelectImage?(images[index]) }
+    }
+
+    /// `selectItems` / `scrollToItems` 的 scrollPosition 在手动管理 frame 的
+    /// collection view 上不生效，直接按布局属性滚动 clip，并预留底部悬浮
+    /// 胶片条的高度，避免选中格滚到它后面。
+    private func reveal(index: Int) {
+        guard let attrs = collectionView.layoutAttributesForItem(
+            at: IndexPath(item: index, section: 0)
+        ) else { return }
+
+        let clip = scrollView.contentView
+        let currentY = clip.bounds.origin.y
+        let targetY = GridLayout.scrollOffset(
+            itemFrame: attrs.frame,
+            currentOffset: currentY,
+            viewportHeight: clip.bounds.height,
+            contentHeight: collectionView.bounds.height,
+            bottomInset: bottomOverlayInset
+        )
+        guard abs(targetY - currentY) > 0.5 else { return }
+        clip.scroll(to: NSPoint(x: clip.bounds.origin.x, y: targetY))
+        scrollView.reflectScrolledClipView(clip)
     }
 
     private func moveSelection(direction: GridDirection) {

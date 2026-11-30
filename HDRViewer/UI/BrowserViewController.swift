@@ -12,6 +12,8 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
     var onNextFrame: (() -> Void)?
     /// 当前目录有图片时，←/→ 切图；返回是否处理了该按键。
     var onNavigateImage: ((Int) -> Bool)?
+    /// 目录树里的 Return：在单张与网格模式之间切换。
+    var onToggleViewMode: (() -> Void)?
 
     let outlineView = ImageOutlineView()
 
@@ -115,6 +117,9 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         }
         outlineView.onNavigateImage = { [weak self] offset in
             self?.onNavigateImage?(offset) ?? false
+        }
+        outlineView.onToggleViewMode = { [weak self] in
+            self?.onToggleViewMode?()
         }
 
         scrollView.documentView = outlineView

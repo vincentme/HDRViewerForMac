@@ -221,6 +221,7 @@ final class MainWindowController: NSWindowController {
     func setThumb(_ raw: Int) { mainViewController.debugSetThumb(raw) }
     /// 调试用：切换网格 / 单张（不持久化）。
     func debugSetViewMode(_ raw: Int) { mainViewController.debugSetViewMode(raw) }
+    func debugGridMove(_ direction: String) { mainViewController.debugGridMove(direction) }
     #endif
     #endif
 

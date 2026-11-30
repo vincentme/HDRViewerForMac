@@ -216,6 +216,9 @@ final class MainViewController: NSViewController {
             self.filmstripViewController.selectRelative(offset: offset)
             return true
         }
+        browserViewController.onToggleViewMode = { [weak self] in
+            self?.toggleViewMode()
+        }
         filmstripViewController.onTogglePlayback = { [weak self] in
             self?.imageViewController.togglePlayback()
         }
@@ -448,6 +451,11 @@ final class MainViewController: NSViewController {
         onZoomModeChange?(mode)
     }
 
+    /// Return 的循环切换；菜单、工具栏、G/E 统一走 `setViewMode`。
+    func toggleViewMode() {
+        setViewMode(viewMode == .grid ? .loupe : .grid)
+    }
+
     /// 切换网格 / 单张。菜单、工具栏按钮和 G/E 快捷键都汇聚到这里；
     /// 进入网格时把键盘焦点交给网格，返回单张时交回目录树（沿用既有焦点模型）。
     func setViewMode(_ mode: ViewPreferences.ViewMode, persist: Bool = true) {
@@ -610,6 +618,10 @@ final class MainViewController: NSViewController {
     #if DEBUG
     func debugCaptureGrid(to path: String) {
         gridViewController.debugCapture(to: path)
+    }
+
+    func debugGridMove(_ direction: String) {
+        gridViewController.debugMove(direction)
     }
     // 调试路径一律 persist: false：`--ui-script` 是验收工具，不允许改写
     // 用户的真实偏好（同 bundle ID 共享 defaults）。
