@@ -122,6 +122,7 @@ targets:
       - path: HDRViewer/UI/FolderCellView.swift
       - path: HDRViewer/UI/Theme.swift
       - path: HDRViewer/UI/GlassSurfaceView.swift
+      - path: HDRViewer/Services/DecodedImageCache.swift
       - path: HDRViewer/Services/ThumbnailProvider.swift
       - path: HDRViewer/Services/ThumbnailDiskCache.swift
       - path: HDRViewer/Services/FrameProvider.swift

@@ -3,53 +3,6 @@ import ImageIO
 import CoreGraphics
 import CoreImage
 
-/// 已解码图像的内存预算。0 表示按物理内存自动取值。
-enum MemoryCachePreferences {
-    static let key = "HDRViewer.memoryCacheLimitBytes"
-
-    static var storedValue: Int {
-        UserDefaults.standard.integer(forKey: key)
-    }
-
-    /// 自动值取物理内存的 1/4，限制在 2–8GB。
-    static var recommendedBytes: Int {
-        let quarter = Int(ProcessInfo.processInfo.physicalMemory / 4)
-        return min(max(quarter, 2 * 1024 * 1024 * 1024), 8 * 1024 * 1024 * 1024)
-    }
-
-    static var configuredBytes: Int {
-        storedValue > 0 ? storedValue : recommendedBytes
-    }
-
-    static func set(_ bytes: Int) {
-        if bytes > 0 {
-            UserDefaults.standard.set(bytes, forKey: key)
-        } else {
-            UserDefaults.standard.removeObject(forKey: key)
-        }
-    }
-
-    static func formatted(_ bytes: Int) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .memory)
-    }
-}
-
-/// 把总预算拆成「小图 NSCache」和「大图 LRU 槽位」两部分。
-struct MemoryCacheBudget {
-    let smallLimit: Int
-    let largeLimit: Int
-    let maxLargeItemCost: Int
-    let maxLargeEntries: Int
-
-    init(totalBytes: Int) {
-        let total = max(totalBytes, 1024 * 1024 * 1024)
-        smallLimit = min(total / 4, 1024 * 1024 * 1024)
-        largeLimit = total - smallLimit
-        maxLargeItemCost = min(2 * 1024 * 1024 * 1024, max(768 * 1024 * 1024, total / 8))
-        maxLargeEntries = max(3, min(32, largeLimit / (256 * 1024 * 1024)))
-    }
-}
-
 /// 可取消的解码任务。
 final class DecodeTask {
     private let lock = NSLock()
@@ -69,14 +22,6 @@ final class DecodeTask {
 }
 
 final class ImageLoader {
-    private final class CachedImage {
-        let loaded: LoadedImage
-
-        init(_ loaded: LoadedImage) {
-            self.loaded = loaded
-        }
-    }
-
     /// 用户解码队列。QoS 与 ImageIO 内部工作线程同为 utility：ImageIO 会把
     /// CGImageSourceCreateImageAtIndex 的部分工作派到 utility 线程，若这里用
     /// userInitiated 就会在等待时触发优先级反转警告（系统日志的 QoS inversion）。
@@ -93,13 +38,7 @@ final class ImageLoader {
     /// 预取最多两路并发；用户解码不经过这个信号量，避免高 QoS 等低 QoS 造成优先级反转。
     private let prefetchGate = DispatchSemaphore(value: 2)
 
-    private let cache = NSCache<NSString, CachedImage>()
-    /// 单张小于此值的图进 `NSCache`，更大的进大图 LRU 槽位。
-    private let maxSmallItemCost = 256 * 1024 * 1024
-    private var smallCacheLimit = 0
-    private var maxLargeItemCost = 0
-    private var largeCacheLimit = 0
-    private var maxLargeEntries = 0
+    private let cache = DecodedImageCache()
 
     /// 在途解码，用户请求与预取共用；只在主线程读写。
     private struct DecodeJob {
@@ -108,17 +47,9 @@ final class ImageLoader {
         var callbacks: [(Result<LoadedImage, Error>) -> Void]
     }
 
-    private struct LargeEntry {
-        let key: String
-        let loaded: LoadedImage
-        let cost: Int
-    }
-
     private var generation: UInt64 = 0
     private var jobs: [String: DecodeJob] = [:]
     private var userJobKey: String?
-    private var largeEntries: [LargeEntry] = []
-    private var currentLargeKey: String?
 
     init() {
         applyMemoryBudget()
@@ -132,17 +63,7 @@ final class ImageLoader {
     /// 应用设置里的内存上限；改设置后立即生效并裁掉多余缓存。
     func applyMemoryBudget() {
         assertMainThread()
-        let budget = MemoryCacheBudget(totalBytes: MemoryCachePreferences.configuredBytes)
-        smallCacheLimit = budget.smallLimit
-        maxLargeItemCost = budget.maxLargeItemCost
-        largeCacheLimit = budget.largeLimit
-        maxLargeEntries = budget.maxLargeEntries
-
-        cache.totalCostLimit = smallCacheLimit
-        cache.removeAllObjects()
-        trimLargeEntries()
-
-        NSLog("[HDRViewer] memory cache total=\(MemoryCachePreferences.formatted(budget.smallLimit + budget.largeLimit)) small=\(MemoryCachePreferences.formatted(budget.smallLimit)) large=\(MemoryCachePreferences.formatted(budget.largeLimit))")
+        cache.applyBudget(totalBytes: MemoryCachePreferences.configuredBytes)
     }
 
     // MARK: - 同步命中
@@ -151,13 +72,13 @@ final class ImageLoader {
     /// 调用方据此跳过「正在解码」和预览，切换时不闪提示。
     func takeImmediate(item: ImageItem) -> LoadedImage? {
         assertMainThread()
-        guard let loaded = immediateImage(for: item) else { return nil }
+        let key = Self.cacheKey(for: item)
+        guard let loaded = cache.immediateImage(for: key) else { return nil }
 
         generation &+= 1
         invalidateCurrentUserJob()
 
-        let key = Self.cacheKey(for: item)
-        currentLargeKey = largeEntries.contains(where: { $0.key == key }) ? key : nil
+        cache.pin(key: key)
         NSLog("[HDRViewer] memory hit \(item.displayPath)")
         return loaded
     }
@@ -175,8 +96,8 @@ final class ImageLoader {
             invalidateCurrentUserJob()
         }
 
-        if let loaded = immediateImage(for: item) {
-            currentLargeKey = largeEntries.contains(where: { $0.key == key }) ? key : nil
+        if let loaded = cache.immediateImage(for: key) {
+            cache.pin(key: key)
             NSLog("[HDRViewer] cache hit \(item.displayPath)")
             completion(.success(loaded))
             return
@@ -224,18 +145,12 @@ final class ImageLoader {
             let key = Self.cacheKey(for: item)
 
             // 已在槽位里：刷新 LRU，避免被这次新插入的图挤掉。
-            if let entryIndex = largeEntries.firstIndex(where: { $0.key == key }) {
-                let entry = largeEntries.remove(at: entryIndex)
-                largeEntries.append(entry)
-                continue
-            }
+            if cache.touchLarge(key: key) { continue }
 
-            guard cache.object(forKey: key as NSString) == nil,
-                  jobs[key] == nil
-            else { continue }
+            guard !cache.contains(key: key), jobs[key] == nil else { continue }
 
             let estimatedBytes = Self.estimatedDecodedBytes(for: item.url) ?? Int.max
-            guard estimatedBytes <= maxLargeItemCost else { continue }
+            guard estimatedBytes <= cache.maxLargeItemCost else { continue }
 
             let task = DecodeTask()
             jobs[key] = DecodeJob(task: task, isPrefetch: true, callbacks: [])
@@ -255,7 +170,7 @@ final class ImageLoader {
         generation &+= 1
         invalidateCurrentUserJob()
         cancelPrefetchJobs(except: nil)
-        currentLargeKey = nil
+        cache.pin(key: nil)
     }
 
     private func cancelPrefetchJobs(except key: String?) {
@@ -312,10 +227,9 @@ final class ImageLoader {
         if userJobKey == key { userJobKey = nil }
 
         if case .success(let loaded) = result {
-            if !job.isPrefetch { currentLargeKey = key }
-            store(loaded, key: key)
-            if !largeEntries.contains(where: { $0.key == key }) {
-                currentLargeKey = nil
+            let location = cache.store(loaded, key: key)
+            if !job.isPrefetch, location == .large {
+                cache.pin(key: key)
             }
             #if DEBUG
             let extent = loaded.image.extent
@@ -331,52 +245,6 @@ final class ImageLoader {
         }
 
         job.callbacks.forEach { $0(result) }
-    }
-
-    // MARK: - 缓存
-
-    private func immediateImage(for item: ImageItem) -> LoadedImage? {
-        let key = Self.cacheKey(for: item)
-        if let cached = cache.object(forKey: key as NSString) {
-            return cached.loaded
-        }
-
-        guard let index = largeEntries.firstIndex(where: { $0.key == key }) else { return nil }
-        let entry = largeEntries.remove(at: index)
-        largeEntries.append(entry)
-        return entry.loaded
-    }
-
-    private func store(_ loaded: LoadedImage, key: String) {
-        // 大图走代理解码时，实际驻留的是代理尺寸，缓存成本要按它算。
-        let extent = loaded.image.extent
-        let cost = Int(max(extent.width, 1) * max(extent.height, 1)) * 8
-        if cost <= maxSmallItemCost {
-            cache.setObject(CachedImage(loaded), forKey: key as NSString, cost: cost)
-            largeEntries.removeAll { $0.key == key }
-            return
-        }
-
-        guard cost <= maxLargeItemCost else {
-            NSLog("[HDRViewer] skip cache \(loaded.metadata.width)x\(loaded.metadata.height) \(cost / 1024 / 1024)MB")
-            return
-        }
-        insertLargeEntry(loaded, key: key, cost: cost)
-    }
-
-    private func insertLargeEntry(_ loaded: LoadedImage, key: String, cost: Int) {
-        largeEntries.removeAll { $0.key == key }
-        largeEntries.append(LargeEntry(key: key, loaded: loaded, cost: cost))
-        trimLargeEntries()
-    }
-
-    private func trimLargeEntries() {
-        var total = largeEntries.reduce(0) { $0 + $1.cost }
-        while largeEntries.count > maxLargeEntries || total > largeCacheLimit {
-            guard let index = largeEntries.firstIndex(where: { $0.key != currentLargeKey }) else { break }
-            total -= largeEntries[index].cost
-            largeEntries.remove(at: index)
-        }
     }
 
     private static func cacheKey(for item: ImageItem) -> String {
