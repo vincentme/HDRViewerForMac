@@ -116,26 +116,31 @@ final class MainViewController: NSViewController {
 
         // 左：全高目录树；中：预览 + 胶片条；右：信息 inspector。
         let sidebarItem = NSSplitViewItem(sidebarWithViewController: browserViewController)
-        sidebarItem.minimumThickness = 240
-        sidebarItem.maximumThickness = 420
+        sidebarItem.minimumThickness = 220
+        sidebarItem.maximumThickness = 360
         sidebarItem.canCollapse = true
         sidebarItem.allowsFullHeightLayout = true
+        // 侧栏抵抗被拉伸；窗口变宽时多余空间给内容区。
+        sidebarItem.holdingPriority = .defaultHigh
 
         let contentItem = NSSplitViewItem(viewController: contentContainer)
         contentItem.minimumThickness = 420
+        contentItem.holdingPriority = .defaultLow
 
         let inspectorItem = NSSplitViewItem(inspectorWithViewController: metadataPanel)
         inspectorItem.minimumThickness = 260
         inspectorItem.maximumThickness = 360
         inspectorItem.canCollapse = true
+        inspectorItem.holdingPriority = .defaultLow
         // 沿用旧「信息面板隐藏」键，升级后状态不丢。
         inspectorItem.isCollapsed = UserDefaults.standard.bool(forKey: "HDRViewer.MetadataHidden")
 
         let splitViewController = MainSplitViewController()
         splitViewController.splitView.isVertical = true
         splitViewController.splitView.dividerStyle = .thin
-        // 结构从两栏变成三栏，换一个 autosave 键，避免恢复旧宽度。
-        splitViewController.splitView.autosaveName = "HDRViewer.MainSplit.v2"
+        // 结构从两栏变成三栏，换一个 autosave 键，避免恢复旧宽度；
+        // v3 同时把默认侧栏宽度收窄到约 220pt。
+        splitViewController.splitView.autosaveName = "HDRViewer.MainSplit.v3"
         splitViewController.addSplitViewItem(sidebarItem)
         splitViewController.addSplitViewItem(contentItem)
         splitViewController.addSplitViewItem(inspectorItem)
@@ -197,9 +202,6 @@ final class MainViewController: NSViewController {
             guard let self else { return }
             self.showImage(item)
             self.setViewMode(.loupe)
-        }
-        gridViewController.onExitGrid = { [weak self] in
-            self?.setViewMode(.loupe)
         }
         browserViewController.onNavigateImage = { [weak self] offset in
             guard let self, self.browserViewController.selectedFolderHasImages else { return false }
@@ -469,9 +471,9 @@ final class MainViewController: NSViewController {
         setViewMode(viewMode == .grid ? .loupe : .grid)
     }
 
-    /// zen 模式下第一响应者失效时，由窗口级按键监听驱动网格导航。
-    func moveGridSelection(_ direction: GridDirection) {
-        gridViewController.moveSelection(direction: direction)
+    /// 网格模式的方向键由路由先确保焦点在网格上，再由网格的 keyDown 处理。
+    func focusGridForNavigation() {
+        gridViewController.focus()
     }
 
     /// 切换网格 / 单张。菜单、工具栏按钮和 G/E 快捷键都汇聚到这里；

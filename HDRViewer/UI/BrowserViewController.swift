@@ -201,7 +201,9 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
             emptyStateStack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             emptyStateStack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
             emptyStateStack.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 20),
-            emptyStateStack.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -20)
+            emptyStateStack.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -20),
+            // 空状态副标题很长，不限制会把它当成侧栏的 fitting width。
+            emptyStateStack.widthAnchor.constraint(lessThanOrEqualToConstant: 240)
         ])
 
         // selectionHighlightStyle = .none 时 AppKit 不随窗口 key 变化重绘行，

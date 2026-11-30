@@ -2,9 +2,10 @@ import AppKit
 
 /// 侧边栏目录树的键盘处理。
 ///
-/// 焦点始终留在这棵树上：↑/↓ 选目录、Return 切换网格/单张、⌥Return 展开/折叠、
+/// 焦点始终留在这棵树上：Return 切换网格/单张、⌥Return 展开/折叠、
 /// ←/→ 在当前目录有图时直接切图；当前目录没有图片时 ←/→ 回到
-/// `NSOutlineView` 原生的折叠/展开。
+/// `NSOutlineView` 原生的折叠/展开。普通 ↑/↓ 不移动目录，避免和网格方向键
+/// 混淆；需要键盘切目录时用 ⌥↑/⌥↓。
 final class ImageOutlineView: NSOutlineView {
     var onTogglePlayback: (() -> Void)?
     var onPreviousFrame: (() -> Void)?
@@ -16,6 +17,18 @@ final class ImageOutlineView: NSOutlineView {
 
     override func keyDown(with event: NSEvent) {
         switch event.keyCode {
+        case KeyCode.upArrow, KeyCode.downArrow:
+            // 普通上下键不再移动目录；⌥↑/⌥↓ 是显式的键盘入口。
+            let blocked: NSEvent.ModifierFlags = [.command, .control]
+            guard event.modifierFlags.contains(.option),
+                  event.modifierFlags.intersection(blocked).isEmpty,
+                  selectedRow >= 0
+            else { return }
+            let delta = event.keyCode == KeyCode.upArrow ? -1 : 1
+            let target = selectedRow + delta
+            guard target >= 0, target < numberOfRows else { return }
+            selectRowIndexes(IndexSet(integer: target), byExtendingSelection: false)
+            scrollRowToVisible(target)
         case KeyCode.leftArrow, KeyCode.rightArrow:
             let offset = event.keyCode == KeyCode.rightArrow ? 1 : -1
             if onNavigateImage?(offset) == true { return }

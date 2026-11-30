@@ -6,7 +6,6 @@ import AppKit
 /// 底部 section inset 会为悬浮胶片条让出空间。
 final class GridViewController: ThumbnailBrowserViewController {
     var onOpenImage: ((ImageItem) -> Void)?
-    var onExitGrid: (() -> Void)?
 
     private let titleLabel = NSTextField(labelWithString: L10n.t("网格", "Grid"))
     private let subtitleLabel = NSTextField(labelWithString: "")
@@ -55,6 +54,8 @@ final class GridViewController: ThumbnailBrowserViewController {
             cellType: GridItem.self,
             identifier: GridItem.identifier
         )
+        // Return / Esc 由 ViewCommandRouter 处理；方向键在路由确保焦点后
+        // 只在这里处理一次，避免同一次按键被路由和 keyDown 各移动一遍。
         collectionView.onKeyDown = { [weak self] event in
             guard let self else { return false }
             let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
@@ -68,10 +69,6 @@ final class GridViewController: ThumbnailBrowserViewController {
                 self.moveSelection(direction: .down)
             case KeyCode.upArrow:
                 self.moveSelection(direction: .up)
-            case KeyCode.returnKey, KeyCode.keypadEnter:
-                self.openSelection()
-            case KeyCode.escape:
-                self.onExitGrid?()
             default:
                 return false
             }
@@ -273,11 +270,6 @@ final class GridViewController: ThumbnailBrowserViewController {
             columns: currentColumns
         ) else { return }
         select(index: target, notify: true)
-    }
-
-    private func openSelection() {
-        guard let item = currentItem else { return }
-        onOpenImage?(item)
     }
 
     private func open(index: Int) {

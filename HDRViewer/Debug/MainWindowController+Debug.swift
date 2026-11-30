@@ -32,25 +32,9 @@ extension MainWindowController {
         mainViewController.debugClickFolder(titled: title)
     }
 
-    /// 调试用：给当前窗口注入一次方向键。
+    /// 调试用：向应用队列注入一次方向键，走和真实按键相同的路由。
     func sendArrowKey(forward: Bool) {
-        guard let window, window.isKeyWindow else { return }
-        let keyCode: UInt16 = forward ? KeyCode.rightArrow : KeyCode.leftArrow
-        let scalar = forward ? NSRightArrowFunctionKey : NSLeftArrowFunctionKey
-        let chars = String(UnicodeScalar(UInt32(scalar))!)
-        guard let event = NSEvent.keyEvent(
-            with: .keyDown,
-            location: .zero,
-            modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: window.windowNumber,
-            context: nil,
-            characters: chars,
-            charactersIgnoringModifiers: chars,
-            isARepeat: false,
-            keyCode: keyCode
-        ) else { return }
-        window.sendEvent(event)
+        debugSendKey(forward ? "right" : "left")
     }
 
     func toggleMetaCollapse() { mainViewController.debugToggleMetadataCollapse() }
@@ -137,7 +121,16 @@ extension MainWindowController {
         guard let window else { return }
         let keyCode: UInt16
         let characters: String
+        var modifiers: NSEvent.ModifierFlags = []
         switch key {
+        case "opt-down":
+            keyCode = KeyCode.downArrow
+            characters = String(UnicodeScalar(UInt32(NSDownArrowFunctionKey))!)
+            modifiers = [.option]
+        case "opt-up":
+            keyCode = KeyCode.upArrow
+            characters = String(UnicodeScalar(UInt32(NSUpArrowFunctionKey))!)
+            modifiers = [.option]
         case "left":
             keyCode = KeyCode.leftArrow
             characters = String(UnicodeScalar(UInt32(NSLeftArrowFunctionKey))!)
@@ -163,7 +156,7 @@ extension MainWindowController {
         let event = NSEvent.keyEvent(
             with: .keyDown,
             location: .zero,
-            modifierFlags: [],
+            modifierFlags: modifiers,
             timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber,
             context: nil,

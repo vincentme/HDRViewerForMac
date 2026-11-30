@@ -29,20 +29,34 @@ final class ViewCommandRouter {
         self.monitor = nil
     }
 
+    private enum ModeNavigationResult {
+        case notHandled
+        case consumed
+        /// 焦点已交给目标视图，让同一个事件继续派发给它处理一次。
+        case passThrough
+    }
+
     private func handle(_ event: NSEvent) -> NSEvent? {
-        if handleModeNavigation(event) { return nil }
+        switch handleModeNavigation(event) {
+        case .consumed:
+            return nil
+        case .passThrough:
+            return event
+        case .notHandled:
+            break
+        }
         return handleCharacterShortcut(event)
     }
 
     /// 网格 / zen 下的方向键、Return、Esc。
-    private func handleModeNavigation(_ event: NSEvent) -> Bool {
+    private func handleModeNavigation(_ event: NSEvent) -> ModeNavigationResult {
         guard let window,
               event.windowNumber == window.windowNumber,
               window.attachedSheet == nil
-        else { return false }
+        else { return .notHandled }
 
         let responder = window.firstResponder
-        guard !(responder is NSText || responder is NSTextField) else { return false }
+        guard !(responder is NSText || responder is NSTextField) else { return .notHandled }
 
         let code = event.keyCode
         let isArrow = code == KeyCode.leftArrow
@@ -51,45 +65,48 @@ final class ViewCommandRouter {
             || code == KeyCode.downArrow
         let isReturn = KeyCode.isReturn(code)
         let isEscape = code == KeyCode.escape
-        guard isArrow || isReturn || isEscape else { return false }
+        guard isArrow || isReturn || isEscape else { return .notHandled }
 
         let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
-        guard event.modifierFlags.intersection(blocked).isEmpty else { return false }
+        guard event.modifierFlags.intersection(blocked).isEmpty else { return .notHandled }
 
         if mainViewController.viewMode == .grid {
             if isArrow {
-                mainViewController.moveGridSelection(direction(for: code))
-            } else {
-                // Return / Esc 都回到单张。必须先让当前事件派发完再切视图，
-                // 否则焦点切换后 AppKit 会把同一个事件再发给新的第一响应者。
-                DispatchQueue.main.async { [weak self] in
-                    self?.mainViewController.setViewMode(.loupe)
-                }
+                guard mainViewController.hasNavigableImages else { return .consumed }
+                // 方向键只由网格处理一次；这里只确保焦点在网格上，避免
+                // 同样的按键被路由和树/胶片条各处理一遍。
+                mainViewController.focusGridForNavigation()
+                return .passThrough
             }
-            return true
+            // Return / Esc 都回到单张。必须先让当前事件派发完再切视图，
+            // 否则焦点切换后 AppKit 会把同一个事件再发给新的第一响应者。
+            DispatchQueue.main.async { [weak self] in
+                self?.mainViewController.setViewMode(.loupe)
+            }
+            return .consumed
         }
 
-        guard mainViewController.isZenMode else { return false }
+        guard mainViewController.isZenMode else { return .notHandled }
         if isReturn {
             // 用 set 而不是 toggle：若事件已被旧的树响应者处理，这里保持幂等。
             DispatchQueue.main.async { [weak self] in
                 self?.mainViewController.setViewMode(.grid)
             }
-            return true
+            return .consumed
         }
 
         // zen 单张：左右切图；上下键留给其他响应者。
         guard isArrow,
               code == KeyCode.leftArrow || code == KeyCode.rightArrow,
               mainViewController.hasNavigableImages
-        else { return false }
+        else { return .notHandled }
 
         if code == KeyCode.leftArrow {
             mainViewController.selectPreviousImage()
         } else {
             mainViewController.selectNextImage()
         }
-        return true
+        return .consumed
     }
 
     /// 纯字母快捷键：F 禅模式、G 网格、E 单张。
@@ -120,12 +137,4 @@ final class ViewCommandRouter {
         return nil
     }
 
-    private func direction(for code: UInt16) -> GridDirection {
-        switch code {
-        case KeyCode.leftArrow: return .left
-        case KeyCode.rightArrow: return .right
-        case KeyCode.upArrow: return .up
-        default: return .down
-        }
-    }
 }
