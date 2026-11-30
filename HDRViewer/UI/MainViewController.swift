@@ -963,16 +963,14 @@ final class MainViewController: NSViewController {
     private func showImage(_ item: ImageItem) {
         if let current = currentImage {
             if item.url == current.url, item.modificationDate == current.modificationDate {
-                filmstripViewController.select(item: item, notify: false)
-                gridViewController.select(item: item, notify: false)
+                selectInBrowsers(item)
                 return
             }
             if item.isSameFile(as: current), item.modificationDate == current.modificationDate {
                 // 只是改名/移动，画面不变
                 decode.updateCurrentItem(item, images: currentFolderItems)
                 remember(item)
-                filmstripViewController.select(item: item, notify: false)
-                gridViewController.select(item: item, notify: false)
+                selectInBrowsers(item)
                 imageViewController.updateFileName(item.displayPath)
                 metadataPanel.updateFileName(item.displayPath, fileURL: item.url)
                 return
@@ -980,10 +978,15 @@ final class MainViewController: NSViewController {
         }
 
         remember(item)
-        filmstripViewController.select(item: item, notify: false)
-        gridViewController.select(item: item, notify: false)
+        selectInBrowsers(item)
         updateBackdrop(for: item)
         decode.begin(item: item, images: currentFolderItems)
+    }
+
+    /// 同步胶片条与网格的选中；两者共用同一份图片列表和选中语义。
+    private func selectInBrowsers(_ item: ImageItem, notify: Bool = false) {
+        filmstripViewController.select(item: item, notify: notify)
+        gridViewController.select(item: item, notify: notify)
     }
 
     /// 换图时刷新窗口底图；先到的主线程回调用 token 丢掉过期结果。

@@ -4,33 +4,17 @@ import AppKit
 ///
 /// 网格是覆盖在预览之上的独立层，胶片条仍然保留并同步选中；
 /// 底部 section inset 会为悬浮胶片条让出空间。
-final class GridViewController: NSViewController {
-    var onSelectImage: ((ImageItem) -> Void)?
+final class GridViewController: ThumbnailBrowserViewController {
     var onOpenImage: ((ImageItem) -> Void)?
     var onExitGrid: (() -> Void)?
 
-    private let thumbnailProvider: ThumbnailProvider
     private let titleLabel = NSTextField(labelWithString: L10n.t("网格", "Grid"))
     private let subtitleLabel = NSTextField(labelWithString: "")
     private let hintLabel = NSTextField(labelWithString: "")
-    private let scrollView = NSScrollView()
-    private let collectionView = GridCollectionView()
     private let flowLayout = NSCollectionViewFlowLayout()
 
-    private var images: [ImageItem] = []
-    private var suppressSelectionCallback = false
     private var currentColumns = 1
     private var bottomOverlayInset: CGFloat = 0
-
-    init(thumbnailProvider: ThumbnailProvider) {
-        self.thumbnailProvider = thumbnailProvider
-        super.init(nibName: nil, bundle: nil)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) 未实现")
-    }
 
     override func loadView() {
         view = ThemedBackgroundView()
@@ -64,31 +48,39 @@ final class GridViewController: NSViewController {
             right: GridLayout.sectionInset
         )
 
-        collectionView.collectionViewLayout = flowLayout
-        collectionView.dataSource = self
-        collectionView.delegate = self
-        collectionView.isSelectable = true
-        collectionView.allowsMultipleSelection = false
-        collectionView.allowsEmptySelection = true
-        collectionView.backgroundColors = [.clear]
-        collectionView.register(
-            GridItem.self,
-            forItemWithIdentifier: GridItem.identifier
+        installCollectionView(
+            layout: flowLayout,
+            cellType: GridItem.self,
+            identifier: GridItem.identifier
         )
-        collectionView.onMove = { [weak self] direction in
-            self?.moveSelection(direction: direction)
+        collectionView.onKeyDown = { [weak self] event in
+            guard let self else { return false }
+            switch event.keyCode {
+            case 123: // ←
+                self.moveSelection(direction: .left)
+            case 124: // →
+                self.moveSelection(direction: .right)
+            case 125: // ↓
+                self.moveSelection(direction: .down)
+            case 126: // ↑
+                self.moveSelection(direction: .up)
+            case 36, 76: // Return / Enter
+                self.openSelection()
+            case 53: // Esc
+                self.onExitGrid?()
+            default:
+                return false
+            }
+            return true
         }
-        collectionView.onOpen = { [weak self] in
-            self?.openSelection()
-        }
-        collectionView.onOpenIndex = { [weak self] index in
-            self?.open(index: index)
-        }
-        collectionView.onExit = { [weak self] in
-            self?.onExitGrid?()
+        collectionView.onMouseDown = { [weak self] event in
+            guard let self, event.clickCount == 2 else { return false }
+            let point = self.collectionView.convert(event.locationInWindow, from: nil)
+            guard let indexPath = self.collectionView.indexPathForItem(at: point) else { return false }
+            self.open(index: indexPath.item)
+            return true
         }
 
-        scrollView.documentView = collectionView
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = false
@@ -142,7 +134,6 @@ final class GridViewController: NSViewController {
         selected: ImageItem?,
         emptyHint: String
     ) {
-        self.images = images
         titleLabel.stringValue = folderName.flatMap { $0.isEmpty ? nil : $0 }
             ?? L10n.t("网格", "Grid")
 
@@ -154,23 +145,13 @@ final class GridViewController: NSViewController {
         hintLabel.isHidden = hasImages
         hintLabel.stringValue = hasImages ? "" : emptyHint
 
-        suppressSelectionCallback = true
-        collectionView.reloadData()
-        suppressSelectionCallback = false
-
-        if let selected, let index = index(of: selected) {
-            select(index: index, notify: false)
-        } else {
-            suppressSelectionCallback = true
-            collectionView.deselectAll(nil)
-            suppressSelectionCallback = false
-        }
+        setImages(images)
         updateLayoutMetrics()
+        applySelection(selected)
     }
 
     /// 没有打开文件夹 / 正在扫描等占位状态。
     func showPlaceholder(_ text: String, folderName: String? = nil) {
-        images = []
         titleLabel.stringValue = folderName.flatMap { $0.isEmpty ? nil : $0 }
             ?? L10n.t("网格", "Grid")
         subtitleLabel.stringValue = ""
@@ -178,16 +159,8 @@ final class GridViewController: NSViewController {
         hintLabel.stringValue = text
         hintLabel.isHidden = false
 
-        suppressSelectionCallback = true
-        collectionView.reloadData()
-        collectionView.deselectAll(nil)
-        suppressSelectionCallback = false
+        clearImages()
         updateLayoutMetrics()
-    }
-
-    /// 清理缓存后重新取缩略图。
-    func reloadThumbnails() {
-        collectionView.reloadData()
     }
 
     #if DEBUG
@@ -229,47 +202,17 @@ final class GridViewController: NSViewController {
 
     // MARK: - 选中与键盘
 
-    var currentItem: ImageItem? {
-        guard let index = collectionView.selectionIndexPaths.first?.item,
-              index >= 0, index < images.count
-        else { return nil }
-        return images[index]
+    override var scrollPositionForSelection: NSCollectionView.ScrollPosition { [] }
+
+    override func revealSelection(_ index: Int) {
+        reveal(index: index)
     }
 
-    func select(item: ImageItem, notify: Bool = true) {
-        guard let index = index(of: item) else { return }
-        select(index: index, notify: notify)
-    }
-
-    func focus() {
-        guard !images.isEmpty else { return }
+    override func prepareForFocus() {
         // 从单张进入网格时，选中格可能远在当前滚动位置之外。
         if let index = collectionView.selectionIndexPaths.first?.item {
             reveal(index: index)
         }
-        view.window?.makeFirstResponder(collectionView)
-    }
-
-    private func index(of item: ImageItem) -> Int? {
-        images.firstIndex { $0.isSameFile(as: item) }
-    }
-
-    private func select(index: Int, notify: Bool) {
-        guard index >= 0, index < images.count else { return }
-        guard collectionView.selectionIndexPaths.first?.item != index else {
-            if notify { onSelectImage?(images[index]) }
-            return
-        }
-
-        suppressSelectionCallback = true
-        // selectItems 是追加选中；先清空才能保持单选。
-        let indexPath = IndexPath(item: index, section: 0)
-        collectionView.deselectAll(nil)
-        collectionView.selectItems(at: [indexPath], scrollPosition: [])
-        reveal(index: index)
-        suppressSelectionCallback = false
-
-        if notify { onSelectImage?(images[index]) }
     }
 
     /// `selectItems` / `scrollToItems` 的 scrollPosition 在手动管理 frame 的
@@ -364,43 +307,14 @@ final class GridViewController: NSViewController {
     }
 }
 
-// MARK: - 数据源与选中
+// MARK: - 单元格
 
-extension GridViewController: NSCollectionViewDataSource, NSCollectionViewDelegate {
-    func collectionView(_ collectionView: NSCollectionView, numberOfItemsInSection section: Int) -> Int {
-        images.count
-    }
-
-    func collectionView(
-        _ collectionView: NSCollectionView,
-        itemForRepresentedObjectAt indexPath: IndexPath
-    ) -> NSCollectionViewItem {
-        let item = collectionView.makeItem(withIdentifier: GridItem.identifier, for: indexPath)
-        guard let cell = item as? GridItem, indexPath.item < images.count else { return item }
-        cell.configure(with: images[indexPath.item], provider: thumbnailProvider)
-        return cell
-    }
-
-    func collectionView(
-        _ collectionView: NSCollectionView,
-        didSelectItemsAt indexPaths: Set<IndexPath>
-    ) {
-        guard !suppressSelectionCallback,
-              let indexPath = indexPaths.first,
-              indexPath.item < images.count
-        else { return }
-        onSelectImage?(images[indexPath.item])
-    }
-}
-
-// MARK: - 单元格与键盘
-
-private final class GridItem: NSCollectionViewItem {
+private final class GridItem: ThumbnailBrowserItem {
     static let identifier = NSUserInterfaceItemIdentifier("GridItem")
 
-    private let thumbnailView = NSImageView()
     private let titleLabel = NSTextField(labelWithString: "")
-    private var representedURL: URL?
+
+    override var thumbnailPixelSize: CGFloat { 400 }
 
     override func loadView() {
         let container = GridCellView()
@@ -438,32 +352,13 @@ private final class GridItem: NSCollectionViewItem {
 
     override func prepareForReuse() {
         super.prepareForReuse()
-        representedURL = nil
         titleLabel.stringValue = ""
-        view.toolTip = nil
-        setPlaceholder()
     }
 
-    func configure(with item: ImageItem, provider: ThumbnailProvider) {
-        representedURL = item.url
+    override func configure(with item: ImageItem, provider: ThumbnailProvider) {
         titleLabel.stringValue = item.url.lastPathComponent
         view.toolTip = item.url.path
-        setPlaceholder()
-
-        provider.thumbnail(for: item, maxPixelSize: 400) { [weak self] image in
-            guard let self, self.representedURL == item.url else { return }
-            guard let image else { return }
-            self.thumbnailView.image = image
-            self.thumbnailView.contentTintColor = nil
-        }
-    }
-
-    private func setPlaceholder() {
-        thumbnailView.image = NSImage(
-            systemSymbolName: "photo",
-            accessibilityDescription: L10n.t("图像", "Image")
-        )
-        thumbnailView.contentTintColor = .tertiaryLabelColor
+        super.configure(with: item, provider: provider)
     }
 }
 
@@ -500,50 +395,5 @@ private final class GridCellView: NSView {
             : Theme.thumbnailFill).cgColor
         layer?.borderWidth = selected ? 2 : 0
         layer?.borderColor = selected ? Theme.accent.cgColor : nil
-    }
-}
-
-private final class GridCollectionView: NSCollectionView {
-    var onMove: ((GridDirection) -> Void)?
-    var onOpen: (() -> Void)?
-    var onOpenIndex: ((Int) -> Void)?
-    var onExit: (() -> Void)?
-
-    override var acceptsFirstResponder: Bool { true }
-
-    override func mouseDown(with event: NSEvent) {
-        window?.makeFirstResponder(self)
-        if event.clickCount == 2 {
-            let point = convert(event.locationInWindow, from: nil)
-            if let indexPath = indexPathForItem(at: point) {
-                onOpenIndex?(indexPath.item)
-                return
-            }
-        }
-        super.mouseDown(with: event)
-    }
-
-    override func keyDown(with event: NSEvent) {
-        switch event.keyCode {
-        case 123: // ←
-            onMove?(.left)
-        case 124: // →
-            onMove?(.right)
-        case 125: // ↓
-            onMove?(.down)
-        case 126: // ↑
-            onMove?(.up)
-        case 36, 76: // Return / Enter
-            onOpen?()
-        case 53: // Esc
-            onExit?()
-        default:
-            super.keyDown(with: event)
-        }
-    }
-
-    override func selectAll(_ sender: Any?) {
-        guard let current = selectionIndexPaths.first else { return }
-        selectItems(at: [current], scrollPosition: [])
     }
 }

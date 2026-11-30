@@ -43,6 +43,7 @@
 		5143B00885E7E0CE4C88C9EE /* FormatRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E21709C34F1DEF36AB3CE4 /* FormatRegistry.swift */; };
 		536824FBD8CD51CE6496175C /* GridViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A400790048D0A74542FC083 /* GridViewController.swift */; };
 		53D7FC416C3D5DB11499FC66 /* FormatRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19E21709C34F1DEF36AB3CE4 /* FormatRegistry.swift */; };
+		556BA74E93ADF51B2A5E7D79 /* ThumbnailBrowserViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55DF5142667EFF13881E7407 /* ThumbnailBrowserViewController.swift */; };
 		56AB161698CB2C0285A1D22F /* FolderScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = B48082432F7995507599A4A4 /* FolderScanner.swift */; };
 		57B3321D47B39C2EAC177C6E /* UltraHDRImageDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0F82B6F38E55FA273B2A16C /* UltraHDRImageDecoder.swift */; };
 		5B88D7BE986095C84D694BF2 /* ImageLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = D660F30349057E59DEE3A407 /* ImageLoader.swift */; };
@@ -131,6 +132,7 @@
 		490432262E075A503B15EF3C /* FrameCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameCacheTests.swift; sourceTree = "<group>"; };
 		4A9C7EACDCB919A4F926FBE3 /* ViewPreferencesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewPreferencesTests.swift; sourceTree = "<group>"; };
 		4B0F05B04B16068B5C0E0D35 /* ThumbnailProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailProvider.swift; sourceTree = "<group>"; };
+		55DF5142667EFF13881E7407 /* ThumbnailBrowserViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailBrowserViewController.swift; sourceTree = "<group>"; };
 		5A6D6E045F8C6FA3504BE787 /* RawImageDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RawImageDecoder.swift; sourceTree = "<group>"; };
 		5AF9A6A4A0A7D642FB68950B /* ViewPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewPreferences.swift; sourceTree = "<group>"; };
 		611954F729B1C46A8D8E500C /* PlaybackBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackBarView.swift; sourceTree = "<group>"; };
@@ -302,6 +304,7 @@
 				611954F729B1C46A8D8E500C /* PlaybackBarView.swift */,
 				CF43E32B041DC5C7F4DDC4A8 /* SidebarEdgeHandleView.swift */,
 				ACA375B506721D8F0E9D1E5C /* Theme.swift */,
+				55DF5142667EFF13881E7407 /* ThumbnailBrowserViewController.swift */,
 			);
 			path = UI;
 			sourceTree = "<group>";
@@ -562,6 +565,7 @@
 				8BFF0B62ACDA8DC5CE598529 /* RecentFoldersStore.swift in Sources */,
 				9FF8F30AE0B43A6251A8491F /* SidebarEdgeHandleView.swift in Sources */,
 				C31E8348259E1F8B7C064928 /* Theme.swift in Sources */,
+				556BA74E93ADF51B2A5E7D79 /* ThumbnailBrowserViewController.swift in Sources */,
 				2499BE5F7B416C60F845A7E2 /* ThumbnailDiskCache.swift in Sources */,
 				28E9C99A53183867BC9D7B1E /* ThumbnailProvider.swift in Sources */,
 				CA7007803D0287A8389B5548 /* ToneMapPipeline.swift in Sources */,
