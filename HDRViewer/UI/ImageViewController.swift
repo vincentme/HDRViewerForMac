@@ -24,6 +24,9 @@ final class ImageViewController: NSViewController {
     private var frameToken = 0
     /// 播放条出现时把 HUD 抬高，避免两者在小窗口里重叠。
     private var hudBottomConstraint: NSLayoutConstraint?
+    /// 胶片条悬浮时，播放条与 HUD 要让出的底部空间。
+    private var playbackBarBottomConstraint: NSLayoutConstraint?
+    private var bottomOverlayInset: CGFloat = 0
 
     override func loadView() {
         view = NSView()
@@ -82,7 +85,6 @@ final class ImageViewController: NSViewController {
             hud.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -16),
 
             playbackBar.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            playbackBar.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16),
             playbackBar.widthAnchor.constraint(equalToConstant: 420),
 
             messageLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
@@ -90,9 +92,26 @@ final class ImageViewController: NSViewController {
             messageLabel.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -80)
         ])
 
+        let playbackBottom = playbackBar.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16)
+        playbackBottom.isActive = true
+        playbackBarBottomConstraint = playbackBottom
+
         let hudBottom = hud.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16)
         hudBottom.isActive = true
         hudBottomConstraint = hudBottom
+    }
+
+    /// 浮在预览底部的胶片条需要多高，播放条与 HUD 就抬高多少。
+    func setBottomOverlayInset(_ inset: CGFloat) {
+        bottomOverlayInset = inset
+        updateBottomInsets()
+    }
+
+    /// 播放条出现时 HUD 再抬高一档；两者都叠加胶片条的悬浮高度。
+    private func updateBottomInsets() {
+        let hudBase: CGFloat = playbackBar.isHidden ? 16 : 60
+        hudBottomConstraint?.constant = -(hudBase + bottomOverlayInset)
+        playbackBarBottomConstraint?.constant = -(16 + bottomOverlayInset)
     }
 
     override func viewDidLoad() {
@@ -228,7 +247,7 @@ final class ImageViewController: NSViewController {
 
     private func setPlaybackBarVisible(_ visible: Bool) {
         playbackBar.isHidden = !visible
-        hudBottomConstraint?.constant = visible ? -60 : -16
+        updateBottomInsets()
     }
 
     private func stopPlayback() {

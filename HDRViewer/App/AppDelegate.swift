@@ -53,9 +53,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         controller.clickFolder(titled: String(step.dropFirst("click:".count)))
                     } else if step == "copyall" {
                         controller.copyMetadata()
-                    } else if step.hasPrefix("realdrag:") {
-                        let d = Double(step.dropFirst("realdrag:".count)) ?? 0
-                        controller.realDragRight(by: CGFloat(d))
                     } else if step.hasPrefix("zoom:") {
                         controller.setZoom(Int(step.dropFirst("zoom:".count)) ?? 0)
                     } else if step.hasPrefix("bg:") {
@@ -64,6 +61,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         controller.setThumb(Int(step.dropFirst("thumb:".count)) ?? 0)
                     } else if step == "collapse-meta" {
                         controller.toggleMetaCollapse()
+                    } else if step == "showstrip" {
+                        controller.setFilmstripHidden(false)
+                    } else if step == "hidestrip" {
+                        controller.setFilmstripHidden(true)
+                    } else if step == "collapsestrip" {
+                        controller.toggleFilmstrip()
+                    } else if step == "debuginfo" {
+                        controller.toggleDebugInfo(nil)
                     } else if step == "togglesidebar" {
                         controller.toggleSidebar(nil)
                     } else if step.hasPrefix("edge:") {
@@ -91,26 +96,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if arguments.contains("--hide-strip") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { controller.toggleFilmstripVisibility(nil) }
-        }
-        if let index = arguments.firstIndex(of: "--real-drag"), arguments.count > index + 1 {
-            let parts = arguments[index + 1].split(separator: ",")
-            for part in parts {
-                let kv = part.split(separator: ":")
-                guard kv.count == 2, let delta = Double(kv[1]) else { continue }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-                    if String(kv[0]) == "right" { controller.realDragRight(by: CGFloat(delta)) }
-                }
-            }
-        }
-        if let index = arguments.firstIndex(of: "--drag"), arguments.count > index + 1 {
-            let parts = arguments[index + 1].split(separator: ",")
-            for part in parts {
-                let kv = part.split(separator: ":")
-                guard kv.count == 2, let delta = Double(kv[1]) else { continue }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                    if String(kv[0]) == "right" { controller.dragDivider(right: CGFloat(delta)) }
-                }
-            }
         }
         #endif
 

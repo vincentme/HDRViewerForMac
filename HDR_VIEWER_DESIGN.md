@@ -210,7 +210,7 @@
 | 工具栏 | 系统统一工具栏 | 侧栏开关、打开 / 最近 / 刷新、居中标题、状态计数、检查器开关 |
 | 目录树 | 240–420pt，全高 | 只留目录；`NSTableView.style = .sourceList`，内嵌圆角选中；底部显示根路径 |
 | 预览 | 自适应 | 从工具栏下方开始；缩放 / 平移保持不变 |
-| 胶片条 | 默认 112pt（28pt 起）；折叠 28pt | 当前目录的直接图片，横向缩略图；选中项与预览同步；没有直接图片时整条隐藏 |
+| 胶片条 | 默认 112pt；折叠 28pt；悬浮在预览底部（左右/底部 16pt） | 当前目录的直接图片，横向缩略图；玻璃背景 + 阴影；选中项与预览同步；没有直接图片时整条隐藏 |
 | 信息 inspector | 260–360pt，全高 | 名称、尺寸、位深、帧、色彩空间、headroom、方向、代理；有 EXIF 时追加「拍摄」分组；支持复制全部与逐行右键复制 |
 
 实现要点：
@@ -219,6 +219,7 @@
 - 统一工具栏用 `NSTrackingSeparatorToolbarItem`（`.sidebarTrackingSeparator`）与侧栏分隔线对齐；居中标题用 `centeredItemIdentifiers` 固定。
 - 侧栏 / 检查器头部用 `safeAreaLayoutGuide` 避开交通灯与工具栏；预览用安全区上边界，避免图像被工具栏覆盖。
 - 浮动播放条背景用 `GlassSurfaceView`：macOS 26 走 `NSGlassEffectView`，15 退回 `NSVisualEffectView(.hudWindow)`。
+- 胶片条改为悬浮胶囊：`GlassSurfaceView` 背景 + 阴影，不再有可拖分隔线；播放条 / HUD 通过 `setBottomOverlayInset` 自动抬到它上方。
 - 折叠胶片条只收起内容、保留 28pt 标题栏与箭头；侧栏 / 检查器的折叠由 split item 负责。
 - 外层 sidebar 的 `.thin` 分隔线命中区向两侧各加宽 4pt；折叠后没有分隔线可拖，窗口左缘留一条 8pt 透明的 `SidebarEdgeHandleView`，按下即展开、继续拖动调宽。
 - 暗房主题固定深色外观；`SidebarRowView` 自绘 azure 圆角选中，不依赖系统 accent。
@@ -1436,7 +1437,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | README 与 Release 打包 | 完成 | `README.md` 覆盖安装（含 Gatekeeper 放行）、命令行/Finder 打开、格式矩阵、构建与测试；`scripts/package-release.sh` 构建 Release、校验 arm64 与签名、收集第三方许可，产出 `dist/HDRViewer-<版本>-macos15-arm64.zip` |
 | ISO 21496-1 端到端 | 完成 | 用 ImageIO 的 `kCGImageDestinationEncodeToISOGainmap` 生成 HEIC/AVIF（float 图 + `CGImageCreateCopyWithContentHeadroom` 标记 headroom），测试覆盖「解析 `HDRToneMap` 元数据 → 取增益图像素 → GPU 融合」，并与 ImageIO 的 HDR 解码逐带对照 |
 | 目录栏可达性 | 完成 | 外层 sidebar 分隔线的命中区两侧各加宽 4pt；折叠后没有分隔线可拖，窗口左缘留一条 8pt 透明命中带（`SidebarEdgeHandleView`），按下即展开、继续拖动调宽；菜单项补上 `⌃⌘S` |
-| A+B 暗房界面 | 完成 | 统一 `NSToolbar`（侧栏跟踪分隔线 + 居中标题）、全高目录树、右侧信息 inspector、固定深色外观；`sourceList` 内嵌圆角选中、等宽数字、暗色胶片条与缩略图；浮动播放条走 `GlassSurfaceView`（26 Liquid Glass / 15 HUD 毛玻璃） |
+| A+B 暗房界面 | 完成 | 统一 `NSToolbar`（侧栏跟踪分隔线 + 居中标题）、全高目录树、右侧信息 inspector、固定深色外观；`sourceList` 内嵌圆角选中、等宽数字、暗色胶片条与缩略图；悬浮玻璃胶片条 + 播放条/HUD 自动避让；`GlassSurfaceView` 在 26 用 Liquid Glass、15 用 HUD 毛玻璃 |
 
 ### 15.2 已验证
 

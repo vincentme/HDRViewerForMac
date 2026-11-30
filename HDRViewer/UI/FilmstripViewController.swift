@@ -23,13 +23,15 @@ final class FilmstripViewController: NSViewController {
     override func loadView() {
         view = NSView()
         view.wantsLayer = true
-        view.layer?.backgroundColor = Theme.filmstrip.cgColor
+        view.layer?.masksToBounds = false
+        // 浮在图像上：用一层柔和投影和背景分离。
+        view.layer?.shadowColor = NSColor.black.cgColor
+        view.layer?.shadowOpacity = 0.38
+        view.layer?.shadowRadius = 20
+        view.layer?.shadowOffset = NSSize(width: 0, height: -8)
 
-        let separator = NSView()
-        separator.wantsLayer = true
-        separator.layer?.backgroundColor = Theme.hairline.cgColor
-        separator.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(separator)
+        let glass = GlassSurfaceView(cornerRadius: 14, tint: NSColor.black.withAlphaComponent(0.25))
+        view.addSubview(glass)
 
         titleLabel.font = .systemFont(ofSize: 10.5, weight: .medium)
         titleLabel.textColor = .secondaryLabelColor
@@ -103,10 +105,10 @@ final class FilmstripViewController: NSViewController {
         view.addSubview(hintLabel)
 
         NSLayoutConstraint.activate([
-            separator.topAnchor.constraint(equalTo: view.topAnchor),
-            separator.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            separator.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            separator.heightAnchor.constraint(equalToConstant: 1),
+            glass.topAnchor.constraint(equalTo: view.topAnchor),
+            glass.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            glass.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            glass.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
             titleLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
             titleLabel.topAnchor.constraint(equalTo: view.topAnchor, constant: 8),
@@ -138,6 +140,12 @@ final class FilmstripViewController: NSViewController {
 
     override func viewDidLayout() {
         super.viewDidLayout()
+        view.layer?.shadowPath = CGPath(
+            roundedRect: view.bounds,
+            cornerWidth: 14,
+            cornerHeight: 14,
+            transform: nil
+        )
         updateLayoutMetrics()
         updateCollectionFrame()
     }

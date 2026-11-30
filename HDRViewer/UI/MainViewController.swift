@@ -450,20 +450,17 @@ final class MainViewController: NSViewController {
     }
 
     #if DEBUG
-    func debugRealDragRight(by delta: CGFloat) {
-        contentContainer.debugRealDrag(by: delta)
-    }
     func debugToggleMetadataCollapse() {
         toggleMetadata()
+    }
+    func debugSetFilmstripHidden(_ hidden: Bool) {
+        contentContainer.setFilmstripHidden(hidden)
     }
     #if DEBUG
     func debugSetZoom(_ raw: Int) { if let m = ViewPreferences.ZoomMode(rawValue: raw) { setZoomMode(m) } }
     func debugSetBackground(_ raw: Int) { if let b = ViewPreferences.Background(rawValue: raw) { setBackground(b) } }
     func debugSetThumb(_ raw: Int) { if let t = ViewPreferences.ThumbnailSize(rawValue: raw) { setThumbnailSize(t) } }
     #endif
-    func debugDragDivider(right delta: CGFloat) {
-        contentContainer.debugDragFilmstrip(by: delta)
-    }
 
     /// 调试用：信息面板滚到底部。
     func debugCopyMetadata() {

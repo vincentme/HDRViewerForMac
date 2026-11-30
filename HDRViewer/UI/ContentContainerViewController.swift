@@ -1,23 +1,23 @@
 import AppKit
 
-/// 右侧容器：上方预览、下方胶片条，中间是可拖动的分隔线。
+/// 右侧容器：预览铺满，胶片条以悬浮胶囊叠在底部。
 ///
-/// 胶片条高度可拖、可折叠、可隐藏；高度与隐藏状态写入 UserDefaults。
+/// 胶片条可折叠、可隐藏；折叠与隐藏状态写入 UserDefaults。
 final class ContentContainerViewController: NSViewController {
     static let defaultFilmstripHeight: CGFloat = 112
     static let collapsedHeight: CGFloat = 28
-    private static let minFilmstripHeight: CGFloat = 28
-    private static let minImageHeight: CGFloat = 200
-    private static let heightKey = "HDRViewer.FilmstripHeight"
     private static let hiddenKey = "HDRViewer.FilmstripHidden"
+    /// 浮动胶片条距底边、左右边与内容的间距。
+    private static let bottomInset: CGFloat = 16
+    private static let sideInset: CGFloat = 16
+    private static let overlayGap: CGFloat = 8
 
     private let imageViewController: ImageViewController
     private let filmstripViewController: FilmstripViewController
 
-    private var divider: PaneDividerView!
     private var filmstripHeightConstraint: NSLayoutConstraint!
 
-    /// 当前目录有没有直接图片；没有时整条隐藏，把高度让给预览。
+    /// 当前目录有没有直接图片；没有时整条隐藏，把空间让给预览。
     private(set) var isFilmstripAvailable = true
     private(set) var isFilmstripCollapsed = false
     private(set) var isFilmstripHidden = false
@@ -40,10 +40,7 @@ final class ContentContainerViewController: NSViewController {
         view.wantsLayer = true
         view.layer?.backgroundColor = NSColor.black.cgColor
 
-        let defaults = UserDefaults.standard
-        isFilmstripHidden = defaults.bool(forKey: Self.hiddenKey)
-        let saved = defaults.object(forKey: Self.heightKey) as? Double
-        storedHeight = CGFloat(saved ?? Double(Self.defaultFilmstripHeight))
+        isFilmstripHidden = UserDefaults.standard.bool(forKey: Self.hiddenKey)
 
         addChild(imageViewController)
         addChild(filmstripViewController)
@@ -56,11 +53,6 @@ final class ContentContainerViewController: NSViewController {
         filmstripView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(filmstripView)
 
-        // divider 最后添加，保证 z-order 高于两个面板，命中区不被盖住
-        divider = PaneDividerView()
-        divider.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(divider)
-
         filmstripHeightConstraint = filmstripView.heightAnchor.constraint(
             equalToConstant: effectiveHeight()
         )
@@ -70,29 +62,21 @@ final class ContentContainerViewController: NSViewController {
             imageView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             imageView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             imageView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            imageView.bottomAnchor.constraint(equalTo: filmstripView.topAnchor),
+            imageView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
-            divider.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            divider.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            divider.heightAnchor.constraint(equalToConstant: PaneDividerView.thickness),
-            divider.centerYAnchor.constraint(equalTo: filmstripView.topAnchor),
-
-            filmstripView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            filmstripView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            filmstripView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            // 悬浮胶片条：图像从玻璃后面透出。
+            filmstripView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Self.sideInset),
+            filmstripView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Self.sideInset),
+            filmstripView.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -Self.bottomInset),
             filmstripHeightConstraint
         ])
 
-        divider.onDrag = { [weak self] delta in
-            self?.dragFilmstrip(by: delta)
-        }
-
         filmstripView.isHidden = !isFilmstripAvailable || isFilmstripHidden
-        divider.isHidden = filmstripView.isHidden
 
         filmstripViewController.onToggleCollapse = { [weak self] in
             self?.toggleFilmstrip()
         }
+        updateOverlayInset()
     }
 
     private func effectiveHeight() -> CGFloat {
@@ -101,32 +85,32 @@ final class ContentContainerViewController: NSViewController {
         return storedHeight
     }
 
+    /// 播放条 / HUD 需要让出的底部空间。
+    private var overlayInset: CGFloat {
+        guard isFilmstripAvailable, !isFilmstripHidden else { return 0 }
+        return effectiveHeight() + Self.bottomInset + Self.overlayGap
+    }
+
+    private func updateOverlayInset() {
+        imageViewController.setBottomOverlayInset(overlayInset)
+    }
+
     private func applyHeight(animated: Bool) {
         filmstripHeightConstraint.constant = effectiveHeight()
         let hide = !isFilmstripAvailable || isFilmstripHidden
         filmstripViewController.view.isHidden = hide
-        divider.isHidden = hide
 
         guard animated else {
+            updateOverlayInset()
             view.layoutSubtreeIfNeeded()
             return
         }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.16
             context.allowsImplicitAnimation = true
+            updateOverlayInset()
             view.layoutSubtreeIfNeeded()
         }
-    }
-
-    private func dragFilmstrip(by delta: CGFloat) {
-        guard isFilmstripAvailable, !isFilmstripHidden, !isFilmstripCollapsed else { return }
-        let maxHeight = view.bounds.height - Self.minImageHeight
-        guard maxHeight > Self.minFilmstripHeight else { return }
-        let target = min(max(storedHeight + delta, Self.minFilmstripHeight), maxHeight)
-        guard abs(target - storedHeight) > 0.5 else { return }
-        storedHeight = target
-        filmstripHeightConstraint.constant = target
-        UserDefaults.standard.set(Double(target), forKey: Self.heightKey)
     }
 
     /// 目录没有直接图片时隐藏胶片条，有图片时按上次状态恢复。
@@ -142,34 +126,6 @@ final class ContentContainerViewController: NSViewController {
         filmstripViewController.setCollapsed(isFilmstripCollapsed)
         applyHeight(animated: true)
     }
-
-    #if DEBUG
-    func debugDragFilmstrip(by delta: CGFloat) { dragFilmstrip(by: delta) }
-
-    func debugRealDrag(by delta: CGFloat) {
-        guard let window = view.window else { return }
-        let center = view.convert(NSPoint(x: divider.frame.midX, y: divider.frame.midY), to: nil)
-        let endY = center.y + delta
-        guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: center,
-                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil,
-                eventNumber: 1, clickCount: 1, pressure: 1),
-              let drag = NSEvent.mouseEvent(with: .leftMouseDragged,
-                location: NSPoint(x: center.x, y: endY), modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime + 0.05,
-                windowNumber: window.windowNumber, context: nil,
-                eventNumber: 2, clickCount: 1, pressure: 1),
-              let up = NSEvent.mouseEvent(with: .leftMouseUp,
-                location: NSPoint(x: center.x, y: endY), modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime + 0.1,
-                windowNumber: window.windowNumber, context: nil,
-                eventNumber: 3, clickCount: 1, pressure: 0)
-        else { return }
-        NSApp.postEvent(up, atStart: true)
-        NSApp.postEvent(drag, atStart: true)
-        window.sendEvent(down)
-    }
-    #endif
 
     func setFilmstripHidden(_ hidden: Bool) {
         guard isFilmstripHidden != hidden else { return }

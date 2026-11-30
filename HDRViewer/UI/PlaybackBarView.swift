@@ -33,6 +33,7 @@ final class PlaybackBarView: NSView {
         slider.target = self
         slider.action = #selector(sliderChanged)
         slider.controlSize = .small
+        slider.trackFillColor = Theme.accent
         slider.translatesAutoresizingMaskIntoConstraints = false
 
         counterLabel.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)

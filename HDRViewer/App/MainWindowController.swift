@@ -97,16 +97,15 @@ final class MainWindowController: NSWindowController {
     }
 
     #if DEBUG
-    func dragDivider(right delta: CGFloat) { mainViewController.debugDragDivider(right: delta) }
     func toggleMetaCollapse() { mainViewController.debugToggleMetadataCollapse() }
     func dragSidebarEdge(by delta: CGFloat) { mainViewController.debugDragSidebarEdge(by: delta) }
     func realDragSidebarEdge(by delta: CGFloat) { mainViewController.debugRealDragSidebarEdge(by: delta) }
+    func setFilmstripHidden(_ hidden: Bool) { mainViewController.debugSetFilmstripHidden(hidden) }
     #if DEBUG
     func setZoom(_ raw: Int) { mainViewController.debugSetZoom(raw) }
     func setBg(_ raw: Int) { mainViewController.debugSetBackground(raw) }
     func setThumb(_ raw: Int) { mainViewController.debugSetThumb(raw) }
     #endif
-    func realDragRight(by delta: CGFloat) { mainViewController.debugRealDragRight(by: delta) }
     #endif
 
     /// 把窗口内容渲染成 PNG（Metal 视图会是黑底，其余界面正常）。
