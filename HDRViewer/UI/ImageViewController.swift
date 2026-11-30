@@ -123,10 +123,13 @@ final class ImageViewController: NSViewController {
         hudBottomConstraint = hudBottom
     }
 
-    /// 浮在预览底部的胶片条需要多高，播放条与 HUD 就抬高多少。
+    /// 浮在预览底部的胶片条需要多高，播放条与 HUD 就抬高多少；
+    /// fit 模式的图像构图同样要为它让出底部空间。
     func setBottomOverlayInset(_ inset: CGFloat) {
         bottomOverlayInset = inset
+        renderer?.setBottomInset(inset)
         updateBottomInsets()
+        metalView.setNeedsDisplay(metalView.bounds)
     }
 
     /// 播放条出现时 HUD 再抬高一档；两者都叠加胶片条的悬浮高度。
@@ -150,6 +153,8 @@ final class ImageViewController: NSViewController {
         }
 
         self.renderer = renderer
+        // 容器可能在 renderer 就绪前就推过 inset（loadView 顺序），这里兜底同步一次。
+        renderer.setBottomInset(bottomOverlayInset)
         metalView.device = device
         metalView.delegate = renderer
 

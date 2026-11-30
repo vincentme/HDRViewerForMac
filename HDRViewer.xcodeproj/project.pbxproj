@@ -47,6 +47,7 @@
 		69E021B138E46FCFA497D886 /* MetadataSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3EAD17CD0E0462962ABD955 /* MetadataSummary.swift */; };
 		7106B95947C8FC62B023CBCE /* GlassSurfaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E847D95A83E21903637610C5 /* GlassSurfaceView.swift */; };
 		749215CD7390F78E76AD4E63 /* HeadroomEstimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CD4A3EB222FAB9711B16001 /* HeadroomEstimator.swift */; };
+		765A8CC11ABE9B33A5D264B0 /* ImageRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31809D2847CEA5715014CEFF /* ImageRenderer.swift */; };
 		7780308E35616322CA1BD79D /* ImageOutlineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E6ADF80790C3D6F46E9FAFF /* ImageOutlineView.swift */; };
 		7C1F31082148CE977FCACCB2 /* JXLImageDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93FC291D66D55CBBF7E0A3BD /* JXLImageDecoder.swift */; };
 		8128C33EE7E961EB4FAF3CD5 /* MetadataPanelViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A34D54EFDD0B66A7447CC8D1 /* MetadataPanelViewController.swift */; };
@@ -67,6 +68,7 @@
 		A5A5CBAB54320BCC19105D61 /* GainMapFusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DFBEEF234E9A6B0AEAE4C39 /* GainMapFusion.swift */; };
 		A6FCA3E78D5174F6FEE0A719 /* BrowserNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E16BC5FBEA99D09A1587FBD /* BrowserNode.swift */; };
 		A7DF1C9EBFC9E553A41FBECC /* GainMapFusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DFBEEF234E9A6B0AEAE4C39 /* GainMapFusion.swift */; };
+		B08B6AB2ED615F84A87CA372 /* ImageRendererFitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4135F07AAC0D99AFD57C0377 /* ImageRendererFitTests.swift */; };
 		B0AECD7963BDAD7F371C267E /* RawImageDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A6D6E045F8C6FA3504BE787 /* RawImageDecoder.swift */; };
 		B4C82DFA06E7BCABD18B5BE8 /* ThumbnailProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B0F05B04B16068B5C0E0D35 /* ThumbnailProvider.swift */; };
 		B6C794AEA0624332003871A6 /* BrowserViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28F84707992772D462BE7443 /* BrowserViewController.swift */; };
@@ -112,6 +114,7 @@
 		33500D7F1E512D70D89B3D36 /* ContentContainerViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentContainerViewController.swift; sourceTree = "<group>"; };
 		3761E06A91C26BBE26220111 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		38D3082C01F3A5B227583C5D /* HDRViewer.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HDRViewer.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4135F07AAC0D99AFD57C0377 /* ImageRendererFitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageRendererFitTests.swift; sourceTree = "<group>"; };
 		44D7D7616167E28E63DA7DB8 /* HeadroomMeterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeadroomMeterView.swift; sourceTree = "<group>"; };
 		4B0F05B04B16068B5C0E0D35 /* ThumbnailProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailProvider.swift; sourceTree = "<group>"; };
 		5A6D6E045F8C6FA3504BE787 /* RawImageDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RawImageDecoder.swift; sourceTree = "<group>"; };
@@ -185,6 +188,7 @@
 				6CB944816E252B6F699233E3 /* FolderMemoryTests.swift */,
 				FAEE1AE3EEF26F7ECD4F5C29 /* GainMapFusionTests.swift */,
 				1F45124088488CA5D43BF65F /* HDRViewerTests-Bridging-Header.h */,
+				4135F07AAC0D99AFD57C0377 /* ImageRendererFitTests.swift */,
 				05254E2FF2A2DD110890207F /* MetadataSummaryTests.swift */,
 				B462A9949E0B168C5DF763F1 /* ToneMappingMatrixTests.swift */,
 				427A99F364A7FF0CBA3C4910 /* Support */,
@@ -456,6 +460,8 @@
 				D91A44E304ED82472A6FAA3A /* ImageItem.swift in Sources */,
 				66D468DBF2E0D826180D5BEA /* ImageMetadata.swift in Sources */,
 				4AE3FD3FD6C940D64C4E8818 /* ImageOutlineView.swift in Sources */,
+				765A8CC11ABE9B33A5D264B0 /* ImageRenderer.swift in Sources */,
+				B08B6AB2ED615F84A87CA372 /* ImageRendererFitTests.swift in Sources */,
 				3EC191DEDE2CB0E1541760E7 /* JXLImageDecoder.swift in Sources */,
 				919A4B29049FDF1EF5C79D82 /* Localization.swift in Sources */,
 				DBCCC022E113C4EFE1C9B4BF /* MetadataSummary.swift in Sources */,

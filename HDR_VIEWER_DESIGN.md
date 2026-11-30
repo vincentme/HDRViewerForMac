@@ -1587,9 +1587,11 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 | Release 版忽略命令行目录 | 打开目录的逻辑被 `#if DEBUG` 包住，打包后无法脚本化验收 | 放开到所有配置，并补 `application(_:open:)` 支持 `open -a` 与拖拽到 Dock |
 | float 容器的 headroom 被压成 1 | EXR / Radiance / float TIFF 的 `contentHeadroom` 为 0，取 `max(0, 1.0)` 后 HUD 显示 1.0、渲染器也不做 tone mapping，4× 高光直接顶到 EDR 上限 | 新增 `HeadroomEstimator`：float 容器且 headroom ≤ 1 时用 `CIAreaMaximum` 统计峰值通道（转成线性 BT.2020 后取值），按文件路径缓存，上限 64 |
 | 目录树点击后高亮有时不出现 | `selectionHighlightStyle = .none` 时 AppKit 不传播 emphasis（窗口 key）变化、也不保证失效选中行视图：启动/FolderWatcher 重建在窗口未激活时选中一行，行按失焦档（55% alpha，浅色下近不可见）绘制后不再更新；点击已选中行也完全不重绘 | `SidebarRowView` 绘制时直接读 `window.isKeyWindow`（不信任行视图自带的 `isEmphasized` 旧值）；失焦用中性灰 `Theme.selectionFillInactive`、聚焦用全强度 `selectionFill`；窗口 `didBecomeKey`/`didResignKey` 通知异步一拍 `enumerateAvailableRowViews` 失效可见行；`outlineViewSelectionDidChange` 也显式失效可见行；外观切换时行自行 `needsDisplay`。顺带修正浅色模式选中行文字对比度（浅蓝底保留深字，不再误用 emphasized 白字） |
+| 胶片条悬浮胶囊挡住竖图底部 | 预览画布铺满整个右侧区域，fit 模式按整窗构图，悬浮胶片条（112pt + 底部 16pt）正好盖住竖图的底边 | `ImageRenderer` 新增 `bottomInset`：fit 模式把图像完整放进「去掉胶片条后的可见区域」并在其中居中（`fitMapping` 纯函数，NDC 上移半个 inset；inset 为 0 时与旧整窗公式逐项一致）；fill / 1:1 / 缩放平移保持整窗构图；胶片条隐藏、折叠或当前目录无图时 inset 自动归零。`fitMapping` 数值与离线渲染几何（真实 shader 读回像素）均有单元测试 |
 
 ### 15.4 当前限制
 
+- **预览构图**：fit 模式把图像完整放进胶片条上方的可见区域（底部安全边随胶片条隐藏/折叠/无图自动归零）；fill 与 1:1 仍按整窗构图——裁切与自由平移语义下，图像内容经过胶片条下方属预期行为。
 - **格式覆盖**：JXL、RAW（`CIRAWFilter`）、Ultra HDR JPEG、EXR、Radiance、JPEG 2000 已接入；DPX/Cineon、PFM、DICOM、FITS 等仍未接入。Ultra HDR 的 HEIF/AVIF 容器仍走 ImageIO。
 - **界面（第 2 期）**：「上次那张」只在本次运行内记忆，退出后丢失；树徽标只显示本目录张数，含子目录总数仅用于胶片条空状态；只有子目录的目录胶片条为空；键盘焦点仍需点击切换（目录树 ↔ 胶片条），统一焦点模型在第 4 期。
 - **EXIF**：只有 ImageIO 路径（JPEG/HEIC/TIFF/WebP/AVIF 等）能取到 EXIF；JXL、RAW、Ultra HDR 走各自解码器，目前不解析拍摄参数。快门时间按 `1/N s` 取整，低于 1 秒的长曝光按小数显示。

@@ -13,6 +13,8 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
     private var zoom: CGFloat = 1.0
     private var panOffset: CGPoint = .zero
     private var zoomMode: ViewPreferences.ZoomMode = .fit
+    /// 底部悬浮层（胶片条）的高度，视图坐标；fit 模式构图时为它让位。
+    private var bottomInset: CGFloat = 0
     #if DEBUG
     private var didLogFirstDraw = false
     private var didLogFirstTextureDraw = false
@@ -45,6 +47,11 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
         zoomMode = mode
         zoom = 1.0
         panOffset = .zero
+    }
+
+    /// 底部悬浮层高度变化时调用；draw 每帧重算 fit，无需额外失效逻辑。
+    func setBottomInset(_ inset: CGFloat) {
+        bottomInset = max(inset, 0)
     }
 
     func zoom(by factor: CGFloat) {
@@ -150,6 +157,7 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
             let drawableSize = view.drawableSize
             let viewSize = view.bounds.size
             var fitScale = SIMD2<Float>(1, 1)
+            var fitVerticalShift: Float = 0
 
             if drawableSize.width > 0, drawableSize.height > 0,
                imageSize.width > 0, imageSize.height > 0 {
@@ -158,12 +166,21 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
 
                 switch zoomMode {
                 case .fit:
-                    // 完整放入窗口，较短的一边留边
-                    if imageAspect > viewAspect {
-                        fitScale.y = viewAspect / imageAspect
+                    // 完整放进「去掉底部胶片条后的可见区域」；inset 为 0 时
+                    // 与整窗适配一致。inset 从视图坐标换算成 drawable 像素。
+                    let insetPixels: Float
+                    if bottomInset > 0, viewSize.height > 0 {
+                        insetPixels = Float(bottomInset * drawableSize.height / viewSize.height)
                     } else {
-                        fitScale.x = imageAspect / viewAspect
+                        insetPixels = 0
                     }
+                    let mapping = Self.fitMapping(
+                        imageSize: imageSize,
+                        drawableSize: drawableSize,
+                        bottomInsetPixels: insetPixels
+                    )
+                    fitScale = mapping.scale
+                    fitVerticalShift = mapping.ndcShift
                 case .fill:
                     // 铺满窗口：短边方向放大到裁切，长边方向保持 1
                     // 图更宽 → 高度方向需要放大 imageAspect/viewAspect 倍
@@ -185,6 +202,8 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
                 viewSize.width > 0 ? Float(panOffset.x / viewSize.width * 2.0) : 0,
                 viewSize.height > 0 ? Float(panOffset.y / viewSize.height * 2.0) : 0
             )
+            // fit 模式把图像中心从整窗中心上移半个 inset（fill/actual 不偏移）
+            offset.y += fitVerticalShift
         }
 
         toneMap.encode(
@@ -200,6 +219,37 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
 
         commandBuffer.present(drawable)
         commandBuffer.commit()
+    }
+
+    /// fit 模式的构图数学：把图像完整放进「去掉底部悬浮层后的可见区域」。
+    ///
+    /// 返回相对整个 drawable 的缩放，以及把图像中心从整窗中心上移
+    /// 半个 inset 的 NDC 垂直偏移。`bottomInsetPixels` 为 0 时与旧的
+    /// 整窗适配公式完全一致。
+    static func fitMapping(
+        imageSize: CGSize,
+        drawableSize: CGSize,
+        bottomInsetPixels: Float
+    ) -> (scale: SIMD2<Float>, ndcShift: Float) {
+        let width = Float(drawableSize.width)
+        let height = Float(drawableSize.height)
+        guard width > 0, height > 0, imageSize.width > 0, imageSize.height > 0,
+              height - bottomInsetPixels > 0
+        else { return (SIMD2(1, 1), 0) }
+
+        let imageAspect = Float(imageSize.width / imageSize.height)
+        let effectiveHeight = height - bottomInsetPixels
+        let effectiveAspect = width / effectiveHeight
+
+        if imageAspect > effectiveAspect {
+            // 图比可见区「更高」：宽度铺满，绘制高 = 宽/宽高比 ≤ 可见区高
+            return (SIMD2(1, width / (imageAspect * height)), bottomInsetPixels / height)
+        }
+        // 图比可见区「更矮」：高度铺满可见区，宽度按宽高比收缩
+        return (
+            SIMD2(effectiveHeight * imageAspect / width, effectiveHeight / height),
+            bottomInsetPixels / height
+        )
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
