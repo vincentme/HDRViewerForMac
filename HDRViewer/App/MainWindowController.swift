@@ -3,7 +3,6 @@ import AppKit
 final class MainWindowController: NSWindowController {
     private let mainViewController = MainViewController()
     private let recentMenu = NSMenu()
-    private let titleLabel = NSTextField(labelWithString: "HDR Viewer")
     private var zenKeyMonitor: Any?
 
     /// 胶片条开关按钮；状态变化时换图标与提示文字。
@@ -443,19 +442,20 @@ private extension NSToolbarItem.Identifier {
     static let inspectorToggle = NSToolbarItem.Identifier("HDRViewer.toolbar.inspector")
     static let filmstripToggle = NSToolbarItem.Identifier("HDRViewer.toolbar.filmstrip")
     static let zoomMode = NSToolbarItem.Identifier("HDRViewer.toolbar.zoom")
+    /// −/+ 自由缩放按钮组（NSToolbarItemGroup 渲染成一体）。
+    static let zoomStepper = NSToolbarItem.Identifier("HDRViewer.toolbar.zoomstepper")
     static let zoomOut = NSToolbarItem.Identifier("HDRViewer.toolbar.zoomout")
     static let zoomIn = NSToolbarItem.Identifier("HDRViewer.toolbar.zoomin")
-    static let title = NSToolbarItem.Identifier("HDRViewer.toolbar.title")
 }
 
 extension MainWindowController: NSToolbarDelegate {
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         // 刷新不在工具栏：自动刷新（FSEvents 增量）是主路径，兜底用「文件 → 刷新 ⌘R」。
-        [.sidebarToggle, .sidebarTrackingSeparator, .openFolder, .recentFolders, .title, .flexibleSpace, .space, .status, .zoomMode, .zoomOut, .zoomIn, .filmstripToggle, .hudToggle, .inspectorToggle]
+        [.sidebarToggle, .sidebarTrackingSeparator, .openFolder, .recentFolders, .flexibleSpace, .status, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle]
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.sidebarTrackingSeparator, .sidebarToggle, .openFolder, .recentFolders, .flexibleSpace, .title, .flexibleSpace, .status, .zoomMode, .zoomOut, .zoomIn, .filmstripToggle, .hudToggle, .inspectorToggle]
+        [.sidebarTrackingSeparator, .sidebarToggle, .openFolder, .recentFolders, .flexibleSpace, .status, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle]
     }
 
     func toolbar(
@@ -474,16 +474,26 @@ extension MainWindowController: NSToolbarDelegate {
                 itemIdentifier, symbol: "folder",
                 label: L10n.t("打开文件夹", "Open Folder"), action: #selector(openFolder(_:))
             )
-        case .zoomOut:
-            return symbolItem(
-                itemIdentifier, symbol: "minus.magnifyingglass",
-                label: L10n.t("缩小", "Zoom Out"), action: #selector(zoomOutAction(_:))
-            )
-        case .zoomIn:
-            return symbolItem(
-                itemIdentifier, symbol: "plus.magnifyingglass",
-                label: L10n.t("放大", "Zoom In"), action: #selector(zoomInAction(_:))
-            )
+        case .zoomStepper:
+            // −/+ 合成一个分段组，与缩放模式分段控件构成明确的「缩放簇」。
+            let minus = NSToolbarItem(itemIdentifier: .zoomOut)
+            minus.image = NSImage(systemSymbolName: "minus.magnifyingglass", accessibilityDescription: L10n.t("缩小", "Zoom Out"))
+            minus.label = L10n.t("缩小", "Zoom Out")
+            minus.target = self
+            minus.action = #selector(zoomOutAction(_:))
+            minus.isBordered = true
+            let plus = NSToolbarItem(itemIdentifier: .zoomIn)
+            plus.image = NSImage(systemSymbolName: "plus.magnifyingglass", accessibilityDescription: L10n.t("放大", "Zoom In"))
+            plus.label = L10n.t("放大", "Zoom In")
+            plus.target = self
+            plus.action = #selector(zoomInAction(_:))
+            plus.isBordered = true
+            let group = NSToolbarItemGroup(itemIdentifier: itemIdentifier)
+            group.subitems = [minus, plus]
+            group.label = L10n.t("缩放", "Zoom")
+            group.paletteLabel = L10n.t("缩放", "Zoom")
+            group.toolTip = L10n.t("自由缩放（⌘+ / ⌘−）", "Free zoom (⌘+ / ⌘−)")
+            return group
         case .inspectorToggle:
             return symbolItem(
                 itemIdentifier, symbol: "sidebar.trailing",
@@ -508,8 +518,9 @@ extension MainWindowController: NSToolbarDelegate {
             item.view = mainViewController.statusToolbarView
             return item
         case .hudToggle:
+            // 柱状图：HUD 是图像上的数据浮层；与胶片条的底带矩形剪影区分开。
             return symbolItem(
-                itemIdentifier, symbol: "rectangle.bottomhalf.filled",
+                itemIdentifier, symbol: "chart.bar.fill",
                 label: "HUD", action: #selector(toggleDebugInfo(_:))
             )
         case .filmstripToggle:
@@ -528,33 +539,9 @@ extension MainWindowController: NSToolbarDelegate {
             item.view = zoomModeControl
             item.visibilityPriority = .high
             return item
-        case .title:
-            return titleToolbarItem()
         default:
             return nil
         }
-    }
-
-    private func titleToolbarItem() -> NSToolbarItem {
-        let item = NSToolbarItem(itemIdentifier: .title)
-        item.label = "HDR Viewer"
-        item.paletteLabel = "HDR Viewer"
-
-        titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
-        titleLabel.alignment = .center
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        let container = NSView()
-        container.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(titleLabel)
-        NSLayoutConstraint.activate([
-            titleLabel.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 10),
-            titleLabel.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -10),
-            titleLabel.centerYAnchor.constraint(equalTo: container.centerYAnchor),
-            container.heightAnchor.constraint(equalToConstant: 24)
-        ])
-        item.view = container
-        return item
     }
 
     private func symbolItem(
@@ -582,7 +569,6 @@ extension MainWindowController: NSToolbarDelegate {
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = false
         toolbar.autosavesConfiguration = false
-        toolbar.centeredItemIdentifiers = [.title]
         recentMenu.delegate = self
         return toolbar
     }
