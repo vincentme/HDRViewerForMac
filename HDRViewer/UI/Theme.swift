@@ -55,6 +55,13 @@ enum Theme {
         light: NSColor(srgbRed: 0.82, green: 0.89, blue: 0.99, alpha: 1)
     )
 
+    /// 侧栏行失焦（窗口非 key）的选中底色：中性灰，与系统 source list 的
+    /// 失焦选中一致；比压暗 accent 更可靠，两种外观下都保持可感知。
+    static let selectionFillInactive = dynamic(
+        dark: NSColor.white.withAlphaComponent(0.14),
+        light: NSColor.black.withAlphaComponent(0.10)
+    )
+
     static let thumbnailFill = dynamic(
         dark: NSColor.white.withAlphaComponent(0.045),
         light: NSColor.black.withAlphaComponent(0.05)

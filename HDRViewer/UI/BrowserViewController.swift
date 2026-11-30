@@ -27,6 +27,7 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
     private let searchField = NSSearchField()
     private var searchWorkItem: DispatchWorkItem?
     private var suppressSelectionCallback = false
+    private var windowKeyObservers: [NSObjectProtocol] = []
 
     private let emptyTitleLabel = NSTextField(labelWithString: L10n.t("打开一个文件夹开始", "Open a folder to begin"))
     private let emptySubtitleLabel = NSTextField(labelWithString: L10n.t(
@@ -53,6 +54,10 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
             width: width,
             height: max(outlineView.frame.height, scrollView.contentView.bounds.height)
         )
+    }
+
+    deinit {
+        windowKeyObservers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
     override func loadView() {
@@ -194,6 +199,18 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
             emptyStateStack.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -20)
         ])
 
+        // selectionHighlightStyle = .none 时 AppKit 不随窗口 key 变化重绘行，
+        // 这里监听 key 通知异步失效可见行；行绘制自己读 window.isKeyWindow，
+        // 不依赖 AppKit 的 emphasis 簿记。
+        let notificationCenter = NotificationCenter.default
+        for keyName in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            windowKeyObservers.append(notificationCenter.addObserver(
+                forName: keyName, object: nil, queue: .main
+            ) { [weak self] _ in
+                self?.refreshRowHighlights()
+            })
+        }
+
         showEmptyState(
             title: L10n.t("打开一个文件夹开始", "Open a folder to begin"),
             subtitle: L10n.t("支持 HEIC、AVIF、JXL、RAW、Ultra HDR 等格式", "Supports HEIC, AVIF, JXL, RAW, Ultra HDR, and more")
@@ -292,6 +309,19 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
 
     func focus() {
         view.window?.makeFirstResponder(outlineView)
+    }
+
+    /// 窗口 key 状态变化后重绘可见行（失焦换中性灰、聚焦换回主题色）。
+    ///
+    /// 异步一拍执行：等窗口完成 key 切换再失效；行绘制直接读
+    /// `window.isKeyWindow`，即使早于 AppKit 的 emphasis 更新也是对的。
+    private func refreshRowHighlights() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.view.window != nil else { return }
+            self.outlineView.enumerateAvailableRowViews { row, _ in
+                row.needsDisplay = true
+            }
+        }
     }
 
     /// 选中指定目录（用于菜单或外部恢复）。
@@ -505,6 +535,12 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
     }
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
+        // selectionHighlightStyle = .none 时 AppKit 不保证失效选中行视图，
+        // 显式重绘可见行，避免点击后高亮残留在旧行 / 不出现在新行。
+        outlineView.enumerateAvailableRowViews { row, _ in
+            row.needsDisplay = true
+        }
+
         // 兜底：任何路径（包括程序化设置）留下多选时，收敛到最后一行。
         if outlineView.selectedRowIndexes.count > 1, let keep = outlineView.selectedRowIndexes.last {
             suppressSelectionCallback = true
@@ -543,27 +579,37 @@ extension BrowserViewController: NSSearchFieldDelegate {
     }
 }
 
-/// 侧边栏行：失焦时用系统灰色选中，避免默认样式在 source list 下画成黑底。
+/// 侧边栏行：选中态自绘内嵌圆角，不依赖系统 accent。
+///
+/// emphasis 在绘制时直接读窗口 key 状态：`selectionHighlightStyle = .none` 下
+/// AppKit 不传播 emphasis 变化，行视图自带的 `isEmphasized` 可能是任意旧值，
+/// 不能作为绘制依据。窗口 key 变化由 `BrowserViewController` 监听通知后
+/// 异步失效可见行，两者配合才没有残影。
 private final class SidebarRowView: NSTableRowView {
     override var interiorBackgroundStyle: NSView.BackgroundStyle {
-        isSelected && isEmphasized ? .emphasized : .normal
+        // 深色模式蓝底白字；浅色模式浅蓝底保留深色文字（Theme 的设计意图）。
+        guard isSelected else { return .normal }
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return isDark ? .emphasized : .normal
     }
 
     override func drawBackground(in dirtyRect: NSRect) {
-        // 行背景交给侧边栏底色；选中态自己画成内嵌圆角，不依赖系统 accent。
+        // 行背景交给侧边栏底色；选中态画成内嵌圆角，失焦换成中性灰。
         guard isSelected else { return }
         let rect = bounds.insetBy(dx: 6, dy: 2)
         guard rect.width > 0 else { return }
-        let path = NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7)
-        let color = isEmphasized
-            ? Theme.selectionFill
-            : Theme.selectionFill.withAlphaComponent(0.55)
-        color.setFill()
-        path.fill()
+        let emphasized = window?.isKeyWindow ?? false
+        (emphasized ? Theme.selectionFill : Theme.selectionFillInactive).setFill()
+        NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill()
     }
 
     override func drawSelection(in dirtyRect: NSRect) {
         // 选中态已在 drawBackground 绘制。
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 }
 
