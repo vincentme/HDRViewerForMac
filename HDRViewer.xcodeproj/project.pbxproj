@@ -41,7 +41,9 @@
 		41704D70E2AFBD288A12AA9B /* GridLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = A652405EFCCD6274E6F7331B /* GridLayout.swift */; };
 		4186BFA1D809BE1BA9E44C49 /* AnimationDecodeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 953A4D9A7884D23E4DEBA10B /* AnimationDecodeTests.swift */; };
 		42F7A651E7A112272D67343A /* ExifSummaryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AEC41867670D0120B5D5A045 /* ExifSummaryTests.swift */; };
+		43907FE1657AA43300928C62 /* MainWindowController+Debug.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7A38EDEABD20491A87DBACD /* MainWindowController+Debug.swift */; };
 		4772BDEFDE7B3BE97591590B /* HeadroomMeterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44D7D7616167E28E63DA7DB8 /* HeadroomMeterView.swift */; };
+		4A33703C4E0D58828ECA3D71 /* MainWindowController+MenuValidation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 780873D0597001932AA33F16 /* MainWindowController+MenuValidation.swift */; };
 		4A4374292A57A49888BACA82 /* BrowserNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E16BC5FBEA99D09A1587FBD /* BrowserNode.swift */; };
 		4AE3FD3FD6C940D64C4E8818 /* ImageOutlineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E6ADF80790C3D6F46E9FAFF /* ImageOutlineView.swift */; };
 		4F7A778E1D14C0505B85040D /* ViewPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AF9A6A4A0A7D642FB68950B /* ViewPreferences.swift */; };
@@ -119,6 +121,7 @@
 		F46934472CC693FDA2939A22 /* AnimationPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D90EE8B6B52992571A8B277C /* AnimationPlayer.swift */; };
 		F90E554DB4A3C9D9EC87938C /* BrowserFolderSelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA51ED3DEFE66BE23EF7742D /* BrowserFolderSelectionTests.swift */; };
 		FDCBB629F7E72F2BC3ECB35D /* KeyCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93DB3EB4CB5B3A5837CE2EED /* KeyCode.swift */; };
+		FEEC8BD51B0B24741AAED87D /* MainWindowController+Toolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70A51A1C6A0000783C85A87B /* MainWindowController+Toolbar.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -160,7 +163,9 @@
 		6CB944816E252B6F699233E3 /* FolderMemoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderMemoryTests.swift; sourceTree = "<group>"; };
 		6E16BC5FBEA99D09A1587FBD /* BrowserNode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserNode.swift; sourceTree = "<group>"; };
 		708A3038EB9033AB9CF11E4F /* HDRViewer-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "HDRViewer-Bridging-Header.h"; sourceTree = "<group>"; };
+		70A51A1C6A0000783C85A87B /* MainWindowController+Toolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainWindowController+Toolbar.swift"; sourceTree = "<group>"; };
 		7589590145A4D56A1DF3CF1A /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		780873D0597001932AA33F16 /* MainWindowController+MenuValidation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainWindowController+MenuValidation.swift"; sourceTree = "<group>"; };
 		799CD4DEB5CFBA5F18548B26 /* TestAssetFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestAssetFactory.swift; sourceTree = "<group>"; };
 		7AC7EC3F2622B6458AC24EB0 /* ImageIdentityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageIdentityTests.swift; sourceTree = "<group>"; };
 		7C362AFA1ECE6F38941065AD /* DecodeCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecodeCoordinator.swift; sourceTree = "<group>"; };
@@ -176,6 +181,7 @@
 		A34D54EFDD0B66A7447CC8D1 /* MetadataPanelViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataPanelViewController.swift; sourceTree = "<group>"; };
 		A3EAD17CD0E0462962ABD955 /* MetadataSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetadataSummary.swift; sourceTree = "<group>"; };
 		A652405EFCCD6274E6F7331B /* GridLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GridLayout.swift; sourceTree = "<group>"; };
+		A7A38EDEABD20491A87DBACD /* MainWindowController+Debug.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MainWindowController+Debug.swift"; sourceTree = "<group>"; };
 		AA6D49C73A19460BE9A24102 /* ImageBackdropView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageBackdropView.swift; sourceTree = "<group>"; };
 		ACA375B506721D8F0E9D1E5C /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		AE7A365213CE47C2A3380FA4 /* Localization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Localization.swift; sourceTree = "<group>"; };
@@ -207,6 +213,14 @@
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
+		071272CB577546EA1AC7D1FA /* Debug */ = {
+			isa = PBXGroup;
+			children = (
+				A7A38EDEABD20491A87DBACD /* MainWindowController+Debug.swift */,
+			);
+			path = Debug;
+			sourceTree = "<group>";
+		};
 		427A99F364A7FF0CBA3C4910 /* Support */ = {
 			isa = PBXGroup;
 			children = (
@@ -350,6 +364,8 @@
 				7589590145A4D56A1DF3CF1A /* AppDelegate.swift */,
 				3761E06A91C26BBE26220111 /* main.swift */,
 				1C3DB19D201058AD20CD1D6E /* MainWindowController.swift */,
+				780873D0597001932AA33F16 /* MainWindowController+MenuValidation.swift */,
+				70A51A1C6A0000783C85A87B /* MainWindowController+Toolbar.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -359,6 +375,7 @@
 			children = (
 				708A3038EB9033AB9CF11E4F /* HDRViewer-Bridging-Header.h */,
 				DAFA07AAE447DE95519CF4E4 /* App */,
+				071272CB577546EA1AC7D1FA /* Debug */,
 				761EFF9AC0E0EC31C2C9A3BA /* Model */,
 				A8E9FBF03CC894D4EA1BE661 /* Rendering */,
 				8EC1E9EA2B90851BB5DFA052 /* Services */,
@@ -592,6 +609,9 @@
 				15BCC9CEF7159AD5D67DB78E /* Localization.swift in Sources */,
 				ED15251CAA97B1CC76B257E6 /* MainSplitViewController.swift in Sources */,
 				A140D7DB67E2BB999879941B /* MainViewController.swift in Sources */,
+				43907FE1657AA43300928C62 /* MainWindowController+Debug.swift in Sources */,
+				4A33703C4E0D58828ECA3D71 /* MainWindowController+MenuValidation.swift in Sources */,
+				FEEC8BD51B0B24741AAED87D /* MainWindowController+Toolbar.swift in Sources */,
 				8AB380BAFD620672CAE5DC01 /* MainWindowController.swift in Sources */,
 				BB71C7DAA22B31A6C28F4AEF /* MetadataHUDView.swift in Sources */,
 				8128C33EE7E961EB4FAF3CD5 /* MetadataPanelViewController.swift in Sources */,
