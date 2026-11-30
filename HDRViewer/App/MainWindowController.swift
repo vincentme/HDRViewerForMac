@@ -7,20 +7,53 @@ final class MainWindowController: NSWindowController {
 
     /// 胶片条开关按钮；状态变化时换图标与提示文字。
     private weak var filmstripToolbarItem: NSToolbarItem?
-    /// 缩放适配分段控件；菜单 / 快捷键切换时同步选中段。
-    private lazy var zoomModeControl: NSSegmentedControl = {
+
+    /// 缩放簇（单胶囊五段）：适应 / 1:1 / 填充 为持久选中段，
+    /// −/+ 为自由缩放动作（点击后立即恢复当前模式段的高亮）。
+    /// macOS 26 工具栏相邻项各自渲染成圆胶囊，真分组只能靠分段控件。
+    private lazy var zoomClusterControl: NSSegmentedControl = {
         let control = NSSegmentedControl(
             labels: [
                 L10n.t("适应", "Fit"),
                 L10n.t("1:1", "1:1"),
-                L10n.t("填充", "Fill")
+                L10n.t("填充", "Fill"),
+                "",  // −
+                ""   // +
             ],
             trackingMode: .selectOne,
             target: self,
-            action: #selector(zoomSegmentChanged(_:))
+            action: #selector(zoomClusterChanged(_:))
         )
         control.selectedSegment = ViewPreferences.zoomMode.rawValue
         control.font = .systemFont(ofSize: 11)
+        control.setImage(
+            NSImage(systemSymbolName: "minus.magnifyingglass", accessibilityDescription: L10n.t("缩小", "Zoom Out")),
+            forSegment: 3
+        )
+        control.setImage(
+            NSImage(systemSymbolName: "plus.magnifyingglass", accessibilityDescription: L10n.t("放大", "Zoom In")),
+            forSegment: 4
+        )
+        control.setWidth(28, forSegment: 3)
+        control.setWidth(28, forSegment: 4)
+        return control
+    }()
+
+    /// 打开簇（单胶囊两段）：📁 打开文件夹动作，🕐 显示最近菜单。
+    private lazy var openClusterControl: NSSegmentedControl = {
+        let control = NSSegmentedControl(
+            images: [
+                NSImage(systemSymbolName: "folder", accessibilityDescription: L10n.t("打开文件夹", "Open Folder"))!,
+                NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: L10n.t("最近", "Recent"))!
+            ],
+            trackingMode: .momentary,
+            target: self,
+            action: #selector(openClusterChanged(_:))
+        )
+        control.setWidth(30, forSegment: 0)
+        control.setWidth(30, forSegment: 1)
+        control.setShowsMenuIndicator(true, forSegment: 1)
+        control.setMenu(recentMenu, forSegment: 1)
         return control
     }()
 
@@ -43,7 +76,7 @@ final class MainWindowController: NSWindowController {
         // 工具栏状态同步：缩放模式 / 胶片条可见性变化（菜单、快捷键、禅模式、
         // 目录切换都汇聚到这两条路径）实时反映到工具栏控件上。
         mainViewController.onZoomModeChange = { [weak self] mode in
-            self?.zoomModeControl.selectedSegment = mode.rawValue
+            self?.zoomClusterControl.selectedSegment = mode.rawValue
         }
         mainViewController.onFilmstripStateChange = { [weak self] in
             self?.updateFilmstripToggleItem()
@@ -250,6 +283,14 @@ final class MainWindowController: NSWindowController {
         mainViewController.debugSearch(query)
     }
 
+    /// 调试用：弹出最近菜单验证内容与挂接（popUp 阻塞在菜单跟踪直到关闭）。
+    func debugOpenRecentMenu() {
+        mainViewController.rebuildRecentMenu(into: recentMenu)
+        let titles = recentMenu.items.map { $0.title.isEmpty ? "(空)" : $0.title }
+        NSLog("[HDRViewer] recent menu items=\(recentMenu.items.count) \(titles)")
+        recentMenu.popUp(positioning: nil, at: NSPoint(x: 500, y: 500), in: nil)
+    }
+
     func debugToggleSection(_ title: String) {
         mainViewController.debugToggleSection(title)
     }
@@ -339,9 +380,25 @@ final class MainWindowController: NSWindowController {
         updateFilmstripToggleItem()
     }
 
-    @objc func zoomSegmentChanged(_ sender: NSSegmentedControl) {
-        guard let mode = ViewPreferences.ZoomMode(rawValue: sender.selectedSegment) else { return }
-        mainViewController.setZoomMode(mode)
+    @objc func zoomClusterChanged(_ sender: NSSegmentedControl) {
+        switch sender.selectedSegment {
+        case 0: mainViewController.setZoomMode(.fit)
+        case 1: mainViewController.setZoomMode(.actual)
+        case 2: mainViewController.setZoomMode(.fill)
+        case 3: mainViewController.zoomOut()
+        case 4: mainViewController.zoomIn()
+        default: break
+        }
+        // −/+ 是动作段：点击后恢复当前模式段的高亮，不让动作段停留选中态。
+        if sender.selectedSegment >= 3 {
+            sender.selectedSegment = ViewPreferences.zoomMode.rawValue
+        }
+    }
+
+    @objc func openClusterChanged(_ sender: NSSegmentedControl) {
+        // 段 1（最近）由分段控件自带的菜单接管，这里只处理打开动作。
+        guard sender.selectedSegment == 0 else { return }
+        mainViewController.openFolder(nil)
     }
 
     /// 按胶片条当前状态换图标与提示；目录没有直接图片时整条禁用。
@@ -435,6 +492,7 @@ extension MainWindowController: NSMenuItemValidation {
 
 private extension NSToolbarItem.Identifier {
     static let sidebarToggle = NSToolbarItem.Identifier("HDRViewer.toolbar.sidebar")
+    static let openGroup = NSToolbarItem.Identifier("HDRViewer.toolbar.opengroup")
     static let openFolder = NSToolbarItem.Identifier("HDRViewer.toolbar.open")
     static let recentFolders = NSToolbarItem.Identifier("HDRViewer.toolbar.recent")
     static let status = NSToolbarItem.Identifier("HDRViewer.toolbar.status")
@@ -451,11 +509,13 @@ private extension NSToolbarItem.Identifier {
 extension MainWindowController: NSToolbarDelegate {
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         // 刷新不在工具栏：自动刷新（FSEvents 增量）是主路径，兜底用「文件 → 刷新 ⌘R」。
-        [.sidebarToggle, .sidebarTrackingSeparator, .openFolder, .recentFolders, .flexibleSpace, .status, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle]
+        // 目录栏开关与「打开+最近」之间用 .space 断开布局；打开组用 NSToolbarItemGroup
+        // 合体（macOS 26 工具栏相邻项不会自动成组）。
+        [.sidebarToggle, .sidebarTrackingSeparator, .space, .openGroup, .flexibleSpace, .status, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle]
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.sidebarTrackingSeparator, .sidebarToggle, .openFolder, .recentFolders, .flexibleSpace, .status, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle]
+        [.sidebarTrackingSeparator, .sidebarToggle, .space, .openGroup, .flexibleSpace, .status, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle]
     }
 
     func toolbar(
@@ -469,48 +529,27 @@ extension MainWindowController: NSToolbarDelegate {
                 itemIdentifier, symbol: "sidebar.leading",
                 label: L10n.t("目录栏", "Sidebar"), action: #selector(toggleSidebar(_:))
             )
-        case .openFolder:
-            return symbolItem(
-                itemIdentifier, symbol: "folder",
-                label: L10n.t("打开文件夹", "Open Folder"), action: #selector(openFolder(_:))
-            )
-        case .zoomStepper:
-            // −/+ 合成一个分段组，与缩放模式分段控件构成明确的「缩放簇」。
-            let minus = NSToolbarItem(itemIdentifier: .zoomOut)
-            minus.image = NSImage(systemSymbolName: "minus.magnifyingglass", accessibilityDescription: L10n.t("缩小", "Zoom Out"))
-            minus.label = L10n.t("缩小", "Zoom Out")
-            minus.target = self
-            minus.action = #selector(zoomOutAction(_:))
-            minus.isBordered = true
-            let plus = NSToolbarItem(itemIdentifier: .zoomIn)
-            plus.image = NSImage(systemSymbolName: "plus.magnifyingglass", accessibilityDescription: L10n.t("放大", "Zoom In"))
-            plus.label = L10n.t("放大", "Zoom In")
-            plus.target = self
-            plus.action = #selector(zoomInAction(_:))
-            plus.isBordered = true
-            let group = NSToolbarItemGroup(itemIdentifier: itemIdentifier)
-            group.subitems = [minus, plus]
-            group.label = L10n.t("缩放", "Zoom")
-            group.paletteLabel = L10n.t("缩放", "Zoom")
-            group.toolTip = L10n.t("自由缩放（⌘+ / ⌘−）", "Free zoom (⌘+ / ⌘−)")
-            return group
+        case .openGroup:
+            // 打开+最近 合成一个单胶囊分段控件（macOS 26 工具栏相邻项各自成圆）。
+            let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+            item.label = L10n.t("打开", "Open")
+            item.paletteLabel = L10n.t("打开", "Open")
+            item.toolTip = L10n.t("打开文件夹 / 最近文件夹", "Open Folder / Recent Folders")
+            item.view = openClusterControl
+            return item
+        case .zoomMode:
+            let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+            item.label = L10n.t("缩放适配", "Zoom")
+            item.paletteLabel = L10n.t("缩放适配", "Zoom")
+            item.toolTip = L10n.t("缩放适配（⌘1 / ⌘2 / ⌘3）与自由缩放（⌘+ / ⌘−）", "Zoom (⌘1/2/3, ⌘+/−)")
+            item.view = zoomClusterControl
+            item.visibilityPriority = .high
+            return item
         case .inspectorToggle:
             return symbolItem(
                 itemIdentifier, symbol: "sidebar.trailing",
                 label: L10n.t("信息面板", "Info Panel"), action: #selector(toggleMetadata(_:))
             )
-        case .recentFolders:
-            let item = NSMenuToolbarItem(itemIdentifier: itemIdentifier)
-            item.label = L10n.t("最近", "Recent")
-            item.paletteLabel = L10n.t("最近", "Recent")
-            item.toolTip = L10n.t("最近文件夹", "Recent Folders")
-            item.image = NSImage(
-                systemSymbolName: "clock.arrow.circlepath",
-                accessibilityDescription: L10n.t("最近", "Recent")
-            )
-            item.menu = recentMenu
-            item.showsIndicator = true
-            return item
         case .status:
             let item = NSToolbarItem(itemIdentifier: itemIdentifier)
             item.label = L10n.t("状态", "Status")
@@ -530,14 +569,6 @@ extension MainWindowController: NSToolbarDelegate {
             )
             filmstripToolbarItem = item
             updateFilmstripToggleItem()
-            return item
-        case .zoomMode:
-            let item = NSToolbarItem(itemIdentifier: itemIdentifier)
-            item.label = L10n.t("缩放适配", "Zoom")
-            item.paletteLabel = L10n.t("缩放适配", "Zoom")
-            item.toolTip = L10n.t("缩放适配（⌘1 / ⌘2 / ⌘3）", "Zoom (⌘1 / ⌘2 / ⌘3)")
-            item.view = zoomModeControl
-            item.visibilityPriority = .high
             return item
         default:
             return nil

@@ -61,6 +61,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         controller.zoomOutAction(nil)
                     } else if step == "dblclick" {
                         controller.debugDoubleClickImage()
+                    } else if step == "openrecent" {
+                        controller.debugOpenRecentMenu()
                     } else if step.hasPrefix("bg:") {
                         controller.setBg(Int(step.dropFirst("bg:".count)) ?? 0)
                     } else if step.hasPrefix("thumb:") {
