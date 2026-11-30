@@ -80,12 +80,16 @@ final class StaticFrameProvider: FrameProvider {
 }
 
 /// 已解码帧的 LRU 缓存。按字节预算淘汰，避免上下翻动画时反复解码。
+///
+/// 帧解码在 `frameQueue` 上完成，展示 / 换图在主线程，两个线程都会读写；
+/// 所有公开入口都用 `lock` 保护，内部方法要求调用方已持有锁。
 final class FrameCache {
     private struct Entry {
         let image: CIImage
         let cost: Int
     }
 
+    private let lock = NSLock()
     private var storage: [Int: Entry] = [:]
     /// 末尾是最近使用的帧。
     private var order: [Int] = []
@@ -96,10 +100,21 @@ final class FrameCache {
         self.budget = max(budgetBytes, 16 * 1024 * 1024)
     }
 
-    var count: Int { storage.count }
-    var usedBytes: Int { totalCost }
+    var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage.count
+    }
+
+    var usedBytes: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return totalCost
+    }
 
     func image(for index: Int) -> CIImage? {
+        lock.lock()
+        defer { lock.unlock() }
         guard let entry = storage[index] else { return nil }
         touch(index)
         return entry.image
@@ -110,6 +125,8 @@ final class FrameCache {
         // 单帧就超过预算时不缓存，避免把整个缓存挤空。
         guard cost <= budget else { return }
 
+        lock.lock()
+        defer { lock.unlock() }
         if let old = storage[index] {
             totalCost -= old.cost
             order.removeAll { $0 == index }
@@ -121,17 +138,21 @@ final class FrameCache {
     }
 
     func removeAll() {
+        lock.lock()
+        defer { lock.unlock() }
         storage.removeAll()
         order.removeAll()
         totalCost = 0
     }
 
+    /// 调用方需持有 `lock`。
     private func touch(_ index: Int) {
         guard let position = order.firstIndex(of: index) else { return }
         order.remove(at: position)
         order.append(index)
     }
 
+    /// 调用方需持有 `lock`。
     private func evictIfNeeded() {
         while totalCost > budget, let oldest = order.first {
             order.removeFirst()

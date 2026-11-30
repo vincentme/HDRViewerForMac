@@ -124,8 +124,14 @@ final class ImageLoader {
         applyMemoryBudget()
     }
 
+    /// 缓存、调度表和取消状态都按主线程设计；后台结果统一 hop 回主线程。
+    private func assertMainThread() {
+        dispatchPrecondition(condition: .onQueue(.main))
+    }
+
     /// 应用设置里的内存上限；改设置后立即生效并裁掉多余缓存。
     func applyMemoryBudget() {
+        assertMainThread()
         let budget = MemoryCacheBudget(totalBytes: MemoryCachePreferences.configuredBytes)
         smallCacheLimit = budget.smallLimit
         maxLargeItemCost = budget.maxLargeItemCost
@@ -144,6 +150,7 @@ final class ImageLoader {
     /// 内存里已有可直接显示的图像时返回它，并作废上一个用户解码任务。
     /// 调用方据此跳过「正在解码」和预览，切换时不闪提示。
     func takeImmediate(item: ImageItem) -> LoadedImage? {
+        assertMainThread()
         guard let loaded = immediateImage(for: item) else { return nil }
 
         generation &+= 1
@@ -158,6 +165,7 @@ final class ImageLoader {
     // MARK: - 用户请求
 
     func load(item: ImageItem, completion: @escaping (Result<LoadedImage, Error>) -> Void) {
+        assertMainThread()
         let key = Self.cacheKey(for: item)
 
         generation &+= 1
@@ -202,6 +210,7 @@ final class ImageLoader {
     /// 预解码移动方向上的多张图。`keeping` 是当前正在加载/显示的图，
     /// 即使不在窗口内也不能取消它的在途解码。
     func prefetch(items: [ImageItem], keeping: ImageItem?) {
+        assertMainThread()
         let desiredKeys = Set(items.map { Self.cacheKey(for: $0) })
         let keepKey = keeping.map { Self.cacheKey(for: $0) }
 
@@ -235,7 +244,18 @@ final class ImageLoader {
     }
 
     func cancelPrefetch() {
+        assertMainThread()
         cancelPrefetchJobs(except: nil)
+    }
+
+    /// 清空预览 / 切换根目录时调用：取消用户与预取任务，并作废所有在途回调。
+    /// 只取消预取不够——已开始的用户解码仍会回调并重绘旧图。
+    func cancelAllRequests() {
+        assertMainThread()
+        generation &+= 1
+        invalidateCurrentUserJob()
+        cancelPrefetchJobs(except: nil)
+        currentLargeKey = nil
     }
 
     private func cancelPrefetchJobs(except key: String?) {
@@ -286,6 +306,7 @@ final class ImageLoader {
         item: ImageItem,
         result: Result<LoadedImage, Error>
     ) {
+        assertMainThread()
         guard let job = jobs[key], job.task === task else { return }
         jobs.removeValue(forKey: key)
         if userJobKey == key { userJobKey = nil }

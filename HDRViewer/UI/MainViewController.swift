@@ -749,9 +749,13 @@ final class MainViewController: NSViewController {
         guard let rootURL else { return }
 
         scanTask?.cancel()
-        loadWorkItem?.cancel()
-        loadingWorkItem?.cancel()
-        loader.cancelPrefetch()
+        if preserveSelection {
+            loadWorkItem?.cancel()
+            loadingWorkItem?.cancel()
+            loader.cancelPrefetch()
+        } else {
+            clearCurrentImage()
+        }
         scanGeneration &+= 1
         let generation = scanGeneration
         if !preserveSelection {
@@ -761,10 +765,6 @@ final class MainViewController: NSViewController {
             contentContainer.setFilmstripAvailable(false)
             currentFolderURL = nil
             currentFolderItems = []
-            currentImage = nil
-            imageViewController.clear()
-            metadataPanel.clear()
-            updateBackdrop(for: nil)
         }
         browserViewController.beginScanning()
         statusLabel.stringValue = L10n.t("扫描中…", "Scanning…")
@@ -939,14 +939,8 @@ final class MainViewController: NSViewController {
         )
 
         guard let preferred else {
-            loadWorkItem?.cancel()
-            loadingWorkItem?.cancel()
-            loader.cancelPrefetch()
-            currentImage = nil
-            imageViewController.clear()
-            metadataPanel.clear()
+            clearCurrentImage()
             imageViewController.showMessage(emptyHint)
-            updateBackdrop(for: nil)
             return
         }
 
@@ -1001,9 +995,32 @@ final class MainViewController: NSViewController {
         folderMemory.remember(item, in: folder, images: currentFolderItems)
     }
 
+    /// 清空当前图像，并作废在途解码、预览和底图回调。
+    private func clearCurrentImage() {
+        loadWorkItem?.cancel()
+        loadingWorkItem?.cancel()
+        loader.cancelAllRequests()
+        previewToken &+= 1
+        currentImage = nil
+        imageViewController.clear()
+        metadataPanel.clear()
+        updateBackdrop(for: nil)
+    }
+
+    /// 解码/预览结果是否仍属于当前图像；改名或移动后 fileID 不变也算。
+    private func isCurrentImage(_ item: ImageItem) -> Bool {
+        guard let current = currentImage else { return false }
+        if let fileID = item.fileID, let currentFileID = current.fileID {
+            return fileID == currentFileID && item.modificationDate == current.modificationDate
+        }
+        return item.url == current.url && item.modificationDate == current.modificationDate
+    }
+
     private func loadImage(_ item: ImageItem) {
         loadWorkItem?.cancel()
         loadingWorkItem?.cancel()
+        // 换图后旧预览回调立即失效，不能等 150ms 的加载态。
+        previewToken &+= 1
         updatePrefetchDirection(for: item)
 
         // 内存/预取已就绪时直接出图，不显示「正在解码」。
@@ -1017,7 +1034,7 @@ final class MainViewController: NSViewController {
 
         // 小图通常 0.2 秒内解完；延迟显示加载态，避免每次切换都闪一下。
         let loadingItem = DispatchWorkItem { [weak self] in
-            guard let self else { return }
+            guard let self, self.isCurrentImage(item) else { return }
             self.imageViewController.showLoading(fileName: item.displayPath)
             self.requestPreview(for: item)
         }
@@ -1026,11 +1043,11 @@ final class MainViewController: NSViewController {
 
         // 连按方向键时只解码最后选中的那张，避免多张大图并发解码。
         let workItem = DispatchWorkItem { [weak self] in
-            guard let self else { return }
+            guard let self, self.isCurrentImage(item) else { return }
             NSLog("[HDRViewer] decode \(item.url.path)")
 
             self.loader.load(item: item) { [weak self] result in
-                guard let self else { return }
+                guard let self, self.isCurrentImage(item) else { return }
                 self.loadingWorkItem?.cancel()
                 // 全图结果到达后作废还在路上的预览回调。
                 self.previewToken &+= 1
@@ -1058,6 +1075,7 @@ final class MainViewController: NSViewController {
 
     /// JXL 解码要 1 秒以上，先显示 Quick Look 预览，避免切换时干等。
     private func requestPreview(for item: ImageItem) {
+        guard isCurrentImage(item) else { return }
         previewToken &+= 1
         let token = previewToken
 
