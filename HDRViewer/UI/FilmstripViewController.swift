@@ -9,7 +9,7 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
 
     private let titleLabel = NSTextField(labelWithString: L10n.t("胶片", "Filmstrip"))
     private let subtitleLabel = NSTextField(labelWithString: "")
-    private let hintLabel = NSTextField(labelWithString: "")
+    private let hintLabel = EmptyStateView(font: .systemFont(ofSize: 11.5), color: .tertiaryLabelColor)
     private let collapseButton = NSButton()
 
     private var isCollapsed = false
@@ -70,6 +70,8 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
         )
         collectionView.onKeyDown = { [weak self] event in
             guard let self else { return false }
+            let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
+            guard event.modifierFlags.intersection(blocked).isEmpty else { return false }
             switch event.keyCode {
             case KeyCode.leftArrow:
                 self.selectRelative(offset: -1)
@@ -93,11 +95,7 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scrollView)
 
-        hintLabel.font = .systemFont(ofSize: 11.5)
-        hintLabel.textColor = .tertiaryLabelColor
-        hintLabel.alignment = .center
         hintLabel.isHidden = true
-        hintLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(hintLabel)
 
         NSLayoutConstraint.activate([
@@ -226,12 +224,12 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
     // MARK: - 内部
 
     private func setHint(_ text: String?) {
-        hintLabel.stringValue = text ?? ""
+        hintLabel.text = text ?? ""
         updateHintVisibility()
     }
 
     private func updateHintVisibility() {
-        hintLabel.isHidden = isCollapsed || hintLabel.stringValue.isEmpty
+        hintLabel.isHidden = isCollapsed || hintLabel.text.isEmpty
     }
 
     private func updateLayoutMetrics() {

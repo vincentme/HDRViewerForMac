@@ -10,7 +10,7 @@ final class GridViewController: ThumbnailBrowserViewController {
 
     private let titleLabel = NSTextField(labelWithString: L10n.t("网格", "Grid"))
     private let subtitleLabel = NSTextField(labelWithString: "")
-    private let hintLabel = NSTextField(labelWithString: "")
+    private let hintLabel = EmptyStateView(font: .systemFont(ofSize: 13), color: .secondaryLabelColor)
     private let flowLayout = NSCollectionViewFlowLayout()
 
     private var currentColumns = 1
@@ -57,6 +57,8 @@ final class GridViewController: ThumbnailBrowserViewController {
         )
         collectionView.onKeyDown = { [weak self] event in
             guard let self else { return false }
+            let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
+            guard event.modifierFlags.intersection(blocked).isEmpty else { return false }
             switch event.keyCode {
             case KeyCode.leftArrow:
                 self.moveSelection(direction: .left)
@@ -94,13 +96,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scrollView)
 
-        hintLabel.font = .systemFont(ofSize: 13)
-        hintLabel.textColor = .secondaryLabelColor
-        hintLabel.alignment = .center
-        hintLabel.lineBreakMode = .byWordWrapping
-        hintLabel.maximumNumberOfLines = 0
         hintLabel.isHidden = true
-        hintLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(hintLabel)
 
         NSLayoutConstraint.activate([
@@ -146,7 +142,7 @@ final class GridViewController: ThumbnailBrowserViewController {
             : ""
         scrollView.isHidden = !hasImages
         hintLabel.isHidden = hasImages
-        hintLabel.stringValue = hasImages ? "" : emptyHint
+        hintLabel.text = hasImages ? "" : emptyHint
 
         setImages(images)
         updateLayoutMetrics()
@@ -160,7 +156,7 @@ final class GridViewController: ThumbnailBrowserViewController {
             ?? L10n.t("网格", "Grid")
         subtitleLabel.stringValue = ""
         scrollView.isHidden = true
-        hintLabel.stringValue = text
+        hintLabel.text = text
         hintLabel.isHidden = false
         revealAfterLayout = false
 

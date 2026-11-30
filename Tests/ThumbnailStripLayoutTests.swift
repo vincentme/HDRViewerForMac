@@ -12,24 +12,25 @@ final class ThumbnailStripLayoutTests: XCTestCase {
         XCTAssertEqual(offset, 300)
     }
 
-    func testCentersWhenItemCrossesRightBuffer() {
+    func testStepsInWhenItemCrossesRightBuffer() {
+        // margin/step 都是 64：只向前滚 208pt，不做整屏居中。
         let offset = ThumbnailStripLayout.scrollOffset(
             itemFrame: NSRect(x: 300, y: 0, width: 100, height: 100),
             currentOffset: 0,
             viewportWidth: 320,
             contentWidth: 1000
         )
-        XCTAssertEqual(offset, 190)
+        XCTAssertEqual(offset, 208)
     }
 
-    func testCentersWhenItemCrossesLeftBuffer() {
+    func testStepsBackWhenItemCrossesLeftBuffer() {
         let offset = ThumbnailStripLayout.scrollOffset(
             itemFrame: NSRect(x: 400, y: 0, width: 100, height: 100),
             currentOffset: 500,
             viewportWidth: 320,
             contentWidth: 1000
         )
-        XCTAssertEqual(offset, 290)
+        XCTAssertEqual(offset, 272)
     }
 
     func testClampsAtStartAndEnd() {

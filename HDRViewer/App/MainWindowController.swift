@@ -3,7 +3,7 @@ import AppKit
 final class MainWindowController: NSWindowController {
     let mainViewController = MainViewController()
     let recentMenu = NSMenu()
-    private var keyMonitor: Any?
+    private var keyRouter: ViewCommandRouter?
 
     /// 胶片条开关按钮；状态变化时换图标与提示文字。
     weak var filmstripToolbarItem: NSToolbarItem?
@@ -88,7 +88,7 @@ final class MainWindowController: NSWindowController {
         mainViewController.onFilmstripStateChange = { [weak self] in
             self?.updateFilmstripToggleItem()
         }
-        installKeyMonitorIfNeeded()
+        installKeyRouterIfNeeded()
         window.contentViewController = mainViewController
         window.appearance = AppearancePreferences.mode.appearance
         window.toolbar = makeToolbar()
@@ -103,109 +103,21 @@ final class MainWindowController: NSWindowController {
     override func windowDidLoad() {
         super.windowDidLoad()
         window?.makeKeyAndOrderFront(nil)
-        installKeyMonitorIfNeeded()
+        installKeyRouterIfNeeded()
     }
 
     deinit {
-        if let keyMonitor {
-            NSEvent.removeMonitor(keyMonitor)
-        }
+        keyRouter?.uninstall()
     }
 
-    /// 纯字母快捷键不能用菜单 keyEquivalent（会和搜索框输入冲突），
-    /// 用本地事件监听，并在文本输入获得焦点时放行：F 禅模式、G 网格、E 单张。
-    private func installKeyMonitorIfNeeded() {
-        guard keyMonitor == nil else { return }
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self else { return event }
-
-            // zen 收起目录栏后，方向键 / Return 需要绕过失效的第一响应者链。
-            if self.handleZenArrow(event) { return nil }
-            if self.handleZenReturn(event) { return nil }
-
-            guard let key = event.charactersIgnoringModifiers?.lowercased(),
-                  key == "f" || key == "g" || key == "e"
-            else { return event }
-
-            let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
-            guard event.modifierFlags.intersection(blocked).isEmpty else { return event }
-
-            let responder = self.window?.firstResponder
-            guard !(responder is NSText || responder is NSTextField) else { return event }
-
-            // 长按只触发一次。
-            if event.isARepeat { return nil }
-
-            switch key {
-            case "f":
-                self.toggleZenMode(nil)
-            case "g":
-                self.mainViewController.setViewMode(.grid)
-            case "e":
-                self.mainViewController.setViewMode(.loupe)
-            default:
-                return event
-            }
-            return nil
-        }
-    }
-
-    /// zen 模式会折叠目录栏，第一响应者可能落到窗口上；方向键仍应导航。
-    private func handleZenArrow(_ event: NSEvent) -> Bool {
-        let isArrow = event.keyCode == KeyCode.leftArrow
-            || event.keyCode == KeyCode.rightArrow
-            || event.keyCode == KeyCode.upArrow
-            || event.keyCode == KeyCode.downArrow
-        let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
-        guard mainViewController.isZenMode,
-              isArrow,
-              event.modifierFlags.intersection(blocked).isEmpty,
-              event.windowNumber == window?.windowNumber,
-              window?.attachedSheet == nil,
-              mainViewController.hasNavigableImages
-        else { return false }
-
-        let responder = window?.firstResponder
-        guard !(responder is NSText || responder is NSTextField) else { return false }
-
-        if mainViewController.viewMode == .grid {
-            let direction: GridDirection
-            switch event.keyCode {
-            case KeyCode.leftArrow: direction = .left
-            case KeyCode.rightArrow: direction = .right
-            case KeyCode.upArrow: direction = .up
-            default: direction = .down
-            }
-            mainViewController.moveGridSelection(direction)
-        } else {
-            // 单张模式只有左右键切图；上下键留给其他响应者。
-            guard event.keyCode == KeyCode.leftArrow || event.keyCode == KeyCode.rightArrow else {
-                return false
-            }
-            if event.keyCode == KeyCode.leftArrow {
-                mainViewController.selectPreviousImage()
-            } else {
-                mainViewController.selectNextImage()
-            }
-        }
-        return true
-    }
-
-    /// zen 下 Return 同样在网格 / 单张之间循环。
-    private func handleZenReturn(_ event: NSEvent) -> Bool {
-        let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
-        guard mainViewController.isZenMode,
-              KeyCode.isReturn(event.keyCode),
-              event.modifierFlags.intersection(blocked).isEmpty,
-              event.windowNumber == window?.windowNumber,
-              window?.attachedSheet == nil
-        else { return false }
-
-        let responder = window?.firstResponder
-        guard !(responder is NSText || responder is NSTextField) else { return false }
-
-        mainViewController.toggleViewMode()
-        return true
+    /// 窗口级按键路由：网格模式独占方向键 / Return / Esc，zen 单张补充切图与 Return。
+    private func installKeyRouterIfNeeded() {
+        guard keyRouter == nil else { return }
+        let router = ViewCommandRouter(mainViewController: mainViewController)
+        router.window = window
+        router.toggleZenMode = { [weak self] in self?.toggleZenMode(nil) }
+        router.install()
+        keyRouter = router
     }
 
     @objc func openFolder(_ sender: Any?) {

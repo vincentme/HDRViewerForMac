@@ -1,0 +1,131 @@
+import AppKit
+
+/// 窗口级键盘路由。
+///
+/// - 网格模式：方向键 / Return / Esc 始终由网格处理，不依赖当前第一响应者。
+/// - zen 单张：目录栏折叠后第一响应者链失效，左右键切图、Return 进网格。
+/// - 文本输入、sheet、带 ⌘/⌃/⌥ 的组合键一律放行。
+final class ViewCommandRouter {
+    weak var window: NSWindow?
+    var toggleZenMode: (() -> Void)?
+
+    private let mainViewController: MainViewController
+    private var monitor: Any?
+
+    init(mainViewController: MainViewController) {
+        self.mainViewController = mainViewController
+    }
+
+    func install() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            self?.handle(event) ?? event
+        }
+    }
+
+    func uninstall() {
+        guard let monitor else { return }
+        NSEvent.removeMonitor(monitor)
+        self.monitor = nil
+    }
+
+    private func handle(_ event: NSEvent) -> NSEvent? {
+        if handleModeNavigation(event) { return nil }
+        return handleCharacterShortcut(event)
+    }
+
+    /// 网格 / zen 下的方向键、Return、Esc。
+    private func handleModeNavigation(_ event: NSEvent) -> Bool {
+        guard let window,
+              event.windowNumber == window.windowNumber,
+              window.attachedSheet == nil
+        else { return false }
+
+        let responder = window.firstResponder
+        guard !(responder is NSText || responder is NSTextField) else { return false }
+
+        let code = event.keyCode
+        let isArrow = code == KeyCode.leftArrow
+            || code == KeyCode.rightArrow
+            || code == KeyCode.upArrow
+            || code == KeyCode.downArrow
+        let isReturn = KeyCode.isReturn(code)
+        let isEscape = code == KeyCode.escape
+        guard isArrow || isReturn || isEscape else { return false }
+
+        let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
+        guard event.modifierFlags.intersection(blocked).isEmpty else { return false }
+
+        if mainViewController.viewMode == .grid {
+            if isArrow {
+                mainViewController.moveGridSelection(direction(for: code))
+            } else {
+                // Return / Esc 都回到单张。必须先让当前事件派发完再切视图，
+                // 否则焦点切换后 AppKit 会把同一个事件再发给新的第一响应者。
+                DispatchQueue.main.async { [weak self] in
+                    self?.mainViewController.setViewMode(.loupe)
+                }
+            }
+            return true
+        }
+
+        guard mainViewController.isZenMode else { return false }
+        if isReturn {
+            // 用 set 而不是 toggle：若事件已被旧的树响应者处理，这里保持幂等。
+            DispatchQueue.main.async { [weak self] in
+                self?.mainViewController.setViewMode(.grid)
+            }
+            return true
+        }
+
+        // zen 单张：左右切图；上下键留给其他响应者。
+        guard isArrow,
+              code == KeyCode.leftArrow || code == KeyCode.rightArrow,
+              mainViewController.hasNavigableImages
+        else { return false }
+
+        if code == KeyCode.leftArrow {
+            mainViewController.selectPreviousImage()
+        } else {
+            mainViewController.selectNextImage()
+        }
+        return true
+    }
+
+    /// 纯字母快捷键：F 禅模式、G 网格、E 单张。
+    private func handleCharacterShortcut(_ event: NSEvent) -> NSEvent? {
+        guard let key = event.charactersIgnoringModifiers?.lowercased(),
+              key == "f" || key == "g" || key == "e"
+        else { return event }
+
+        let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
+        guard event.modifierFlags.intersection(blocked).isEmpty else { return event }
+
+        let responder = window?.firstResponder
+        guard !(responder is NSText || responder is NSTextField) else { return event }
+
+        // 长按只触发一次。
+        if event.isARepeat { return nil }
+
+        switch key {
+        case "f":
+            toggleZenMode?()
+        case "g":
+            mainViewController.setViewMode(.grid)
+        case "e":
+            mainViewController.setViewMode(.loupe)
+        default:
+            return event
+        }
+        return nil
+    }
+
+    private func direction(for code: UInt16) -> GridDirection {
+        switch code {
+        case KeyCode.leftArrow: return .left
+        case KeyCode.rightArrow: return .right
+        case KeyCode.upArrow: return .up
+        default: return .down
+        }
+    }
+}

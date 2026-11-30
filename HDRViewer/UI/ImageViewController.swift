@@ -9,7 +9,10 @@ final class ImageViewController: NSViewController {
     private let previewView = NSImageView()
     private let hud = MetadataHUDView()
     private let playbackBar = PlaybackBarView()
-    private let messageLabel = NSTextField(labelWithString: "")
+    private let messageLabel = EmptyStateView(
+        font: .systemFont(ofSize: 13),
+        color: NSColor.white.withAlphaComponent(0.8)
+    )
 
     private var renderer: ImageRenderer?
     private var lastMetadata: ImageMetadata?
@@ -96,13 +99,7 @@ final class ImageViewController: NSViewController {
         }
         view.addSubview(playbackBar)
 
-        messageLabel.translatesAutoresizingMaskIntoConstraints = false
         // 图像区背景恒为黑色，提示文字必须固定为浅色，否则在空状态下不可见。
-        messageLabel.textColor = NSColor.white.withAlphaComponent(0.8)
-        messageLabel.font = .systemFont(ofSize: 13)
-        messageLabel.alignment = .center
-        messageLabel.maximumNumberOfLines = 0
-        messageLabel.lineBreakMode = .byWordWrapping
         view.addSubview(messageLabel)
 
         NSLayoutConstraint.activate([
@@ -587,7 +584,7 @@ final class ImageViewController: NSViewController {
         frameProvider = nil
         setPlaybackBarVisible(false)
         messageLabel.isHidden = false
-        messageLabel.stringValue = L10n.decoding(fileName)
+        messageLabel.text = L10n.decoding(fileName)
         updateMessageColor()
         hud.isHidden = true
     }
@@ -599,7 +596,7 @@ final class ImageViewController: NSViewController {
         previewView.isHidden = true
         previewView.image = nil
         messageLabel.isHidden = false
-        messageLabel.stringValue = text
+        messageLabel.text = text
         updateMessageColor()
         hud.isHidden = true
         lastMetadata = nil
@@ -615,7 +612,7 @@ final class ImageViewController: NSViewController {
         previewView.isHidden = true
         previewView.image = nil
         messageLabel.isHidden = false
-        messageLabel.stringValue = L10n.t("选择一张图像", "Select an image")
+        messageLabel.text = L10n.t("选择一张图像", "Select an image")
         updateMessageColor()
         hud.isHidden = true
         lastMetadata = nil

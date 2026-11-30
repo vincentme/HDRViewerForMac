@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		00CC15112AD18063B89FBDE0 /* EmptyStateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 832FD994FF17693623094A72 /* EmptyStateView.swift */; };
 		01676D9405B9E9A77B8E2150 /* FrameProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B12379D89B64B807CE0C2D6 /* FrameProvider.swift */; };
 		01B606515B22D04C3E438194 /* ToneMappingMatrixTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B462A9949E0B168C5DF763F1 /* ToneMappingMatrixTests.swift */; };
 		02D16823A3355B4037B3E8AF /* FolderMemoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CB944816E252B6F699233E3 /* FolderMemoryTests.swift */; };
@@ -94,6 +95,7 @@
 		A4BE97BF4ACE4819C428DEA7 /* BrowserViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28F84707992772D462BE7443 /* BrowserViewController.swift */; };
 		A5A5CBAB54320BCC19105D61 /* GainMapFusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DFBEEF234E9A6B0AEAE4C39 /* GainMapFusion.swift */; };
 		A6FCA3E78D5174F6FEE0A719 /* BrowserNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E16BC5FBEA99D09A1587FBD /* BrowserNode.swift */; };
+		A7C952819B669D5702581914 /* ViewCommandRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0F9BAF07C5A79BCFF4240B8 /* ViewCommandRouter.swift */; };
 		A7DF1C9EBFC9E553A41FBECC /* GainMapFusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DFBEEF234E9A6B0AEAE4C39 /* GainMapFusion.swift */; };
 		AB0A5D4DF8E0AC34822E9C18 /* ImageMetadataBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04C11021BE84F98FE629828F /* ImageMetadataBuilder.swift */; };
 		B08B6AB2ED615F84A87CA372 /* ImageRendererFitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4135F07AAC0D99AFD57C0377 /* ImageRendererFitTests.swift */; };
@@ -186,6 +188,7 @@
 		7AC7EC3F2622B6458AC24EB0 /* ImageIdentityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageIdentityTests.swift; sourceTree = "<group>"; };
 		7C362AFA1ECE6F38941065AD /* DecodeCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DecodeCoordinator.swift; sourceTree = "<group>"; };
 		7DFBEEF234E9A6B0AEAE4C39 /* GainMapFusion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GainMapFusion.swift; sourceTree = "<group>"; };
+		832FD994FF17693623094A72 /* EmptyStateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmptyStateView.swift; sourceTree = "<group>"; };
 		8AC281AA24E236147DB88019 /* ImageItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageItem.swift; sourceTree = "<group>"; };
 		8FA6E51875C1E02B683D7E53 /* FolderItemMergerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderItemMergerTests.swift; sourceTree = "<group>"; };
 		928A318BA1D702F7DBC19C24 /* ExifSummary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExifSummary.swift; sourceTree = "<group>"; };
@@ -223,6 +226,7 @@
 		E847D95A83E21903637610C5 /* GlassSurfaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassSurfaceView.swift; sourceTree = "<group>"; };
 		E8570C3B409B059F1EB5BB0E /* FrameAnimation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameAnimation.swift; sourceTree = "<group>"; };
 		EAE84DA10D72F63BD6A45AA7 /* ToneMapPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToneMapPipeline.swift; sourceTree = "<group>"; };
+		F0F9BAF07C5A79BCFF4240B8 /* ViewCommandRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewCommandRouter.swift; sourceTree = "<group>"; };
 		F776B2D6911B42A554E2A9CD /* AppearancePreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearancePreferences.swift; sourceTree = "<group>"; };
 		FAEE1AE3EEF26F7ECD4F5C29 /* GainMapFusionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GainMapFusionTests.swift; sourceTree = "<group>"; };
 		FF92AF59357EBCC7AA0E07A6 /* FolderWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderWatcher.swift; sourceTree = "<group>"; };
@@ -346,6 +350,7 @@
 				28F84707992772D462BE7443 /* BrowserViewController.swift */,
 				33500D7F1E512D70D89B3D36 /* ContentContainerViewController.swift */,
 				7C362AFA1ECE6F38941065AD /* DecodeCoordinator.swift */,
+				832FD994FF17693623094A72 /* EmptyStateView.swift */,
 				B6587EDB2B20FFE27249286C /* FilmstripViewController.swift */,
 				61E3584F32E396F46ABFCA4A /* FolderCellView.swift */,
 				E847D95A83E21903637610C5 /* GlassSurfaceView.swift */,
@@ -388,6 +393,7 @@
 				1C3DB19D201058AD20CD1D6E /* MainWindowController.swift */,
 				780873D0597001932AA33F16 /* MainWindowController+MenuValidation.swift */,
 				70A51A1C6A0000783C85A87B /* MainWindowController+Toolbar.swift */,
+				F0F9BAF07C5A79BCFF4240B8 /* ViewCommandRouter.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -606,6 +612,7 @@
 				C7FD6F35A7B25451667E74F6 /* DecodePipeline.swift in Sources */,
 				DE13FB06E1FE608B664D37F6 /* DecodeScheduler.swift in Sources */,
 				53EFF7872943D2EEA0587879 /* DecodedImageCache.swift in Sources */,
+				00CC15112AD18063B89FBDE0 /* EmptyStateView.swift in Sources */,
 				03131929504FFD24A799CEF3 /* ExifSummary.swift in Sources */,
 				3AC809C4FA785A7796A4EC9E /* FilmstripViewController.swift in Sources */,
 				9CF7D75D4EB4C0C3D10087A5 /* FolderCellView.swift in Sources */,
@@ -660,6 +667,7 @@
 				36D30A781D4D8CDEC552B74A /* ThumbnailStripLayout.swift in Sources */,
 				CA7007803D0287A8389B5548 /* ToneMapPipeline.swift in Sources */,
 				57B3321D47B39C2EAC177C6E /* UltraHDRImageDecoder.swift in Sources */,
+				A7C952819B669D5702581914 /* ViewCommandRouter.swift in Sources */,
 				4F7A778E1D14C0505B85040D /* ViewPreferences.swift in Sources */,
 				DB49F562C6479DFE84ABEB89 /* main.swift in Sources */,
 			);
