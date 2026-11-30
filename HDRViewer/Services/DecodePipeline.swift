@@ -170,7 +170,7 @@ enum DecodePipeline {
         }
 
         let frameCount = CGImageSourceGetCount(source)
-        let metadata = ImageMetadata(
+        let metadata = ImageMetadataBuilder.make(
             width: width,
             height: height,
             bitDepth: cgImage.bitsPerComponent,
@@ -266,7 +266,7 @@ enum DecodePipeline {
 
         let headroom = max(gainMapMetadata.alternateHeadroomLinear, 1)
         let frameCount = CGImageSourceGetCount(source)
-        let metadata = ImageMetadata(
+        let metadata = ImageMetadataBuilder.make(
             width: width,
             height: height,
             bitDepth: baseCG.bitsPerComponent,

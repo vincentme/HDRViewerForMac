@@ -324,7 +324,7 @@ final class JXLImageDecoder {
             headroom = 1.0
         }
 
-        let metadata = ImageMetadata(
+        let metadata = ImageMetadataBuilder.make(
             width: width,
             height: height,
             bitDepth: Int(basicInfo.bits_per_sample),

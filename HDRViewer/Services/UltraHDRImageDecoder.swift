@@ -97,12 +97,11 @@ final class UltraHDRImageDecoder {
         )
 
         let orientation = sourceOrientation(for: url)
-        let metadata = ImageMetadata(
+        let metadata = ImageMetadataBuilder.make(
             width: width,
             height: height,
             bitDepth: 10,
             hasAlpha: false,
-            frameCount: 1,
             colorSpaceName: colorSpace.name as String? ?? "Linear",
             contentHeadroom: headroom,
             orientation: orientation

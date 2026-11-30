@@ -49,12 +49,11 @@ final class RawImageDecoder {
         let nativeSize = filter.nativeSize
         let width = Int(nativeSize.width.rounded())
         let height = Int(nativeSize.height.rounded())
-        let metadata = ImageMetadata(
+        let metadata = ImageMetadataBuilder.make(
             width: width > 0 ? width : Int(image.extent.width),
             height: height > 0 ? height : Int(image.extent.height),
             bitDepth: 16,
             hasAlpha: false,
-            frameCount: 1,
             colorSpaceName: "RAW (CIRAWFilter)",
             // RAW 高光余量因相机/场景而异；4x 足够覆盖常见 HDR RAW，SDR 内容不会被压缩。
             contentHeadroom: 4.0,
