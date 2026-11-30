@@ -23,6 +23,12 @@ final class ImageViewController: NSViewController {
     /// 图像区双击：适应 ↔ 1:1 切换（目标模式由 MainViewController 决定）。
     var onDoubleClickImage: (() -> Void)?
 
+    /// 从网格切回单张时重新请求一帧：MTKView 是 `enableSetNeedsDisplay` +
+    /// paused 模式，隐藏期间不会自己重绘。
+    func refreshDisplay() {
+        metalView.needsDisplay = true
+    }
+
     /// 当前是否偏离模式锚点（zoom ≠ 1）。
     var isImageZoomed: Bool { renderer?.isZoomed ?? false }
     /// 当前生效的缩放模式。

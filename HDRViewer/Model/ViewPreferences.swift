@@ -36,11 +36,18 @@ enum ViewPreferences {
         case rgb = 1
     }
 
+    /// 中间画布的浏览模式：网格总览 / 单张预览。
+    enum ViewMode: Int {
+        case grid = 0
+        case loupe = 1
+    }
+
     private static let zoomKey = "HDRViewer.ZoomMode"
     private static let backgroundKey = "HDRViewer.Background"
     private static let thumbnailKey = "HDRViewer.ThumbnailSize"
     private static let customColorKey = "HDRViewer.CustomBackground"
     private static let histogramModeKey = "HDRViewer.HistogramMode"
+    private static let viewModeKey = "HDRViewer.ViewMode"
 
     static var zoomMode: ZoomMode {
         get { ZoomMode(rawValue: defaults.integer(forKey: zoomKey)) ?? .fit }
@@ -80,6 +87,15 @@ enum ViewPreferences {
     static var histogramMode: HistogramMode {
         get { HistogramMode(rawValue: defaults.integer(forKey: histogramModeKey)) ?? .luminance }
         set { defaults.set(newValue.rawValue, forKey: histogramModeKey) }
+    }
+
+    static var viewMode: ViewMode {
+        get {
+            // 缺失时 integer(forKey:) 返回 0，会误判成网格；默认应是单张。
+            guard defaults.object(forKey: viewModeKey) != nil else { return .loupe }
+            return ViewMode(rawValue: defaults.integer(forKey: viewModeKey)) ?? .loupe
+        }
+        set { defaults.set(newValue.rawValue, forKey: viewModeKey) }
     }
 
     private static var defaults: UserDefaults { .standard }

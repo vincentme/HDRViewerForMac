@@ -14,11 +14,21 @@ final class FilmstripViewController: NSViewController {
     private let collapseButton = NSButton()
     private let scrollView = NSScrollView()
     private let collectionView = FilmstripCollectionView()
-    private let thumbnailProvider = ThumbnailProvider()
+    private let thumbnailProvider: ThumbnailProvider
 
     private var images: [ImageItem] = []
     private var suppressSelectionCallback = false
     private var isCollapsed = false
+
+    init(thumbnailProvider: ThumbnailProvider) {
+        self.thumbnailProvider = thumbnailProvider
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) 未实现")
+    }
 
     override func loadView() {
         view = NSView()
@@ -237,24 +247,8 @@ final class FilmstripViewController: NSViewController {
 
     // MARK: - 缩略图缓存
 
-    /// 供窗口底图使用：给当前图像生成一张稍大的模糊源图。
-    func backdropThumbnail(for item: ImageItem, completion: @escaping (NSImage?) -> Void) {
-        thumbnailProvider.thumbnail(for: item, maxPixelSize: 320, completion: completion)
-    }
-
-    func thumbnailCacheSize(completion: @escaping (Int64) -> Void) {
-        thumbnailProvider.diskCacheSize(completion: completion)
-    }
-
-    func clearThumbnailDiskCache(completion: @escaping (Int64) -> Void) {
-        thumbnailProvider.clearDiskCache { [weak self] released in
-            self?.collectionView.reloadData()
-            completion(released)
-        }
-    }
-
-    func removeAllThumbnails() {
-        thumbnailProvider.removeAll()
+    /// 磁盘缓存被清理或内存缓存作废后，重新向共享 provider 取缩略图。
+    func reloadThumbnails() {
         collectionView.reloadData()
     }
 

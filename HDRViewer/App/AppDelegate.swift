@@ -75,6 +75,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         controller.setFilmstripHidden(true)
                     } else if step == "collapsestrip" {
                         controller.toggleFilmstrip()
+                    } else if step == "grid" {
+                        controller.debugSetViewMode(ViewPreferences.ViewMode.grid.rawValue)
+                    } else if step == "loupe" {
+                        controller.debugSetViewMode(ViewPreferences.ViewMode.loupe.rawValue)
                     } else if step == "debuginfo" {
                         controller.toggleDebugInfo(nil)
                     } else if step == "zen" {
@@ -82,6 +86,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     } else if step == "keyf" {
                     #if DEBUG
                         controller.debugSendZenKey()
+                    #endif
+                    } else if step.hasPrefix("key:") {
+                    #if DEBUG
+                        controller.debugSendKey(String(step.dropFirst("key:".count)))
                     #endif
                     } else if step.hasPrefix("search:") {
                     #if DEBUG
@@ -166,6 +174,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let delay = max(2.0, 1.0 + Double(scriptSteps) * 0.7 + 1.0)
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 controller.captureBackdropSnapshot(to: path)
+                NSApp.terminate(nil)
+            }
+        }
+
+        // 调试用：只渲染网格层，用于亮/暗验收。用法：
+        //   HDRViewer <folder> --ui-script "grid" --grid-snapshot /tmp/grid.png
+        if let index = arguments.firstIndex(of: "--grid-snapshot"), arguments.count > index + 1 {
+            let path = arguments[index + 1]
+            let delay = max(2.0, 1.0 + Double(scriptSteps) * 0.7 + 1.0)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                controller.captureGridSnapshot(to: path)
                 NSApp.terminate(nil)
             }
         }
@@ -302,6 +321,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.representedObject = NSNumber(value: raw)
             return item
         }
+
+        // 网格 / 单张：菜单项只显示快捷键提示，按键由 MainWindowController
+        // 的本地监听处理，避免纯字母 keyEquivalent 干扰搜索框输入。
+        let viewModeMenuItem = NSMenuItem(
+            title: L10n.t("视图模式", "View Mode"), action: nil, keyEquivalent: ""
+        )
+        let viewModeMenu = NSMenu(title: L10n.t("视图模式", "View Mode"))
+        viewModeMenu.addItem(modeItem(
+            L10n.t("网格视图（G）", "Grid View (G)"),
+            action: #selector(MainWindowController.setViewMode(_:)),
+            raw: ViewPreferences.ViewMode.grid.rawValue
+        ))
+        viewModeMenu.addItem(modeItem(
+            L10n.t("单张视图（E）", "Loupe View (E)"),
+            action: #selector(MainWindowController.setViewMode(_:)),
+            raw: ViewPreferences.ViewMode.loupe.rawValue
+        ))
+        viewModeMenuItem.submenu = viewModeMenu
+        inspectMenu.addItem(viewModeMenuItem)
+        inspectMenu.addItem(.separator())
 
         // ⌃⌘S 与系统「切换侧边栏」惯例一致。
         let toggleSidebarItem = NSMenuItem(

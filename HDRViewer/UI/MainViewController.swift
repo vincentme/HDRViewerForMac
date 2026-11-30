@@ -4,7 +4,14 @@ final class MainViewController: NSViewController {
     private let browserViewController = BrowserViewController()
     private let metadataPanel = MetadataPanelViewController()
     private let imageViewController = ImageViewController()
-    private let filmstripViewController = FilmstripViewController()
+    /// 胶片条和网格共享同一份缩略图缓存，避免两套 256MB 内存缓存。
+    private let thumbnailProvider = ThumbnailProvider()
+    private lazy var filmstripViewController = FilmstripViewController(
+        thumbnailProvider: thumbnailProvider
+    )
+    private lazy var gridViewController = GridViewController(
+        thumbnailProvider: thumbnailProvider
+    )
     private let scanner = FolderScanner()
     private let loader = ImageLoader()
     private let previewProvider = PreviewProvider()
@@ -36,12 +43,18 @@ final class MainViewController: NSViewController {
     private var currentImage: ImageItem?
     private lazy var contentContainer = ContentContainerViewController(
         imageViewController: imageViewController,
-        filmstripViewController: filmstripViewController
+        filmstripViewController: filmstripViewController,
+        gridViewController: gridViewController
     )
+
+    /// 网格 / 单张模式；持久化在 ViewPreferences。
+    private(set) var viewMode: ViewPreferences.ViewMode = .loupe
 
     /// 缩放适配变化后回调（菜单 / 工具栏分段控件 / 快捷键统一走 setZoomMode），
     /// 工具栏分段控件用它同步选中段。
     var onZoomModeChange: ((ViewPreferences.ZoomMode) -> Void)?
+    /// 视图模式变化后回调，工具栏按钮与缩放簇可用状态同步更新。
+    var onViewModeChange: ((ViewPreferences.ViewMode) -> Void)?
     /// 胶片条可见性变化后回调，工具栏开关按钮同步图标与可用状态。
     var onFilmstripStateChange: (() -> Void)?
 
@@ -85,7 +98,16 @@ final class MainViewController: NSViewController {
             inspector.isCollapsed = UserDefaults.standard.bool(forKey: "HDRViewer.MetadataHidden")
         }
         updateSidebarEdgeHandle()
-        browserViewController.focus()
+        focusNavigationView()
+    }
+
+    /// 键盘导航跟随当前模式：网格里交给网格，单张时交给目录树。
+    private func focusNavigationView() {
+        if viewMode == .grid, !currentFolderItems.isEmpty {
+            gridViewController.focus()
+        } else {
+            browserViewController.focus()
+        }
     }
 
     private func buildUI() {
@@ -165,12 +187,29 @@ final class MainViewController: NSViewController {
             self?.folderDidChange(url, images: images, descendantCount: total)
         }
         filmstripViewController.onSelectImage = { [weak self] item in
-            self?.showImage(item)
-            // 点击缩略图后 AppKit 会把焦点给 NSCollectionView；延后一帧交回目录树，
-            // 让 ←/→ 继续按树的规则切图。
+            guard let self else { return }
+            self.showImage(item)
+            // 点击缩略图后 AppKit 会把焦点给 NSCollectionView；延后一帧交回
+            // 当前模式的导航视图：网格里继续走网格，单张时回到目录树。
             DispatchQueue.main.async { [weak self] in
-                self?.browserViewController.focus()
+                guard let self else { return }
+                if self.viewMode == .grid {
+                    self.gridViewController.focus()
+                } else {
+                    self.browserViewController.focus()
+                }
             }
+        }
+        gridViewController.onSelectImage = { [weak self] item in
+            self?.showImage(item)
+        }
+        gridViewController.onOpenImage = { [weak self] item in
+            guard let self else { return }
+            self.showImage(item)
+            self.setViewMode(.loupe)
+        }
+        gridViewController.onExitGrid = { [weak self] in
+            self?.setViewMode(.loupe)
         }
         browserViewController.onNavigateImage = { [weak self] offset in
             guard let self, self.browserViewController.selectedFolderHasImages else { return false }
@@ -221,6 +260,10 @@ final class MainViewController: NSViewController {
         imageViewController.applyBackground(ViewPreferences.background)
         imageViewController.clear()
         contentContainer.setFilmstripAvailable(false)
+
+        viewMode = ViewPreferences.viewMode
+        contentContainer.setViewMode(viewMode)
+        onViewModeChange?(viewMode)
     }
 
     deinit {
@@ -255,7 +298,7 @@ final class MainViewController: NSViewController {
 
         rootURL = url
         recentFolders.add(url)
-        filmstripViewController.removeAllThumbnails()
+        thumbnailProvider.removeAll()
         folderWatcher.start(url: url)
         startScan(preserveSelection: false)
     }
@@ -405,6 +448,23 @@ final class MainViewController: NSViewController {
         onZoomModeChange?(mode)
     }
 
+    /// 切换网格 / 单张。菜单、工具栏按钮和 G/E 快捷键都汇聚到这里；
+    /// 进入网格时把键盘焦点交给网格，返回单张时交回目录树（沿用既有焦点模型）。
+    func setViewMode(_ mode: ViewPreferences.ViewMode, persist: Bool = true) {
+        if persist { ViewPreferences.viewMode = mode }
+        let changed = viewMode != mode
+        viewMode = mode
+        contentContainer.setViewMode(mode)
+        onViewModeChange?(mode)
+        updateStatus(count: browserViewController.allItems.count)
+
+        if mode == .grid {
+            focusNavigationView()
+        } else if changed {
+            browserViewController.focus()
+        }
+    }
+
     /// 键盘/菜单「放大」：以视图中心为锚点，步进 ×1.25。
     func zoomIn() {
         imageViewController.applyZoom(1.25)
@@ -493,7 +553,7 @@ final class MainViewController: NSViewController {
     func clearThumbnailCache() {
         guard let window = view.window else { return }
 
-        filmstripViewController.thumbnailCacheSize { [weak self] bytes in
+        thumbnailProvider.diskCacheSize { [weak self] bytes in
             guard let self else { return }
             let sizeText = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
 
@@ -509,7 +569,9 @@ final class MainViewController: NSViewController {
             alert.beginSheetModal(for: window) { [weak self] response in
                 guard response == .alertFirstButtonReturn, let self else { return }
 
-                self.filmstripViewController.clearThumbnailDiskCache { released in
+                self.thumbnailProvider.clearDiskCache { released in
+                    self.filmstripViewController.reloadThumbnails()
+                    self.gridViewController.reloadThumbnails()
                     let freedText = ByteCountFormatter.string(fromByteCount: released, countStyle: .file)
                     self.showTransientStatus(L10n.t("已清理缩略图缓存 \(freedText)", "Thumbnail cache cleared, freed \(freedText)"))
                     NSLog("[HDRViewer] thumbnail cache cleared by user: \(released) bytes")
@@ -544,7 +606,11 @@ final class MainViewController: NSViewController {
         try? data.write(to: URL(fileURLWithPath: path))
         NSLog("[HDRViewer] backdrop snapshot \(path)")
     }
+
     #if DEBUG
+    func debugCaptureGrid(to path: String) {
+        gridViewController.debugCapture(to: path)
+    }
     // 调试路径一律 persist: false：`--ui-script` 是验收工具，不允许改写
     // 用户的真实偏好（同 bundle ID 共享 defaults）。
     func debugSetZoom(_ raw: Int) { if let m = ViewPreferences.ZoomMode(rawValue: raw) { setZoomMode(m, persist: false) } }
@@ -552,6 +618,10 @@ final class MainViewController: NSViewController {
     func debugToggleFitActual() { toggleFitActual(persist: false) }
     func debugSetBackground(_ raw: Int) { if let b = ViewPreferences.Background(rawValue: raw) { setBackground(b, persist: false) } }
     func debugSetThumb(_ raw: Int) { if let t = ViewPreferences.ThumbnailSize(rawValue: raw) { setThumbnailSize(t, persist: false) } }
+    /// 调试用：切换网格 / 单张（不持久化）。
+    func debugSetViewMode(_ raw: Int) {
+        if let m = ViewPreferences.ViewMode(rawValue: raw) { setViewMode(m, persist: false) }
+    }
     func debugSearch(_ query: String) { browserViewController.debugSearch(query) }
     func debugToggleSection(_ title: String) { metadataPanel.debugToggleSection(title) }
     func debugHistogramMode(_ rgb: Bool) { metadataPanel.debugSetHistogramMode(rgb) }
@@ -675,6 +745,7 @@ final class MainViewController: NSViewController {
         if !preserveSelection {
             browserViewController.clear()
             filmstripViewController.clear()
+            gridViewController.showPlaceholder(L10n.t("正在扫描…", "Scanning…"))
             contentContainer.setFilmstripAvailable(false)
             currentFolderURL = nil
             currentFolderItems = []
@@ -696,6 +767,12 @@ final class MainViewController: NSViewController {
             NSLog("[HDRViewer] scan done items=\(result.items.count) skipped=\(result.skippedCount)")
             self.browserViewController.setItems(result.items, root: rootURL)
             self.updateStatus(count: result.items.count)
+            // 网格模式下扫描会把焦点临时交给目录树，结束后归还给网格；
+            // 用户若正在搜索框输入则保持现状。
+            let responder = self.view.window?.firstResponder
+            if !(responder is NSText || responder is NSTextField) {
+                self.focusNavigationView()
+            }
 
             // setItems 会重建目录树并回调 folderDidChange，
             // 由它恢复「上次那张」或首张；同一张图不会重复解码。
@@ -706,13 +783,13 @@ final class MainViewController: NSViewController {
             }
         }
 
-        browserViewController.focus()
+        focusNavigationView()
     }
 
     private func updateStatus(count: Int) {
         let suffix = lastSkippedCount > 0 ? L10n.skipped(lastSkippedCount) : ""
-        // 有图像在显示时附带缩放百分比（相对实际像素 1:1）。
-        let zoomSuffix = currentImage != nil ? " · \(zoomPercent)%" : ""
+        // 单张模式下有图像时附带缩放百分比（相对实际像素 1:1）；网格里缩放无意义。
+        let zoomSuffix = currentImage != nil && viewMode == .loupe ? " · \(zoomPercent)%" : ""
         statusLabel.stringValue = L10n.photos(count) + suffix + zoomSuffix
     }
 
@@ -842,6 +919,12 @@ final class MainViewController: NSViewController {
             selected: preferred,
             emptyHint: emptyHint
         )
+        gridViewController.configure(
+            folderName: name,
+            images: images,
+            selected: preferred,
+            emptyHint: emptyHint
+        )
 
         guard let preferred else {
             loadWorkItem?.cancel()
@@ -863,6 +946,7 @@ final class MainViewController: NSViewController {
         if let current = currentImage {
             if item.url == current.url, item.modificationDate == current.modificationDate {
                 filmstripViewController.select(item: item, notify: false)
+                gridViewController.select(item: item, notify: false)
                 return
             }
             if let fileID = item.fileID, fileID == current.fileID,
@@ -871,6 +955,7 @@ final class MainViewController: NSViewController {
                 currentImage = item
                 remember(item)
                 filmstripViewController.select(item: item, notify: false)
+                gridViewController.select(item: item, notify: false)
                 imageViewController.updateFileName(item.displayPath)
                 metadataPanel.updateFileName(item.displayPath, fileURL: item.url)
                 return
@@ -880,6 +965,7 @@ final class MainViewController: NSViewController {
         currentImage = item
         remember(item)
         filmstripViewController.select(item: item, notify: false)
+        gridViewController.select(item: item, notify: false)
         updateBackdrop(for: item)
         loadImage(item)
     }
@@ -892,7 +978,7 @@ final class MainViewController: NSViewController {
             backdropView.setImage(nil)
             return
         }
-        filmstripViewController.backdropThumbnail(for: item) { [weak self] image in
+        thumbnailProvider.thumbnail(for: item, maxPixelSize: 320) { [weak self] image in
             guard let self, self.backdropToken == token else { return }
             self.backdropView.setImage(image)
         }

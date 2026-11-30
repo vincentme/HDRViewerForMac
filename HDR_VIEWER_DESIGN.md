@@ -180,8 +180,12 @@
 | ← / → | 当前目录有图片时直接切上一张 / 下一张；没有图片时沿用 `NSOutlineView` 原生折叠 / 展开 |
 | Return | 展开 / 折叠选中的目录 |
 | 空格 / `,` / `.` | 播放暂停 / 上一帧 / 下一帧 |
+| `G` / `E` | 切换网格视图 / 单张视图；文本输入获得焦点时放行字符 |
+| 网格内方向键 | 按当前列数移动选中项，不跨行、不绕回 |
+| 网格内 Return / 双击 | 打开选中项并切回单张视图 |
+| 网格内 Esc | 返回单张视图 |
 | 点击目录 | 选中目录，胶片条换成该目录的图片并回到上次查看的那张；焦点留在目录树 |
-| 点击缩略图 | 切换预览，焦点仍回到目录树（延后一帧，避开 AppKit 在 mouseDown 后恢复焦点） |
+| 点击缩略图 | 切换预览；单张时焦点回到目录树，网格时回到网格（延后一帧，避开 AppKit 在 mouseDown 后恢复焦点） |
 | `Cmd+[` / `Cmd+]` | 当前目录内上一张 / 下一张（菜单等价） |
 | `Cmd+R` | 重新扫描当前文件夹 |
 | 鼠标滚轮 / 捏合 | 缩放 |
@@ -193,6 +197,7 @@
 | 分组 | 选项 |
 |---|---|
 | 可见性 | 显示/隐藏目录栏（外层侧栏）、信息面板、胶片条、调试信息 |
+| 视图模式 | 网格视图（`G`）/ 单张视图（`E`），两段互斥并带勾选 |
 | 缩放适配 | 适应窗口（默认）/ 实际像素 1:1 / 填充窗口（裁切） |
 | 背景样式 | 跟随主题（默认，深色炭灰 / 浅色暖灰）/ 白色 / 灰色 / 黑色 / 自定义（NSColorPanel 选色，持久化） |
 | 缩略图尺寸 | 小 / 中（跟随条高，默认）/ 大 |
@@ -212,6 +217,7 @@
 | 工具栏 | 系统统一工具栏 | 侧栏开关、打开 / 最近 / 刷新、居中标题、状态计数、检查器开关 |
 | 目录树 | 240–420pt，全高 | 只留目录；`NSTableView.style = .sourceList`，内嵌圆角选中；底部显示根路径 |
 | 预览 | 自适应 | 从工具栏下方开始；缩放 / 平移保持不变 |
+| 网格 | 覆盖预览画布 | 当前目录的直接图片，列数随内容宽度自适应；单选 + 文件名，底部为悬浮胶片条留白；隐藏 Metal 预览层，避免暗色下残留层盖住网格 |
 | 胶片条 | 默认 112pt；折叠 28pt；悬浮在预览底部（左右/底部 16pt） | 当前目录的直接图片，横向缩略图；玻璃背景 + 阴影；选中项与预览同步；没有直接图片时整条隐藏 |
 | 信息 inspector | 260–360pt，全高 | 名称、尺寸、位深、帧、色彩空间、headroom、方向、代理；有 EXIF 时追加「拍摄」分组；支持复制全部与逐行右键复制 |
 
@@ -1399,7 +1405,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 
 ## 15. 实现进展（M0）
 
-> 更新时间：2026-11-29
+> 更新时间：2026-11-30
 >
 > 代码位置：`hdviewer_mac/HDRViewer/`
 >
@@ -1435,7 +1441,8 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 解码集成测试 | 完成 | `Tests/DecodePipelineTests.swift`，素材在运行时生成（32×32 / 64×64）：PNG 8/16-bit、JPEG（EXIF 方向）、HEIC、32-bit float TIFF、JXL（无损 sRGB + PQ）、Ultra HDR、EXR、Radiance、JPEG 2000、`rgba16Float` 纹理回读；真实 RAW 通过环境变量做可选回归 |
 | OpenEXR / Radiance / JP2 | 完成 | 三者都走 ImageIO：EXR 保持 32-bit float 与 `extendedLinearSRGB`，Radiance 解为 16-bit half float 线性，JP2 走 `public.jpeg-2000`；扩展名由 ImageIO 的 UTI 自动进入白名单，无需手工维护 |
 | float 容器 headroom | 完成 | EXR / Radiance / float TIFF 的 `CGImageGetContentHeadroom` 恒为 0，新增 `HeadroomEstimator` 用 `CIAreaMaximum` 统计峰值，headroom 从 1.0 修正为实际峰值（实测 EXR 7.66、Radiance 4.24） |
-| 查看菜单与显示模式 | 完成 | 可见性（信息面板/胶片条/调试信息）、缩放适配（适应/1:1/填充）、背景样式（深/浅/跟随系统）、缩略图尺寸（小/中/大），偏好持久化 |
+| 查看菜单与显示模式 | 完成 | 可见性（信息面板/胶片条/调试信息）、视图模式（网格/单张）、缩放适配（适应/1:1/填充）、背景样式（深/浅/跟随系统）、缩略图尺寸（小/中/大），偏好持久化 |
+| 网格视图 | 完成 | `GridViewController` 覆盖预览画布，显示当前目录的直接图片；单选、方向键按列导航、双击/Return 进入单张、Esc 返回；胶片条与 inspector 同步；`G`/`E`、工具栏单按钮和「查看 → 视图模式」切换，`ViewPreferences.viewMode` 持久化；网格与胶片条共享 `ThumbnailProvider`（同 key 合并请求、4 路并发上限）；暗色/空目录用 `--grid-snapshot` 验收 |
 | EXIF 信息与复制（第 3 期） | 完成 | `ExifSummary` 从 ImageIO 属性解析机身 / 镜头 / 光圈 / 快门 / ISO / 焦段 / 拍摄时间，拼进「拍摄」分组；面板标题栏「复制」按钮复制全部，逐行右键复制值或整行 |
 | 窗口三段式布局（第 1 期） | 完成 | 左栏目录树 + 236pt 信息面板（名称/尺寸/位深/帧/色彩空间/headroom/方向/代理），右栏预览 + 112pt 胶片条占位（可折叠到 28pt）；外层保留可拖动 sidebar，内层用 Auto Layout 固定高度 |
 | 侧边栏文件夹树 | 完成 | 树里只留目录（含根节点），图片移入胶片条；`BrowserTreeBuilder` 按 `displayPath` 建树并归集每个目录的直接图片，徽标显示本目录张数；`NSOutlineView` + source list，重建时保留展开与选中 |
@@ -1464,6 +1471,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 - 4096×2731 JPEG：Metal 纹理回读 `max = 1.0, mean = 0.46`，确认纹理有实际像素。
 - JPEG EXIF orientation 1–8、HEIF orientation 8、ARW orientation 8：与 `CIImage(contentsOf:options:[.applyOrientationProperty: true])` 参考结果比对，方向一致。
 - 缩略图、刷新按钮、`Cmd+R`、`Cmd+[` / `Cmd+]` 已接入；←/→ 切换，↑/↓ 不参与图像切换；点击图像后焦点回到列表。
+- 网格视图：内容宽 420pt 时 2 列、640pt 时 3 列；方向键、`G`/`E`、Return/Esc、胶片条与 inspector 选中同步均通过 `--ui-script` 验证；亮色/暗色/空目录用 `--grid-snapshot` 检查。
 - 最近文件夹已写入 `UserDefaults`；Debug 启动后可用“最近”下拉重新打开。
 - JXL：10147×7610（77MP）样本为 PQ、intensity 2306 nits，headroom 11.36，纹理为 8192×6144；解码+上传约 1.8 秒。
 - SDR JXL 回归：sRGB、intensity 255，headroom 1.0，4096×2731 解码约 0.3 秒。

@@ -3,10 +3,12 @@ import AppKit
 final class MainWindowController: NSWindowController {
     private let mainViewController = MainViewController()
     private let recentMenu = NSMenu()
-    private var zenKeyMonitor: Any?
+    private var keyMonitor: Any?
 
     /// 胶片条开关按钮；状态变化时换图标与提示文字。
     private weak var filmstripToolbarItem: NSToolbarItem?
+    /// 视图模式切换按钮；单按钮比两段控件省空间，窄窗口下先于缩放簇保留。
+    private weak var viewModeToolbarItem: NSToolbarItem?
 
     /// 缩放簇（单胶囊五段）：适应 / 1:1 / 填充 为持久选中段，
     /// −/+ 为自由缩放动作（点击后立即恢复当前模式段的高亮）。
@@ -77,10 +79,16 @@ final class MainWindowController: NSWindowController {
         mainViewController.onZoomModeChange = { [weak self] mode in
             self?.zoomClusterControl.selectedSegment = mode.rawValue
         }
+        mainViewController.onViewModeChange = { [weak self] _ in
+            guard let self else { return }
+            self.updateViewModeToolbarItem()
+            // 网格里没有单张缩放/平移，缩放簇置灰避免误以为可用。
+            self.zoomClusterControl.isEnabled = self.mainViewController.viewMode == .loupe
+        }
         mainViewController.onFilmstripStateChange = { [weak self] in
             self?.updateFilmstripToggleItem()
         }
-        installZenKeyMonitorIfNeeded()
+        installKeyMonitorIfNeeded()
         window.contentViewController = mainViewController
         window.appearance = AppearancePreferences.mode.appearance
         window.toolbar = makeToolbar()
@@ -95,22 +103,23 @@ final class MainWindowController: NSWindowController {
     override func windowDidLoad() {
         super.windowDidLoad()
         window?.makeKeyAndOrderFront(nil)
-        installZenKeyMonitorIfNeeded()
+        installKeyMonitorIfNeeded()
     }
 
     deinit {
-        if let zenKeyMonitor {
-            NSEvent.removeMonitor(zenKeyMonitor)
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
         }
     }
 
-    /// 纯 F 键不能用菜单 keyEquivalent（会和搜索框输入冲突），
-    /// 用本地事件监听，并在文本输入获得焦点时放行。
-    private func installZenKeyMonitorIfNeeded() {
-        guard zenKeyMonitor == nil else { return }
-        zenKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+    /// 纯字母快捷键不能用菜单 keyEquivalent（会和搜索框输入冲突），
+    /// 用本地事件监听，并在文本输入获得焦点时放行：F 禅模式、G 网格、E 单张。
+    private func installKeyMonitorIfNeeded() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self,
-                  event.charactersIgnoringModifiers?.lowercased() == "f"
+                  let key = event.charactersIgnoringModifiers?.lowercased(),
+                  key == "f" || key == "g" || key == "e"
             else { return event }
 
             let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
@@ -119,10 +128,19 @@ final class MainWindowController: NSWindowController {
             let responder = self.window?.firstResponder
             guard !(responder is NSText || responder is NSTextField) else { return event }
 
-            // 长按 F 只切换一次。
+            // 长按只触发一次。
             if event.isARepeat { return nil }
 
-            self.toggleZenMode(nil)
+            switch key {
+            case "f":
+                self.toggleZenMode(nil)
+            case "g":
+                self.mainViewController.setViewMode(.grid)
+            case "e":
+                self.mainViewController.setViewMode(.loupe)
+            default:
+                return event
+            }
             return nil
         }
     }
@@ -201,6 +219,8 @@ final class MainWindowController: NSWindowController {
     func debugOpenRecentMenu() { debugOpenRecentMenu(retry: 0) }
     func setBg(_ raw: Int) { mainViewController.debugSetBackground(raw) }
     func setThumb(_ raw: Int) { mainViewController.debugSetThumb(raw) }
+    /// 调试用：切换网格 / 单张（不持久化）。
+    func debugSetViewMode(_ raw: Int) { mainViewController.debugSetViewMode(raw) }
     #endif
     #endif
 
@@ -227,6 +247,11 @@ final class MainWindowController: NSWindowController {
     #if DEBUG
     func captureBackdropSnapshot(to path: String) {
         mainViewController.debugCaptureBackdrop(to: path)
+    }
+
+    /// 只截网格层：窗口截图在暗色下会被 Metal 残留层污染。
+    func captureGridSnapshot(to path: String) {
+        mainViewController.debugCaptureGrid(to: path)
     }
     #endif
     #endif
@@ -310,9 +335,35 @@ final class MainWindowController: NSWindowController {
         mainViewController.debugHistogramMode(rgb)
     }
 
-    /// 调试用：向应用队列投递一次 F 键，验证本地快捷键监听。
-    func debugSendZenKey() {
+    /// 调试用：向应用队列投递一次按键，验证本地快捷键监听与网格导航。
+    /// 字符键用 keyCode 0（监听只看 characters）；控制键必须带真实 keyCode。
+    func debugSendKey(_ key: String) {
         guard let window else { return }
+        let keyCode: UInt16
+        let characters: String
+        switch key {
+        case "left":
+            keyCode = 123
+            characters = String(UnicodeScalar(UInt32(NSLeftArrowFunctionKey))!)
+        case "right":
+            keyCode = 124
+            characters = String(UnicodeScalar(UInt32(NSRightArrowFunctionKey))!)
+        case "down":
+            keyCode = 125
+            characters = String(UnicodeScalar(UInt32(NSDownArrowFunctionKey))!)
+        case "up":
+            keyCode = 126
+            characters = String(UnicodeScalar(UInt32(NSUpArrowFunctionKey))!)
+        case "return":
+            keyCode = 36
+            characters = "\r"
+        case "escape":
+            keyCode = 53
+            characters = "\u{1b}"
+        default:
+            keyCode = 0
+            characters = key
+        }
         let event = NSEvent.keyEvent(
             with: .keyDown,
             location: .zero,
@@ -320,15 +371,18 @@ final class MainWindowController: NSWindowController {
             timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber,
             context: nil,
-            characters: "f",
-            charactersIgnoringModifiers: "f",
+            characters: characters,
+            charactersIgnoringModifiers: characters,
             isARepeat: false,
-            keyCode: 3
+            keyCode: keyCode
         )
         if let event {
             NSApp.postEvent(event, atStart: false)
         }
     }
+
+    /// 调试用：向应用队列投递一次 F 键，验证禅模式监听。
+    func debugSendZenKey() { debugSendKey("f") }
     #endif
 
     @objc func toggleMetadata(_ sender: Any?) {
@@ -347,6 +401,12 @@ final class MainWindowController: NSWindowController {
         guard let raw = sender.representedObject as? Int,
               let mode = ViewPreferences.ZoomMode(rawValue: raw) else { return }
         mainViewController.setZoomMode(mode)
+    }
+
+    @objc func setViewMode(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? Int,
+              let mode = ViewPreferences.ViewMode(rawValue: raw) else { return }
+        mainViewController.setViewMode(mode)
     }
 
     @objc func zoomInAction(_ sender: Any?) {
@@ -391,6 +451,10 @@ final class MainWindowController: NSWindowController {
         updateFilmstripToggleItem()
     }
 
+    @objc func toggleViewMode(_ sender: Any?) {
+        mainViewController.setViewMode(mainViewController.viewMode == .grid ? .loupe : .grid)
+    }
+
     @objc func zoomClusterChanged(_ sender: Any?) {
         // 直接点击时 sender 是分段控件；经溢出菜单转发时是 NSMenuItem——
         // 已为簇设置 menuFormRepresentation（缩放适配子菜单），防御性忽略。
@@ -429,6 +493,18 @@ final class MainWindowController: NSWindowController {
         mainViewController.rebuildRecentMenu(into: recentMenu)
         let mouse = NSEvent.mouseLocation  // 屏幕坐标（左下原点）
         recentMenu.popUp(positioning: nil, at: NSPoint(x: mouse.x + 4, y: mouse.y - 4), in: nil)
+    }
+
+    /// 单按钮显示「下一步动作」：单张时显示网格图标，网格时显示单张图标。
+    private func updateViewModeToolbarItem() {
+        guard let item = viewModeToolbarItem else { return }
+        let isGrid = mainViewController.viewMode == .grid
+        let symbol = isGrid ? "photo" : "square.grid.2x2"
+        let title = isGrid
+            ? L10n.t("单张视图（E）", "Loupe View (E)")
+            : L10n.t("网格视图（G）", "Grid View (G)")
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+        item.toolTip = title
     }
 
     /// 按胶片条当前状态换图标与提示；目录没有直接图片时整条禁用。
@@ -482,6 +558,9 @@ extension MainWindowController: NSMenuItemValidation {
         case #selector(setZoomMode(_:)):
             let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
             menuItem.state = value == ViewPreferences.zoomMode.rawValue ? .on : .off
+        case #selector(setViewMode(_:)):
+            let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
+            menuItem.state = value == mainViewController.viewMode.rawValue ? .on : .off
         case #selector(setBackground(_:)):
             let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
             menuItem.state = value == ViewPreferences.background.rawValue ? .on : .off
@@ -526,6 +605,7 @@ private extension NSToolbarItem.Identifier {
     static let openFolder = NSToolbarItem.Identifier("HDRViewer.toolbar.open")
     static let recentFolders = NSToolbarItem.Identifier("HDRViewer.toolbar.recent")
     static let status = NSToolbarItem.Identifier("HDRViewer.toolbar.status")
+    static let viewMode = NSToolbarItem.Identifier("HDRViewer.toolbar.viewmode")
     static let hudToggle = NSToolbarItem.Identifier("HDRViewer.toolbar.hud")
     static let inspectorToggle = NSToolbarItem.Identifier("HDRViewer.toolbar.inspector")
     static let filmstripToggle = NSToolbarItem.Identifier("HDRViewer.toolbar.filmstrip")
@@ -545,7 +625,7 @@ extension MainWindowController: NSToolbarDelegate {
         // 面板上；面板收起时自动贴回窗口右缘。
         [
             .sidebarTrackingSeparator, .sidebarToggle, .space, .openGroup, .flexibleSpace,
-            .status, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle,
+            .viewMode, .status, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle,
             .inspectorTrackingSeparator
         ]
     }
@@ -553,7 +633,7 @@ extension MainWindowController: NSToolbarDelegate {
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [
             .sidebarTrackingSeparator, .sidebarToggle, .space, .openGroup, .flexibleSpace,
-            .status, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle,
+            .viewMode, .status, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle,
             .inspectorTrackingSeparator
         ]
     }
@@ -624,6 +704,27 @@ extension MainWindowController: NSToolbarDelegate {
                 itemIdentifier, symbol: "sidebar.trailing",
                 label: L10n.t("信息面板", "Info Panel"), action: #selector(toggleMetadata(_:))
             )
+        case .viewMode:
+            let item = symbolItem(
+                itemIdentifier,
+                symbol: "square.grid.2x2",
+                label: L10n.t("视图", "View"),
+                action: #selector(toggleViewMode(_:))
+            )
+            viewModeToolbarItem = item
+            // 比缩放簇低一档：窗口很窄时先保住现有控制，切换退到溢出菜单，
+            // 菜单与 G / E 快捷键仍然可用。
+            item.visibilityPriority = .standard
+            // 溢出菜单里只保留一个切换项；G / E 与「查看 → 视图模式」仍可直达。
+            let menuForm = NSMenuItem(
+                title: L10n.t("切换网格 / 单张", "Toggle Grid / Loupe"),
+                action: #selector(toggleViewMode(_:)),
+                keyEquivalent: ""
+            )
+            menuForm.target = self
+            item.menuFormRepresentation = menuForm
+            updateViewModeToolbarItem()
+            return item
         case .status:
             let item = NSToolbarItem(itemIdentifier: itemIdentifier)
             item.label = L10n.t("状态", "Status")

@@ -14,8 +14,11 @@ final class ContentContainerViewController: NSViewController {
 
     private let imageViewController: ImageViewController
     private let filmstripViewController: FilmstripViewController
+    private let gridViewController: GridViewController
 
     private var filmstripHeightConstraint: NSLayoutConstraint!
+    private var imageViewConstraints: [NSLayoutConstraint] = []
+    private var viewMode: ViewPreferences.ViewMode = .loupe
 
     /// 胶片条可见性/高度变化后回调（隐藏、折叠、目录无图都会走到），
     /// 工具栏开关按钮用它同步图标与可用状态。
@@ -28,9 +31,14 @@ final class ContentContainerViewController: NSViewController {
 
     private var storedHeight: CGFloat = defaultFilmstripHeight
 
-    init(imageViewController: ImageViewController, filmstripViewController: FilmstripViewController) {
+    init(
+        imageViewController: ImageViewController,
+        filmstripViewController: FilmstripViewController,
+        gridViewController: GridViewController
+    ) {
         self.imageViewController = imageViewController
         self.filmstripViewController = filmstripViewController
+        self.gridViewController = gridViewController
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -46,11 +54,18 @@ final class ContentContainerViewController: NSViewController {
         isFilmstripHidden = UserDefaults.standard.bool(forKey: Self.hiddenKey)
 
         addChild(imageViewController)
+        addChild(gridViewController)
         addChild(filmstripViewController)
 
         let imageView = imageViewController.view
         imageView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(imageView)
+
+        // 网格铺在预览之上、胶片条之下；胶片条在两种模式下都保留。
+        let gridView = gridViewController.view
+        gridView.translatesAutoresizingMaskIntoConstraints = false
+        gridView.isHidden = true
+        view.addSubview(gridView)
 
         let filmstripView = filmstripViewController.view
         filmstripView.translatesAutoresizingMaskIntoConstraints = false
@@ -60,12 +75,19 @@ final class ContentContainerViewController: NSViewController {
             equalToConstant: effectiveHeight()
         )
 
-        NSLayoutConstraint.activate([
-            // 工具栏是悬浮的：预览从安全区下方开始，侧栏/检查器仍保持全高。
+        // 工具栏是悬浮的：预览从安全区下方开始，侧栏/检查器仍保持全高。
+        imageViewConstraints = [
             imageView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             imageView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             imageView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            imageView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            imageView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ]
+
+        NSLayoutConstraint.activate(imageViewConstraints + [
+            gridView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            gridView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            gridView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            gridView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
             // 悬浮胶片条：图像从玻璃后面透出。
             filmstripView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Self.sideInset),
@@ -95,7 +117,36 @@ final class ContentContainerViewController: NSViewController {
     }
 
     private func updateOverlayInset() {
-        imageViewController.setBottomOverlayInset(overlayInset)
+        let inset = overlayInset
+        imageViewController.setBottomOverlayInset(inset)
+        gridViewController.setBottomOverlayInset(inset)
+    }
+
+    /// 切换中间画布的浏览模式：网格时隐藏 Metal 预览，网格的滚动内容
+    /// 仍然为底部悬浮胶片条留出空间。
+    func setViewMode(_ mode: ViewPreferences.ViewMode) {
+        guard viewMode != mode else { return }
+        viewMode = mode
+        let showsGrid = mode == .grid
+        gridViewController.view.isHidden = !showsGrid
+        if showsGrid {
+            // 网格模式下把 Metal 预览整个移出视图树：仅 isHidden 时
+            // CAMetalLayer 仍可能留在窗口合成层里，深色外观下会盖住网格。
+            NSLayoutConstraint.deactivate(imageViewConstraints)
+            imageViewController.view.removeFromSuperview()
+            gridViewController.setBottomOverlayInset(overlayInset)
+            gridViewController.refreshDisplay()
+            view.layoutSubtreeIfNeeded()
+            gridViewController.view.displayIfNeeded()
+            view.displayIfNeeded()
+        } else {
+            if imageViewController.view.superview == nil {
+                let imageView = imageViewController.view
+                view.addSubview(imageView, positioned: .below, relativeTo: gridViewController.view)
+                NSLayoutConstraint.activate(imageViewConstraints)
+            }
+            imageViewController.refreshDisplay()
+        }
     }
 
     private func applyHeight(animated: Bool) {
