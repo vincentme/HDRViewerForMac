@@ -175,6 +175,55 @@ final class ImageRendererFitRenderTests: XCTestCase {
         assertColor(sample(atRow: 50, col: 5, pixels: pixels), (1, 0, 0), "左右应留边")
     }
 
+    /// 离线渲染验证 fill 等比 cover：1:1 图放进 2:1 窗口，四象限纹理上下各占一半、
+    /// 左右边界在中间——证明宽高比不变（旧失真公式显示的是整幅纹理，象限位置不同）。
+    func testFillRendersUniformCover() throws {
+        let mapping = ImageRenderer.fillMapping(
+            imageSize: CGSize(width: 100, height: 100),
+            drawableSize: CGSize(width: 200, height: 100)
+        )
+        XCTAssertEqual(mapping.x, 1.0, accuracy: 1e-5)
+        XCTAssertEqual(mapping.y, 2.0, accuracy: 1e-5)
+
+        // 四象限纹理：行 0-49（下）左蓝右黄，行 50-99（上）左红右绿。
+        let input = try makeTexture(width: 100, height: 100) { row, col in
+            let top = row >= 50
+            let left = col < 50
+            switch (top, left) {
+            case (false, true): return (0, 0, 1)      // 下左 蓝
+            case (false, false): return (1, 1, 0)     // 下右 黄
+            case (true, true): return (1, 0, 0)       // 上左 红
+            case (true, false): return (0, 1, 0)      // 上右 绿
+            }
+        }
+        let output = try makeTexture(width: 200, height: 100) { _, _ in (0, 0, 0) }
+
+        let commandBuffer = try XCTUnwrap(queue.makeCommandBuffer())
+        pipeline.encode(
+            input: input,
+            output: output,
+            commandBuffer: commandBuffer,
+            displayHeadroom: 1.0,
+            contentHeadroom: 1.0,
+            scale: mapping,
+            clearColor: MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+        )
+        commandBuffer.commit()
+        commandBuffer.waitUntilCompleted()
+
+        let pixels = try read(output, width: 200, height: 100)
+        // 等比 cover（sy=2）：可见的是纹理竖向中央一半；此测试基底里纹理内存行
+        // 与显示行垂直翻转（shader 的 V-flip 补偿，见 ToneMapPipeline 注释），
+        // 所以纹理行 50-99 显示在输出上半、行 0-49 在输出下半；左右不翻转。
+        assertColor(sample2D(atRow: 10, col: 50, width: 200, pixels: pixels), (1, 0, 0), "上左应为红")
+        assertColor(sample2D(atRow: 10, col: 150, width: 200, pixels: pixels), (0, 1, 0), "上右应为绿")
+        assertColor(sample2D(atRow: 90, col: 50, width: 200, pixels: pixels), (0, 0, 1), "下左应为蓝")
+        assertColor(sample2D(atRow: 90, col: 150, width: 200, pixels: pixels), (1, 1, 0), "下右应为黄")
+        // 避开象限分界行（输出行 50），两侧各取一点确认上下分区。
+        assertColor(sample2D(atRow: 40, col: 150, width: 200, pixels: pixels), (0, 1, 0), "分界行上方应为绿")
+        assertColor(sample2D(atRow: 60, col: 150, width: 200, pixels: pixels), (1, 1, 0), "分界行下方应为黄")
+    }
+
     // MARK: - 辅助
 
     private func makeTexture(
@@ -231,6 +280,11 @@ final class ImageRendererFitRenderTests: XCTestCase {
         return (Float(pixels[base]), Float(pixels[base + 1]), Float(pixels[base + 2]))
     }
 
+    private func sample2D(atRow row: Int, col: Int, width: Int, pixels: [Float16]) -> (Float, Float, Float) {
+        let base = (row * width + col) * 4
+        return (Float(pixels[base]), Float(pixels[base + 1]), Float(pixels[base + 2]))
+    }
+
     private func assertColor(
         _ actual: (Float, Float, Float),
         _ expected: (Float, Float, Float),
@@ -241,5 +295,114 @@ final class ImageRendererFitRenderTests: XCTestCase {
         XCTAssertEqual(actual.0, expected.0, accuracy: 3e-2, "\(message) R", file: file, line: line)
         XCTAssertEqual(actual.1, expected.1, accuracy: 3e-2, "\(message) G", file: file, line: line)
         XCTAssertEqual(actual.2, expected.2, accuracy: 3e-2, "\(message) B", file: file, line: line)
+    }
+}
+
+/// fill 模式（等比 cover）：宽高比必须保持不变，且两轴都 ≥ 1（真正铺满）。
+/// 旧实现把修正系数放错轴，fill 实际是拉伸变形——这里的用例就是回归防线。
+final class ImageRendererFillMappingTests: XCTestCase {
+
+    /// 竖图 1:2 放进 2:1 窗口：宽度铺满（sx=1），高度溢出裁切（sy = va/ai = 4）。
+    func testPortraitImageFillsWidth() {
+        let m = ImageRenderer.fillMapping(
+            imageSize: CGSize(width: 500, height: 1000),
+            drawableSize: CGSize(width: 1000, height: 500)
+        )
+        XCTAssertEqual(m.x, 1.0, accuracy: 1e-6)
+        XCTAssertEqual(m.y, 4.0, accuracy: 1e-6)
+    }
+
+    /// 横图 3:1 放进 16:9：高度铺满，宽度溢出裁切。
+    func testWideImageFillsHeight() {
+        let m = ImageRenderer.fillMapping(
+            imageSize: CGSize(width: 3000, height: 1000),
+            drawableSize: CGSize(width: 1920, height: 1080)
+        )
+        XCTAssertEqual(m.x, 3000.0 / 1000.0 / (1920.0 / 1080.0), accuracy: 1e-6)
+        XCTAssertEqual(m.y, 1.0, accuracy: 1e-6)
+    }
+
+    /// 比例不变性：sx/sy == ai/va，且 cover 要求两轴都 ≥ 1。
+    func testFillPreservesAspectRatioAndCovers() {
+        let cases: [(Int, Int, Int, Int)] = [
+            (500, 1000, 1000, 500),
+            (3000, 1000, 1920, 1080),
+            (800, 600, 1100, 700),
+            (1920, 1080, 800, 600),
+            (100, 100, 200, 100)
+        ]
+        for (iw, ih, dw, dh) in cases {
+            let m = ImageRenderer.fillMapping(
+                imageSize: CGSize(width: iw, height: ih),
+                drawableSize: CGSize(width: dw, height: dh)
+            )
+            let ai = Double(iw) / Double(ih)
+            let va = Double(dw) / Double(dh)
+            XCTAssertEqual(Double(m.x) / Double(m.y), ai / va, accuracy: 1e-5, "\(iw)x\(ih) in \(dw)x\(dh) 比例")
+            XCTAssertGreaterThanOrEqual(Double(min(m.x, m.y)), 1.0 - 1e-6, "\(iw)x\(ih) in \(dw)x\(dh) cover")
+        }
+    }
+
+    func testDegenerateReturnsIdentity() {
+        let m = ImageRenderer.fillMapping(imageSize: .zero, drawableSize: CGSize(width: 100, height: 100))
+        XCTAssertEqual(m.x, 1.0, accuracy: 1e-6)
+        XCTAssertEqual(m.y, 1.0, accuracy: 1e-6)
+    }
+}
+
+/// 锚点缩放数学：缩放围绕图像自身中心发生，锚点补偿 = d·(1−f)。
+final class ImageRendererAnchoredPanTests: XCTestCase {
+
+    /// 无平移、锚点在视图中心：pan 保持为零。
+    func testCenterAnchorKeepsZeroPan() {
+        let pan = ImageRenderer.anchoredPan(
+            panOffset: .zero,
+            anchor: CGPoint(x: 50, y: 50),
+            viewSize: CGSize(width: 100, height: 100),
+            factor: 2,
+            fitShiftPoints: 0
+        )
+        XCTAssertEqual(pan.x, 0, accuracy: 1e-6)
+        XCTAssertEqual(pan.y, 0, accuracy: 1e-6)
+    }
+
+    /// 锚点正好在图像中心：任何倍率都不动 pan。
+    func testAnchorAtImageCenterKeepsPan() {
+        let pan = ImageRenderer.anchoredPan(
+            panOffset: CGPoint(x: 30, y: -20),
+            anchor: CGPoint(x: 80, y: 70),
+            viewSize: CGSize(width: 100, height: 100),
+            factor: 3,
+            fitShiftPoints: 0
+        )
+        XCTAssertEqual(pan.x, 30, accuracy: 1e-6)
+        XCTAssertEqual(pan.y, -20, accuracy: 1e-6)
+    }
+
+    /// 已平移 (30, −20) 后围绕视图中心放大 2×：pan → (60, −40)。
+    func testViewCenterAnchorAdjustsPan() {
+        let pan = ImageRenderer.anchoredPan(
+            panOffset: CGPoint(x: 30, y: -20),
+            anchor: CGPoint(x: 50, y: 50),
+            viewSize: CGSize(width: 100, height: 100),
+            factor: 2,
+            fitShiftPoints: 0
+        )
+        XCTAssertEqual(pan.x, 60, accuracy: 1e-6)
+        XCTAssertEqual(pan.y, -40, accuracy: 1e-6)
+    }
+
+    /// fit 让位 20pt 时图像中心上移到 (50, 30)；围绕视图中心放大 2×
+    /// 应把中心推到 (50, 10)，对应 panOffset.y = 20。
+    func testFitShiftIsAccountedFor() {
+        let pan = ImageRenderer.anchoredPan(
+            panOffset: .zero,
+            anchor: CGPoint(x: 50, y: 50),
+            viewSize: CGSize(width: 100, height: 100),
+            factor: 2,
+            fitShiftPoints: 20
+        )
+        XCTAssertEqual(pan.x, 0, accuracy: 1e-6)
+        XCTAssertEqual(pan.y, 20, accuracy: 1e-6)
     }
 }

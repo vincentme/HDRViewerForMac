@@ -55,6 +55,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         controller.copyMetadata()
                     } else if step.hasPrefix("zoom:") {
                         controller.setZoom(Int(step.dropFirst("zoom:".count)) ?? 0)
+                    } else if step == "zoomin" {
+                        controller.zoomInAction(nil)
+                    } else if step == "zoomout" {
+                        controller.zoomOutAction(nil)
+                    } else if step == "dblclick" {
+                        controller.debugDoubleClickImage()
                     } else if step.hasPrefix("bg:") {
                         controller.setBg(Int(step.dropFirst("bg:".count)) ?? 0)
                     } else if step.hasPrefix("thumb:") {
@@ -327,11 +333,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         inspectMenu.addItem(.separator())
 
         // 缩放适配；⌘1/⌘2/⌘3 按菜单顺序切换，工具栏分段控件同步高亮。
+        // 放大/缩小是自由缩放动作（⌘+/⌘−，以视图中心为锚点），不是模式。
         let zoomMenuItem = NSMenuItem(title: L10n.t("缩放适配", "Zoom"), action: nil, keyEquivalent: "")
         let zoomMenu = NSMenu(title: L10n.t("缩放适配", "Zoom"))
         zoomMenu.addItem(modeItem(L10n.t("适应窗口", "Fit"), action: #selector(MainWindowController.setZoomMode(_:)), raw: 0, key: "1"))
         zoomMenu.addItem(modeItem(L10n.t("实际像素 1:1", "Actual Pixels 1:1"), action: #selector(MainWindowController.setZoomMode(_:)), raw: 1, key: "2"))
         zoomMenu.addItem(modeItem(L10n.t("填充窗口", "Fill"), action: #selector(MainWindowController.setZoomMode(_:)), raw: 2, key: "3"))
+        zoomMenu.addItem(.separator())
+        let zoomInItem = NSMenuItem(
+            title: L10n.t("放大", "Zoom In"),
+            action: #selector(MainWindowController.zoomInAction(_:)),
+            keyEquivalent: "+"
+        )
+        zoomInItem.target = openFolderTarget
+        let zoomOutItem = NSMenuItem(
+            title: L10n.t("缩小", "Zoom Out"),
+            action: #selector(MainWindowController.zoomOutAction(_:)),
+            keyEquivalent: "-"
+        )
+        zoomOutItem.target = openFolderTarget
+        zoomMenu.addItem(zoomInItem)
+        zoomMenu.addItem(zoomOutItem)
         zoomMenuItem.submenu = zoomMenu
         inspectMenu.addItem(zoomMenuItem)
 

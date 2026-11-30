@@ -163,6 +163,8 @@ final class MainWindowController: NSWindowController {
     func setFilmstripHidden(_ hidden: Bool) { mainViewController.debugSetFilmstripHidden(hidden) }
     #if DEBUG
     func setZoom(_ raw: Int) { mainViewController.debugSetZoom(raw) }
+    /// 调试用：模拟图像区双击（适应 ↔ 1:1 切换）。
+    func debugDoubleClickImage() { mainViewController.debugToggleFitActual() }
     func setBg(_ raw: Int) { mainViewController.debugSetBackground(raw) }
     func setThumb(_ raw: Int) { mainViewController.debugSetThumb(raw) }
     #endif
@@ -294,6 +296,14 @@ final class MainWindowController: NSWindowController {
         guard let raw = sender.representedObject as? Int,
               let mode = ViewPreferences.ZoomMode(rawValue: raw) else { return }
         mainViewController.setZoomMode(mode)
+    }
+
+    @objc func zoomInAction(_ sender: Any?) {
+        mainViewController.zoomIn()
+    }
+
+    @objc func zoomOutAction(_ sender: Any?) {
+        mainViewController.zoomOut()
     }
 
     @objc func setBackground(_ sender: NSMenuItem) {

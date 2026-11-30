@@ -18,6 +18,15 @@ final class ImageViewController: NSViewController {
 
     /// 直方图与 headroom 数据回传给右侧 inspector。
     var onInspectorStatsChanged: ((ImageHistogram?, HeadroomStats?) -> Void)?
+    /// 缩放百分比变化（renderer 在 draw 时触发，主线程）。
+    var onZoomPercentChange: ((Int) -> Void)?
+    /// 图像区双击：适应 ↔ 1:1 切换（目标模式由 MainViewController 决定）。
+    var onDoubleClickImage: (() -> Void)?
+
+    /// 当前是否偏离模式锚点（zoom ≠ 1）。
+    var isImageZoomed: Bool { renderer?.isZoomed ?? false }
+    /// 当前生效的缩放模式。
+    var currentZoomMode: ViewPreferences.ZoomMode { renderer?.zoomMode ?? .fit }
     private var currentHistogram: ImageHistogram?
     private var contentHeadroom: Float = 1
     private var displayHeadroom: Float = 1
@@ -155,12 +164,15 @@ final class ImageViewController: NSViewController {
         self.renderer = renderer
         // 容器可能在 renderer 就绪前就推过 inset（loadView 顺序），这里兜底同步一次。
         renderer.setBottomInset(bottomOverlayInset)
+        renderer.onZoomPercentChange = { [weak self] percent in
+            self?.onZoomPercentChange?(percent)
+        }
         metalView.device = device
         metalView.delegate = renderer
 
-        metalView.onZoom = { [weak self] factor in
+        metalView.onZoom = { [weak self] factor, anchor in
             guard let self else { return }
-            self.renderer?.zoom(by: factor)
+            self.renderer?.zoom(by: factor, anchorInView: anchor, viewSize: self.metalView.bounds.size)
             self.metalView.setNeedsDisplay(self.metalView.bounds)
         }
         metalView.onPan = { [weak self] delta in
@@ -168,10 +180,8 @@ final class ImageViewController: NSViewController {
             self.renderer?.pan(by: delta)
             self.metalView.setNeedsDisplay(self.metalView.bounds)
         }
-        metalView.onReset = { [weak self] in
-            guard let self else { return }
-            self.renderer?.resetTransform()
-            self.metalView.setNeedsDisplay(self.metalView.bounds)
+        metalView.onDoubleClick = { [weak self] in
+            self?.onDoubleClickImage?()
         }
         metalView.onMouseDown = { [weak self] in
             self?.onActivate?()
@@ -495,6 +505,12 @@ final class ImageViewController: NSViewController {
 
     func setZoomMode(_ mode: ViewPreferences.ZoomMode) {
         renderer?.setZoomMode(mode)
+        metalView.setNeedsDisplay(metalView.bounds)
+    }
+
+    /// 键盘/菜单缩放：以视图中心为锚点（视图中心内容保持不动）。
+    func applyZoom(_ factor: CGFloat) {
+        renderer?.zoomFromCenter(by: factor, viewSize: metalView.bounds.size)
         metalView.setNeedsDisplay(metalView.bounds)
     }
 

@@ -1589,6 +1589,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 | 目录树点击后高亮有时不出现 | `selectionHighlightStyle = .none` 时 AppKit 不传播 emphasis（窗口 key）变化、也不保证失效选中行视图：启动/FolderWatcher 重建在窗口未激活时选中一行，行按失焦档（55% alpha，浅色下近不可见）绘制后不再更新；点击已选中行也完全不重绘 | `SidebarRowView` 绘制时直接读 `window.isKeyWindow`（不信任行视图自带的 `isEmphasized` 旧值）；失焦用中性灰 `Theme.selectionFillInactive`、聚焦用全强度 `selectionFill`；窗口 `didBecomeKey`/`didResignKey` 通知异步一拍 `enumerateAvailableRowViews` 失效可见行；`outlineViewSelectionDidChange` 也显式失效可见行；外观切换时行自行 `needsDisplay`。顺带修正浅色模式选中行文字对比度（浅蓝底保留深字，不再误用 emphasized 白字） |
 | 胶片条悬浮胶囊挡住竖图底部 | 预览画布铺满整个右侧区域，fit 模式按整窗构图，悬浮胶片条（112pt + 底部 16pt）正好盖住竖图的底边 | `ImageRenderer` 新增 `bottomInset`：fit 模式把图像完整放进「去掉胶片条后的可见区域」并在其中居中（`fitMapping` 纯函数，NDC 上移半个 inset；inset 为 0 时与旧整窗公式逐项一致）；fill / 1:1 / 缩放平移保持整窗构图；胶片条隐藏、折叠或当前目录无图时 inset 自动归零。`fitMapping` 数值与离线渲染几何（真实 shader 读回像素）均有单元测试 |
 | 调试脚本污染用户真实偏好 | `--ui-script` 的 zoom:/bg:/thumb:/hidestrip/appearance:/togglemeta 步骤复用会持久化的用户设置路径，而调试二进制与正式版同 bundle ID、共享 defaults——一次验收运行把用户默认缩放模式写成了填充、胶片条写成隐藏 | 调试路径全部改走非持久化变体：`MainViewController.setZoomMode/setBackground/setThumbnailSize/toggleMetadata` 加 `persist: Bool = true` 参数，`--ui-script` 与 `--hide-meta`/`--hide-strip` 分支统一传 `persist: false`；`debugSetHistogramMode` 直接应用模式不写偏好；zen 模式本来就传 persist: false 不变。实测跑完整污染脚本后 defaults 逐键比对无变化 |
+| fill（填充）模式宽高比失真 | 基础映射（scale 1,1）本身是把图像拉伸到整窗，fill 的修正系数被放错轴（单轴 >1、另一轴=1 的组合比例恰好相反），fill 实际是拉伸变形——竖图横向被压扁、横图纵向压扁 | `ImageRenderer.fillMapping` 重写为等比 cover：`sx/sy = ai/va` 且两轴都 ≥ 1（图更宽时宽度溢出裁切、高度正好铺满；图更窄反之）。`ImageRendererFillMappingTests` 锁死比例不变性 + cover 性质，`testFillRendersUniformCover` 用四象限纹理离线渲染读回像素验证（旧公式下象限位置完全不同，必然失败） |
 
 ### 15.4 当前限制
 
@@ -1632,6 +1633,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 12. ~~界面第 3 期：EXIF 解析与复制~~ **已完成**：`ExifSummary` 从 ImageIO 属性提取拍摄参数，追加「拍摄」分组；面板支持一键复制全部与逐行右键复制。
 13. ~~界面第 4 期（焦点与布局部分）~~ **已完成**：统一焦点到目录树，←/→ 有图切图、无图折叠，Return 展开；两条内部边界可拖动，信息面板与胶片条可从「浏览」菜单隐藏，高度与隐藏状态持久化。播放条并入胶片条仍待做。
 14. ~~工具栏快捷控制与缩放快捷键~~ **已完成**：工具栏新增「缩放适配」分段控件（适应 / 1:1 / 填充，菜单 / 快捷键切换时经 `onZoomModeChange` 回调同步选中段）与胶片条开关按钮（图标随显示状态切换，目录无图时禁用，状态经 `onLayoutChange` 回调同步）；「查看 → 缩放适配」三项加 ⌘1 / ⌘2 / ⌘3（按菜单顺序对应适应 / 1:1 / 填充）。
+15. ~~自由缩放交互补全~~ **已完成**：「放大 ⌘+」「缩小 ⌘−」菜单项（每步 ×1.25，以视图中心为锚点）；滚轮/捏合缩放以指针为锚点（`anchoredPan` 数学：中心平移 d·(1−f)，d = 锚点 − 图像中心，fit 模式计入底部让位）；状态栏显示相对 1:1 的缩放百分比（renderer draw 时经 `onZoomPercentChange` 回调）；图像区双击在适应 ↔ 1:1 间切换（已放大时先回到当前模式锚点）。拉伸（非等比）模式经评估不做——破坏几何形状，专业查看器均无此模式。
 15. PFM / DPX：PFM 解析成本低（`PF\n` + 行序标记 + 32-bit float），自研即可直达线性管线；DPX/Cineon 是 10-bit log，需要 OpenImageIO 或自建 log→linear，放在专业格式可选后端里做。
 
 ### 15.6 复现构建

@@ -58,6 +58,8 @@ final class MainViewController: NSViewController {
     private var lastSkippedCount = 0
     private var statusResetWorkItem: DispatchWorkItem?
     private var rootURL: URL?
+    /// 当前缩放百分比（renderer draw 时回传）；未加载图像时不上屏。
+    private var zoomPercent: Int = 100
     private(set) var showsDebugInfo = UserDefaults.standard.object(forKey: "HDRViewer.showHUD") as? Bool ?? false
 
     override func loadView() {
@@ -202,6 +204,14 @@ final class MainViewController: NSViewController {
         }
         contentContainer.onLayoutChange = { [weak self] in
             self?.onFilmstripStateChange?()
+        }
+        imageViewController.onZoomPercentChange = { [weak self] percent in
+            self?.zoomPercent = percent
+            guard let self else { return }
+            self.updateStatus(count: self.browserViewController.allItems.count)
+        }
+        imageViewController.onDoubleClickImage = { [weak self] in
+            self?.toggleFitActual(persist: true)
         }
         imageViewController.setDebugInfoVisible(showsDebugInfo)
         imageViewController.onInspectorStatsChanged = { [weak self] histogram, headroom in
@@ -395,6 +405,29 @@ final class MainViewController: NSViewController {
         onZoomModeChange?(mode)
     }
 
+    /// 键盘/菜单「放大」：以视图中心为锚点，步进 ×1.25。
+    func zoomIn() {
+        imageViewController.applyZoom(1.25)
+    }
+
+    /// 键盘/菜单「缩小」。
+    func zoomOut() {
+        imageViewController.applyZoom(1 / 1.25)
+    }
+
+    /// 图像区双击：适应 ↔ 1:1 互切；已放大（zoom ≠ 1）时先回到当前模式锚点。
+    /// 双击是用户手势，持久化；调试脚本走 persist: false。
+    func toggleFitActual(persist: Bool) {
+        let current = imageViewController.currentZoomMode
+        let target: ViewPreferences.ZoomMode
+        if imageViewController.isImageZoomed {
+            target = current
+        } else {
+            target = current == .actual ? .fit : .actual
+        }
+        setZoomMode(target, persist: persist)
+    }
+
     func setBackground(_ style: ViewPreferences.Background, persist: Bool = true) {
         if persist { ViewPreferences.background = style }
         imageViewController.applyBackground(style)
@@ -515,6 +548,8 @@ final class MainViewController: NSViewController {
     // 调试路径一律 persist: false：`--ui-script` 是验收工具，不允许改写
     // 用户的真实偏好（同 bundle ID 共享 defaults）。
     func debugSetZoom(_ raw: Int) { if let m = ViewPreferences.ZoomMode(rawValue: raw) { setZoomMode(m, persist: false) } }
+    /// 调试用：模拟图像区双击（不持久化）。
+    func debugToggleFitActual() { toggleFitActual(persist: false) }
     func debugSetBackground(_ raw: Int) { if let b = ViewPreferences.Background(rawValue: raw) { setBackground(b, persist: false) } }
     func debugSetThumb(_ raw: Int) { if let t = ViewPreferences.ThumbnailSize(rawValue: raw) { setThumbnailSize(t, persist: false) } }
     func debugSearch(_ query: String) { browserViewController.debugSearch(query) }
@@ -676,7 +711,9 @@ final class MainViewController: NSViewController {
 
     private func updateStatus(count: Int) {
         let suffix = lastSkippedCount > 0 ? L10n.skipped(lastSkippedCount) : ""
-        statusLabel.stringValue = L10n.photos(count) + suffix
+        // 有图像在显示时附带缩放百分比（相对实际像素 1:1）。
+        let zoomSuffix = currentImage != nil ? " · \(zoomPercent)%" : ""
+        statusLabel.stringValue = L10n.photos(count) + suffix + zoomSuffix
     }
 
     /// 在状态栏短暂显示提示，几秒后恢复成张数。
