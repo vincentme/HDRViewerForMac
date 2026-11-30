@@ -34,12 +34,13 @@ final class MainWindowController: NSWindowController {
             NSImage(systemSymbolName: "plus.magnifyingglass", accessibilityDescription: L10n.t("放大", "Zoom In")),
             forSegment: 4
         )
-        control.setWidth(28, forSegment: 3)
-        control.setWidth(28, forSegment: 4)
+        control.setWidth(24, forSegment: 3)
+        control.setWidth(24, forSegment: 4)
         return control
     }()
 
-    /// 打开簇（单胶囊两段）：📁 打开文件夹动作，🕐 显示最近菜单。
+    /// 打开簇（单胶囊两段）：📁 打开文件夹动作，🕐 点击手动弹出最近菜单。
+    /// `.momentary` 下 setMenu 的自动弹出不可靠，改为 action 里 popUp。
     private lazy var openClusterControl: NSSegmentedControl = {
         let control = NSSegmentedControl(
             images: [
@@ -52,8 +53,6 @@ final class MainWindowController: NSWindowController {
         )
         control.setWidth(30, forSegment: 0)
         control.setWidth(30, forSegment: 1)
-        control.setShowsMenuIndicator(true, forSegment: 1)
-        control.setMenu(recentMenu, forSegment: 1)
         return control
     }()
 
@@ -197,6 +196,9 @@ final class MainWindowController: NSWindowController {
     func setZoom(_ raw: Int) { mainViewController.debugSetZoom(raw) }
     /// 调试用：模拟图像区双击（适应 ↔ 1:1 切换）。
     func debugDoubleClickImage() { mainViewController.debugToggleFitActual() }
+
+    /// 调试用：弹出最近菜单验证内容与挂接。
+    func debugOpenRecentMenu() { debugOpenRecentMenu(retry: 0) }
     func setBg(_ raw: Int) { mainViewController.debugSetBackground(raw) }
     func setThumb(_ raw: Int) { mainViewController.debugSetThumb(raw) }
     #endif
@@ -284,11 +286,20 @@ final class MainWindowController: NSWindowController {
     }
 
     /// 调试用：弹出最近菜单验证内容与挂接（popUp 阻塞在菜单跟踪直到关闭）。
-    func debugOpenRecentMenu() {
-        mainViewController.rebuildRecentMenu(into: recentMenu)
-        let titles = recentMenu.items.map { $0.title.isEmpty ? "(空)" : $0.title }
-        NSLog("[HDRViewer] recent menu items=\(recentMenu.items.count) \(titles)")
-        recentMenu.popUp(positioning: nil, at: NSPoint(x: 500, y: 500), in: nil)
+    /// 工具栏自定义视图在窗口可见后的首个布局周期才装进窗口，未就绪时重试。
+    func debugOpenRecentMenu(retry: Int = 0) {
+        if openClusterControl.window == nil {
+            guard retry < 40 else {
+                NSLog("[HDRViewer] openrecent: gave up, cluster never entered window ctrl=\(ObjectIdentifier(openClusterControl))")
+                return
+            }
+            NSLog("[HDRViewer] openrecent: cluster not in window, retry=\(retry)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                self?.debugOpenRecentMenu(retry: retry + 1)
+            }
+            return
+        }
+        presentRecentMenu(from: openClusterControl, segment: 1)
     }
 
     func debugToggleSection(_ title: String) {
@@ -396,9 +407,27 @@ final class MainWindowController: NSWindowController {
     }
 
     @objc func openClusterChanged(_ sender: NSSegmentedControl) {
-        // 段 1（最近）由分段控件自带的菜单接管，这里只处理打开动作。
-        guard sender.selectedSegment == 0 else { return }
-        mainViewController.openFolder(nil)
+        #if DEBUG
+        NSLog("[HDRViewer] openCluster segment=\(sender.selectedSegment)")
+        #endif
+        switch sender.selectedSegment {
+        case 0:
+            mainViewController.openFolder(nil)
+        case 1:
+            presentRecentMenu(from: sender, segment: 1)
+        default: break
+        }
+    }
+
+    /// 在「最近」段正下方弹出最近菜单。`.momentary` 分段控件的 setMenu
+    /// 自动弹出不可靠，统一走手动 popUp；popUp 会阻塞在菜单跟踪直到关闭。
+    /// 在「最近」段弹出最近菜单。macOS 26 工具栏对自定义视图不重新挂载窗口
+    /// （`view.window` 恒为 nil，popUp(in: view) 无法定位），改用点击时的全局
+    /// 鼠标位置锚定——真实点击时菜单正好出现在光标下方。
+    private func presentRecentMenu(from control: NSSegmentedControl, segment: Int) {
+        mainViewController.rebuildRecentMenu(into: recentMenu)
+        let mouse = NSEvent.mouseLocation  // 屏幕坐标（左下原点）
+        recentMenu.popUp(positioning: nil, at: NSPoint(x: mouse.x + 4, y: mouse.y - 4), in: nil)
     }
 
     /// 按胶片条当前状态换图标与提示；目录没有直接图片时整条禁用。
@@ -509,13 +538,23 @@ private extension NSToolbarItem.Identifier {
 extension MainWindowController: NSToolbarDelegate {
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         // 刷新不在工具栏：自动刷新（FSEvents 增量）是主路径，兜底用「文件 → 刷新 ⌘R」。
-        // 目录栏开关与「打开+最近」之间用 .space 断开布局；打开组用 NSToolbarItemGroup
+        // 目录栏开关与「打开+最近」之间用 .space 断开布局；打开簇用分段控件
         // 合体（macOS 26 工具栏相邻项不会自动成组）。
-        [.sidebarToggle, .sidebarTrackingSeparator, .space, .openGroup, .flexibleSpace, .status, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle]
+        // .inspectorTrackingSeparator 放最右：右侧按钮停在面板左缘而非盖在
+        // 面板上；面板收起时自动贴回窗口右缘。
+        [
+            .sidebarTrackingSeparator, .sidebarToggle, .space, .openGroup, .flexibleSpace,
+            .status, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle,
+            .inspectorTrackingSeparator
+        ]
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.sidebarTrackingSeparator, .sidebarToggle, .space, .openGroup, .flexibleSpace, .status, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle]
+        [
+            .sidebarTrackingSeparator, .sidebarToggle, .space, .openGroup, .flexibleSpace,
+            .status, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle,
+            .inspectorTrackingSeparator
+        ]
     }
 
     func toolbar(
@@ -555,6 +594,9 @@ extension MainWindowController: NSToolbarDelegate {
             item.label = L10n.t("状态", "Status")
             item.paletteLabel = L10n.t("状态", "Status")
             item.view = mainViewController.statusToolbarView
+            // 加了信息面板 tracking separator 后右侧空间变紧，状态文字
+            // 优先级低于其他 .high 按钮，会被最先挤进溢出菜单——提到同级。
+            item.visibilityPriority = .high
             return item
         case .hudToggle:
             // 柱状图：HUD 是图像上的数据浮层；与胶片条的底带矩形剪影区分开。
