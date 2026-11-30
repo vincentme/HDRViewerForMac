@@ -123,6 +123,10 @@ HDRVIEWER_TEST_SAMPLES=~/Pictures/2025/04 xcrun xctest \
   build/Build/Products/Debug/HDRViewerTests.xctest
 ```
 
+### 图像基准集
+
+[`Tests/Fixtures/Baseline`](Tests/Fixtures/Baseline) 收录了 24 个重命名后的典型样本：JPEG/PNG/WebP/HEIC/HEIF/AVIF/JXL/TIFF/DNG，以及 GIF/APNG/BMP/PSD/JP2/EXR/Radiance/Ultra HDR/ISO gain map/16-bit/float HDR 等变体。`BaselineFixturesTests` 会让每个文件走一遍 `DecodePipeline`，清单与观测 metadata 见 [`manifest.json`](Tests/Fixtures/Baseline/manifest.json)。
+
 ## 已知限制
 
 - 未开启 App Sandbox、未公证：发布形态是 GitHub 直发，不走 Mac App Store
