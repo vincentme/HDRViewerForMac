@@ -126,10 +126,12 @@ final class ContentContainerViewController: NSViewController {
         applyHeight(animated: true)
     }
 
-    func setFilmstripHidden(_ hidden: Bool) {
+    func setFilmstripHidden(_ hidden: Bool, persist: Bool = true) {
         guard isFilmstripHidden != hidden else { return }
         isFilmstripHidden = hidden
-        UserDefaults.standard.set(hidden, forKey: Self.hiddenKey)
+        if persist {
+            UserDefaults.standard.set(hidden, forKey: Self.hiddenKey)
+        }
         applyHeight(animated: true)
     }
 }

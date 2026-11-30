@@ -13,6 +13,7 @@ final class ImageViewController: NSViewController {
 
     private var renderer: ImageRenderer?
     private var lastMetadata: ImageMetadata?
+    private var isHUDVisible = false
     private var observerTokens: [NSObjectProtocol] = []
 
     /// 直方图与 headroom 数据回传给右侧 inspector。
@@ -323,9 +324,9 @@ final class ImageViewController: NSViewController {
         previewView.isHidden = true
         previewView.image = nil
         messageLabel.isHidden = true
-        hud.isHidden = false
         hud.update(fileName: fileName, metadata: loaded.metadata)
         lastMetadata = loaded.metadata
+        hud.isHidden = !isHUDVisible
         contentHeadroom = max(loaded.metadata.contentHeadroom, 1)
         currentHistogram = nil
         updateHeadroom()
@@ -482,7 +483,9 @@ final class ImageViewController: NSViewController {
     }
 
     func setDebugInfoVisible(_ visible: Bool) {
+        isHUDVisible = visible
         hud.setDebugInfoVisible(visible)
+        hud.isHidden = !visible || lastMetadata == nil
     }
 
     func setZoomMode(_ mode: ViewPreferences.ZoomMode) {

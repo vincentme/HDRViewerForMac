@@ -16,7 +16,6 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
     let outlineView = ImageOutlineView()
 
     private let headerTitleLabel = NSTextField(labelWithString: "目录")
-    private let headerCountLabel = NSTextField(labelWithString: "")
     private let pathLabel = NSTextField(labelWithString: "")
     private let footerLine = HairlineView(frame: .zero)
     private let glassView = GlassSurfaceView(
@@ -65,16 +64,9 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         headerTitleLabel.lineBreakMode = .byTruncatingMiddle
         headerTitleLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        headerCountLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
-        headerCountLabel.textColor = .tertiaryLabelColor
-        headerCountLabel.alignment = .right
-        headerCountLabel.setContentHuggingPriority(.required, for: .horizontal)
-        headerCountLabel.translatesAutoresizingMaskIntoConstraints = false
-
         let header = NSView()
         header.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(headerTitleLabel)
-        header.addSubview(headerCountLabel)
         view.addSubview(header)
 
         searchField.placeholderString = "搜索目录"
@@ -167,10 +159,7 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
 
             headerTitleLabel.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 14),
             headerTitleLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
-            headerTitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: headerCountLabel.leadingAnchor, constant: -6),
-
-            headerCountLabel.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -12),
-            headerCountLabel.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            headerTitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: header.trailingAnchor, constant: -12),
 
             scrollView.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 6),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -214,7 +203,6 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         }
         self.rootURL = root
         self.allItems = items
-        headerCountLabel.stringValue = "\(items.count) 张"
         pathLabel.stringValue = root.path
         searchField.isEnabled = true
 
@@ -249,7 +237,6 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         nodeByPath.removeAll()
         expandedPaths.removeAll()
         selectedFolderPath = nil
-        headerCountLabel.stringValue = ""
         pathLabel.stringValue = ""
         searchField.isEnabled = false
         searchField.stringValue = ""
@@ -264,6 +251,8 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
     @objc private func submitSearch(_ sender: Any?) {
         searchWorkItem?.cancel()
         selectSearchMatch(searchField.stringValue)
+        // Enter 结束搜索后把焦点还给目录树，F 等目录快捷键立即可用。
+        focus()
     }
 
     private func selectSearchMatch(_ raw: String) {

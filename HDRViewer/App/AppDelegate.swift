@@ -71,6 +71,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         controller.toggleDebugInfo(nil)
                     } else if step == "zen" {
                         controller.toggleZenMode(nil)
+                    } else if step == "keyf" {
+                    #if DEBUG
+                        controller.debugSendZenKey()
+                    #endif
                     } else if step.hasPrefix("search:") {
                     #if DEBUG
                         controller.debugSearch(String(step.dropFirst("search:".count)))
@@ -301,10 +305,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             title: "显示胶片条", action: #selector(MainWindowController.toggleFilmstripVisibility(_:)),
             keyEquivalent: "")
         showFilmstripItem.target = openFolderTarget
-        let toggleDebugItem = NSMenuItem(
-            title: "调试信息", action: #selector(MainWindowController.toggleDebugInfo(_:)),
-            keyEquivalent: "")
-        toggleDebugItem.target = openFolderTarget
+        let showHUDItem = NSMenuItem(
+            title: "显示 HUD", action: #selector(MainWindowController.toggleDebugInfo(_:)),
+            keyEquivalent: "d")
+        showHUDItem.target = openFolderTarget
 
         let zenItem = NSMenuItem(
             title: "禅模式（F）", action: #selector(MainWindowController.toggleZenMode(_:)),
@@ -314,6 +318,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         inspectMenu.addItem(toggleSidebarItem)
         inspectMenu.addItem(showMetadataItem)
         inspectMenu.addItem(showFilmstripItem)
+        inspectMenu.addItem(showHUDItem)
         inspectMenu.addItem(zenItem)
         inspectMenu.addItem(.separator())
 
@@ -347,8 +352,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         thumbMenuItem.submenu = thumbMenu
         inspectMenu.addItem(thumbMenuItem)
 
-        inspectMenu.addItem(.separator())
-        inspectMenu.addItem(toggleDebugItem)
         inspectMenuItem.submenu = inspectMenu
 
         let settingsMenuItem = NSMenuItem(title: "设置", action: nil, keyEquivalent: "")
@@ -430,13 +433,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainMenu.addItem(debugMenuItem)
         let debugMenu = NSMenu(title: "调试")
 
-        let debugInfoItem = NSMenuItem(
-            title: "显示 HUD 调试信息",
-            action: #selector(MainWindowController.toggleDebugInfo(_:)),
-            keyEquivalent: "d"
-        )
-        debugInfoItem.target = openFolderTarget
-
         let selfFusionItem = NSMenuItem(
             title: "Gain map 自融合",
             action: #selector(MainWindowController.toggleSelfFusion(_:)),
@@ -444,7 +440,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         selfFusionItem.target = openFolderTarget
 
-        debugMenu.addItem(debugInfoItem)
         debugMenu.addItem(selfFusionItem)
         debugMenuItem.submenu = debugMenu
 

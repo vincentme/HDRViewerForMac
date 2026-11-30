@@ -22,6 +22,7 @@ final class MainWindowController: NSWindowController {
         window.isReleasedWhenClosed = false
 
         self.init(window: window)
+        installZenKeyMonitorIfNeeded()
         window.contentViewController = mainViewController
         window.appearance = AppearancePreferences.mode.appearance
         window.toolbar = makeToolbar()
@@ -36,7 +37,7 @@ final class MainWindowController: NSWindowController {
     override func windowDidLoad() {
         super.windowDidLoad()
         window?.makeKeyAndOrderFront(nil)
-        installZenKeyMonitor()
+        installZenKeyMonitorIfNeeded()
     }
 
     deinit {
@@ -47,10 +48,10 @@ final class MainWindowController: NSWindowController {
 
     /// 纯 F 键不能用菜单 keyEquivalent（会和搜索框输入冲突），
     /// 用本地事件监听，并在文本输入获得焦点时放行。
-    private func installZenKeyMonitor() {
+    private func installZenKeyMonitorIfNeeded() {
+        guard zenKeyMonitor == nil else { return }
         zenKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self,
-                  event.window === self.window,
                   event.charactersIgnoringModifiers?.lowercased() == "f"
             else { return event }
 
@@ -227,6 +228,26 @@ final class MainWindowController: NSWindowController {
     func debugHistogramMode(_ rgb: Bool) {
         mainViewController.debugHistogramMode(rgb)
     }
+
+    /// 调试用：向应用队列投递一次 F 键，验证本地快捷键监听。
+    func debugSendZenKey() {
+        guard let window else { return }
+        let event = NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber,
+            context: nil,
+            characters: "f",
+            charactersIgnoringModifiers: "f",
+            isARepeat: false,
+            keyCode: 3
+        )
+        if let event {
+            NSApp.postEvent(event, atStart: false)
+        }
+    }
     #endif
 
     @objc func toggleMetadata(_ sender: Any?) {
@@ -302,6 +323,7 @@ extension MainWindowController: NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
         case #selector(toggleDebugInfo(_:)):
+            menuItem.title = mainViewController.showsDebugInfo ? "隐藏 HUD" : "显示 HUD"
             menuItem.state = mainViewController.showsDebugInfo ? .on : .off
         case #selector(toggleSelfFusion(_:)):
             menuItem.state = DecodePreferences.useSelfFusion ? .on : .off
@@ -347,17 +369,18 @@ private extension NSToolbarItem.Identifier {
     static let recentFolders = NSToolbarItem.Identifier("HDRViewer.toolbar.recent")
     static let refresh = NSToolbarItem.Identifier("HDRViewer.toolbar.refresh")
     static let status = NSToolbarItem.Identifier("HDRViewer.toolbar.status")
+    static let hudToggle = NSToolbarItem.Identifier("HDRViewer.toolbar.hud")
     static let inspectorToggle = NSToolbarItem.Identifier("HDRViewer.toolbar.inspector")
     static let title = NSToolbarItem.Identifier("HDRViewer.toolbar.title")
 }
 
 extension MainWindowController: NSToolbarDelegate {
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.sidebarToggle, .sidebarTrackingSeparator, .openFolder, .recentFolders, .refresh, .title, .flexibleSpace, .space, .status, .inspectorToggle]
+        [.sidebarToggle, .sidebarTrackingSeparator, .openFolder, .recentFolders, .refresh, .title, .flexibleSpace, .space, .status, .hudToggle, .inspectorToggle]
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.sidebarTrackingSeparator, .sidebarToggle, .openFolder, .recentFolders, .refresh, .flexibleSpace, .title, .flexibleSpace, .status, .inspectorToggle]
+        [.sidebarTrackingSeparator, .sidebarToggle, .openFolder, .recentFolders, .refresh, .flexibleSpace, .title, .flexibleSpace, .status, .hudToggle, .inspectorToggle]
     }
 
     func toolbar(
@@ -401,6 +424,11 @@ extension MainWindowController: NSToolbarDelegate {
             item.paletteLabel = "状态"
             item.view = mainViewController.statusToolbarView
             return item
+        case .hudToggle:
+            return symbolItem(
+                itemIdentifier, symbol: "rectangle.bottomhalf.filled",
+                label: "HUD", action: #selector(toggleDebugInfo(_:))
+            )
         case .title:
             return titleToolbarItem()
         default:

@@ -52,7 +52,7 @@ final class MainViewController: NSViewController {
     private var lastSkippedCount = 0
     private var statusResetWorkItem: DispatchWorkItem?
     private var rootURL: URL?
-    private(set) var showsDebugInfo = UserDefaults.standard.bool(forKey: "HDRViewer.showDebugInfo")
+    private(set) var showsDebugInfo = UserDefaults.standard.object(forKey: "HDRViewer.showHUD") as? Bool ?? false
 
     override func loadView() {
         let root = ThemedBackgroundView()
@@ -393,9 +393,15 @@ final class MainViewController: NSViewController {
     }
 
     func toggleDebugInfo() {
-        showsDebugInfo.toggle()
-        UserDefaults.standard.set(showsDebugInfo, forKey: "HDRViewer.showDebugInfo")
-        imageViewController.setDebugInfoVisible(showsDebugInfo)
+        setHUDVisible(!showsDebugInfo, persist: true)
+    }
+
+    private func setHUDVisible(_ visible: Bool, persist: Bool) {
+        showsDebugInfo = visible
+        imageViewController.setDebugInfoVisible(visible)
+        if persist {
+            UserDefaults.standard.set(visible, forKey: "HDRViewer.showHUD")
+        }
     }
 
     /// 切换增益图融合实现并重新解码当前图像。
@@ -534,16 +540,18 @@ final class MainViewController: NSViewController {
     var isFilmstripHidden: Bool { contentContainer.isFilmstripHidden }
     var hasOpenFolder: Bool { rootURL != nil }
 
-    private var zenRestoreState: (sidebar: Bool, inspector: Bool)?
+    private var zenRestoreState: (sidebar: Bool, inspector: Bool, filmstrip: Bool, hud: Bool)?
     var isZenMode: Bool { zenRestoreState != nil }
 
-    /// F：一键收起左右侧栏；再按恢复进入前的状态。
+    /// F：一键收起左右侧栏、胶片条和 HUD；再按恢复进入前的状态。
     func toggleZenMode() {
         guard let sidebar = sidebarSplitItem, let inspector = inspectorSplitItem else { return }
 
         if let restore = zenRestoreState {
             sidebar.animator().isCollapsed = restore.sidebar
             inspector.animator().isCollapsed = restore.inspector
+            contentContainer.setFilmstripHidden(restore.filmstrip, persist: false)
+            setHUDVisible(restore.hud, persist: false)
             zenRestoreState = nil
             updateSidebarEdgeHandle()
             return
@@ -557,9 +565,16 @@ final class MainViewController: NSViewController {
             return
         }
 
-        zenRestoreState = (sidebar.isCollapsed, inspector.isCollapsed)
+        zenRestoreState = (
+            sidebar.isCollapsed,
+            inspector.isCollapsed,
+            contentContainer.isFilmstripHidden,
+            showsDebugInfo
+        )
         sidebar.animator().isCollapsed = true
         inspector.animator().isCollapsed = true
+        contentContainer.setFilmstripHidden(true, persist: false)
+        setHUDVisible(false, persist: false)
         updateSidebarEdgeHandle()
     }
 
