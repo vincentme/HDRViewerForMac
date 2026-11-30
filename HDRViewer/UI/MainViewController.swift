@@ -862,61 +862,14 @@ final class MainViewController: NSViewController {
     /// 用 diff 结果更新列表，只有当前查看的文件内容变化时才重新解码。
     private func apply(_ diff: FolderDiff) {
         guard let rootURL else { return }
-        guard !diff.removals.isEmpty
-            || !diff.removedDirectoryPrefixes.isEmpty
-            || !diff.moves.isEmpty
-            || !diff.upserts.isEmpty
-        else {
-            return
-        }
-
         let currentItems = browserViewController.allItems
-        var itemsByURL = Dictionary(currentItems.map { ($0.url, $0) }, uniquingKeysWith: { first, _ in first })
+        let result = FolderItemMerger.merge(diff, into: currentItems)
+        guard result.items != currentItems else { return }
 
-        // 目录改名：按前缀迁移已有项，内容和缩略图都沿用。
-        for move in diff.moves {
-            let fromPrefix = move.fromPath + "/"
-            let toPrefix = move.toPath + "/"
-            for (url, item) in itemsByURL.filter({ $0.key.path.hasPrefix(fromPrefix) }) {
-                let suffix = String(url.path.dropFirst(fromPrefix.count))
-                let newURL = URL(fileURLWithPath: toPrefix + suffix)
-                let displayPath = move.displayPrefix.isEmpty
-                    ? newURL.lastPathComponent
-                    : move.displayPrefix + "/" + suffix
-                itemsByURL.removeValue(forKey: url)
-                itemsByURL[newURL] = ImageItem(
-                    url: newURL,
-                    displayPath: displayPath,
-                    modificationDate: item.modificationDate,
-                    fileID: item.fileID
-                )
-            }
-        }
+        NSLog("[HDRViewer] diff applied items=\(result.items.count) removals=\(diff.removals.count) prefixes=\(diff.removedDirectoryPrefixes.count) moves=\(diff.moves.count) upserts=\(diff.upserts.count)")
 
-        for url in diff.removals {
-            itemsByURL.removeValue(forKey: url)
-        }
-        if !diff.removedDirectoryPrefixes.isEmpty {
-            itemsByURL = itemsByURL.filter { entry in
-                !diff.removedDirectoryPrefixes.contains { entry.key.path.hasPrefix($0 + "/") }
-            }
-        }
-
-        var changedURLs = Set<URL>()
-        for item in diff.upserts {
-            if let old = itemsByURL[item.url], old != item {
-                changedURLs.insert(item.url)
-            }
-            itemsByURL[item.url] = item
-        }
-
-        let newItems = itemsByURL.values.sorted(by: FolderScanner.isOrderedBefore)
-        guard newItems != currentItems else { return }
-
-        NSLog("[HDRViewer] diff applied items=\(newItems.count) removals=\(diff.removals.count) prefixes=\(diff.removedDirectoryPrefixes.count) moves=\(diff.moves.count) upserts=\(diff.upserts.count)")
-
-        browserViewController.applyDiff(newItems, changedURLs: changedURLs, root: rootURL)
-        updateStatus(count: newItems.count)
+        browserViewController.applyDiff(result.items, changedURLs: result.changedURLs, root: rootURL)
+        updateStatus(count: result.items.count)
     }
 
     // MARK: - 目录与图像切换
