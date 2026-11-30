@@ -30,7 +30,11 @@ final class FilmstripViewController: NSViewController {
         view.layer?.shadowRadius = 20
         view.layer?.shadowOffset = NSSize(width: 0, height: -8)
 
-        let glass = GlassSurfaceView(cornerRadius: 14, tint: NSColor.black.withAlphaComponent(0.25))
+        let glass = GlassSurfaceView(
+            cornerRadius: 14,
+            tint: Theme.panelGlassTint,
+            fallbackMaterial: .popover
+        )
         view.addSubview(glass)
 
         titleLabel.font = .systemFont(ofSize: 10.5, weight: .medium)

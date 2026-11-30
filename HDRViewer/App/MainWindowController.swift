@@ -16,12 +16,13 @@ final class MainWindowController: NSWindowController {
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.toolbarStyle = .unified
-        window.backgroundColor = Theme.window
+        window.backgroundColor = .windowBackgroundColor
         window.minSize = NSSize(width: 1040, height: 700)
         window.isReleasedWhenClosed = false
 
         self.init(window: window)
         window.contentViewController = mainViewController
+        window.appearance = AppearancePreferences.mode.appearance
         window.toolbar = makeToolbar()
 
         // 设置 contentViewController 会把窗口收缩到最小尺寸，尺寸恢复必须放在其后。
@@ -138,6 +139,20 @@ final class MainWindowController: NSWindowController {
     @objc func setDecodeDimension(_ sender: NSMenuItem) {
         let value = (sender.representedObject as? NSNumber)?.intValue ?? 0
         mainViewController.setDecodeDimension(value)
+    }
+
+    @objc func setAppearance(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? Int,
+              let mode = AppearancePreferences.Mode(rawValue: raw)
+        else { return }
+        setAppearanceMode(mode)
+    }
+
+    func setAppearanceMode(_ mode: AppearancePreferences.Mode) {
+        AppearancePreferences.mode = mode
+        AppearancePreferences.apply()
+        window?.appearance = mode.appearance
+        window?.backgroundColor = .windowBackgroundColor
     }
 
     @objc func togglePlayback(_ sender: Any?) {
@@ -261,6 +276,9 @@ extension MainWindowController: NSMenuItemValidation {
         case #selector(setDecodeDimension(_:)):
             let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
             menuItem.state = value == DecodePreferences.maxDecodeDimension ? .on : .off
+        case #selector(setAppearance(_:)):
+            let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
+            menuItem.state = value == AppearancePreferences.mode.rawValue ? .on : .off
         default:
             break
         }

@@ -82,6 +82,7 @@
 		DBCCC022E113C4EFE1C9B4BF /* MetadataSummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3EAD17CD0E0462962ABD955 /* MetadataSummary.swift */; };
 		E0F4D984C244401FA22227ED /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACA375B506721D8F0E9D1E5C /* Theme.swift */; };
 		E16A381FE85EF2DD8D28D82E /* AppKitBootstrap.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFFC13CDA1B7EBA81FF6FAA9 /* AppKitBootstrap.swift */; };
+		E3DC1E3759DE9DC479FEEEE6 /* AppearancePreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = F776B2D6911B42A554E2A9CD /* AppearancePreferences.swift */; };
 		E4FD8DA939DCCC8D712CEF3F /* ImageRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31809D2847CEA5715014CEFF /* ImageRenderer.swift */; };
 		E80D40C336D2521FBC1C0CB9 /* FrameAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8570C3B409B059F1EB5BB0E /* FrameAnimation.swift */; };
 		EB6CE9BC17DF55A71D0578D5 /* BrowserTreeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66CE03A51190718859066F19 /* BrowserTreeTests.swift */; };
@@ -149,6 +150,7 @@
 		E847D95A83E21903637610C5 /* GlassSurfaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassSurfaceView.swift; sourceTree = "<group>"; };
 		E8570C3B409B059F1EB5BB0E /* FrameAnimation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrameAnimation.swift; sourceTree = "<group>"; };
 		EAE84DA10D72F63BD6A45AA7 /* ToneMapPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToneMapPipeline.swift; sourceTree = "<group>"; };
+		F776B2D6911B42A554E2A9CD /* AppearancePreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearancePreferences.swift; sourceTree = "<group>"; };
 		FAEE1AE3EEF26F7ECD4F5C29 /* GainMapFusionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GainMapFusionTests.swift; sourceTree = "<group>"; };
 		FF92AF59357EBCC7AA0E07A6 /* FolderWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderWatcher.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -185,6 +187,7 @@
 			isa = PBXGroup;
 			children = (
 				D90EE8B6B52992571A8B277C /* AnimationPlayer.swift */,
+				F776B2D6911B42A554E2A9CD /* AppearancePreferences.swift */,
 				928A318BA1D702F7DBC19C24 /* ExifSummary.swift */,
 				056488EA5F469E6351619878 /* FolderMemory.swift */,
 				E8570C3B409B059F1EB5BB0E /* FrameAnimation.swift */,
@@ -461,6 +464,7 @@
 			files = (
 				F46934472CC693FDA2939A22 /* AnimationPlayer.swift in Sources */,
 				14D3F8143C43C8D4E58F898E /* AppDelegate.swift in Sources */,
+				E3DC1E3759DE9DC479FEEEE6 /* AppearancePreferences.swift in Sources */,
 				4A4374292A57A49888BACA82 /* BrowserNode.swift in Sources */,
 				B6C794AEA0624332003871A6 /* BrowserViewController.swift in Sources */,
 				130291C4B0E2AE1F3490FDAB /* ContentContainerViewController.swift in Sources */,

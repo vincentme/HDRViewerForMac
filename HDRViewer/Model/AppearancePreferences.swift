@@ -1,0 +1,37 @@
+import AppKit
+
+/// 应用外观：跟随系统 / 浅色 / 深色。
+enum AppearancePreferences {
+    enum Mode: Int {
+        case system = 0
+        case light = 1
+        case dark = 2
+
+        var title: String {
+            switch self {
+            case .system: return "跟随系统"
+            case .light: return "浅色"
+            case .dark: return "深色"
+            }
+        }
+
+        var appearance: NSAppearance? {
+            switch self {
+            case .system: return nil
+            case .light: return NSAppearance(named: .aqua)
+            case .dark: return NSAppearance(named: .darkAqua)
+            }
+        }
+    }
+
+    private static let key = "HDRViewer.appearance"
+
+    static var mode: Mode {
+        get { Mode(rawValue: UserDefaults.standard.integer(forKey: key)) ?? .system }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
+    }
+
+    static func apply() {
+        NSApp.appearance = mode.appearance
+    }
+}

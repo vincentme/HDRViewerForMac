@@ -4,8 +4,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowController: MainWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // 暗房主题：菜单、面板、警告框统一深色，避免系统亮色干扰 HDR 画面。
-        NSApp.appearance = NSAppearance(named: .darkAqua)
+        // 外观可在「设置 → 外观」里切换，默认跟随系统。
+        AppearancePreferences.apply()
         let controller = MainWindowController()
         windowController = controller
         buildMenu(openFolderTarget: controller)
@@ -69,6 +69,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         controller.toggleFilmstrip()
                     } else if step == "debuginfo" {
                         controller.toggleDebugInfo(nil)
+                    } else if step.hasPrefix("appearance:") {
+                        let value = String(step.dropFirst("appearance:".count))
+                        let mode: AppearancePreferences.Mode = value == "light" ? .light : value == "dark" ? .dark : .system
+                        controller.setAppearanceMode(mode)
                     } else if step == "togglesidebar" {
                         controller.toggleSidebar(nil)
                     } else if step.hasPrefix("edge:") {
@@ -313,6 +317,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let settingsMenuItem = NSMenuItem(title: "设置", action: nil, keyEquivalent: "")
         mainMenu.addItem(settingsMenuItem)
         let settingsMenu = NSMenu(title: "设置")
+
+        let appearanceItem = NSMenuItem(title: "外观", action: nil, keyEquivalent: "")
+        let appearanceMenu = NSMenu(title: "外观")
+        appearanceMenu.addItem(modeItem(
+            "跟随系统",
+            action: #selector(MainWindowController.setAppearance(_:)),
+            raw: AppearancePreferences.Mode.system.rawValue
+        ))
+        appearanceMenu.addItem(modeItem(
+            "浅色",
+            action: #selector(MainWindowController.setAppearance(_:)),
+            raw: AppearancePreferences.Mode.light.rawValue
+        ))
+        appearanceMenu.addItem(modeItem(
+            "深色",
+            action: #selector(MainWindowController.setAppearance(_:)),
+            raw: AppearancePreferences.Mode.dark.rawValue
+        ))
+        appearanceItem.submenu = appearanceMenu
+        settingsMenu.addItem(appearanceItem)
+        settingsMenu.addItem(.separator())
 
         let memoryItem = NSMenuItem(title: "内存缓存上限", action: nil, keyEquivalent: "")
         let memoryMenu = NSMenu(title: "内存缓存上限")

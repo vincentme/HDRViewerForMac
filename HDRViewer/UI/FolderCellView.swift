@@ -17,13 +17,12 @@ final class FolderCellView: NSTableCellView {
         iconView.contentTintColor = .secondaryLabelColor
         iconView.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular)
         addSubview(iconView)
-        imageView = iconView
 
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         titleLabel.font = .systemFont(ofSize: 12.5, weight: .regular)
+        titleLabel.textColor = .labelColor
         titleLabel.lineBreakMode = .byTruncatingMiddle
         addSubview(titleLabel)
-        textField = titleLabel
 
         countLabel.translatesAutoresizingMaskIntoConstraints = false
         countLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
@@ -46,20 +45,6 @@ final class FolderCellView: NSTableCellView {
             countLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
             countLabel.centerYAnchor.constraint(equalTo: centerYAnchor)
         ])
-        updateColors()
-    }
-
-    override var backgroundStyle: NSView.BackgroundStyle {
-        didSet { updateColors() }
-    }
-
-    private func updateColors() {
-        let selected = backgroundStyle == .emphasized
-        titleLabel.textColor = selected ? .white : .labelColor
-        countLabel.textColor = selected
-            ? NSColor.white.withAlphaComponent(0.72)
-            : .tertiaryLabelColor
-        iconView.contentTintColor = selected ? .white : .secondaryLabelColor
     }
 
     required init?(coder: NSCoder) {

@@ -120,7 +120,8 @@ final class MainViewController: NSViewController {
         view.addSubview(sidebarEdgeHandle)
 
         NSLayoutConstraint.activate([
-            backdropView.topAnchor.constraint(equalTo: view.topAnchor),
+            // 底图从工具栏下方开始，避免深色图像把浅色工具栏压暗。
+            backdropView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             backdropView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             backdropView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             backdropView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -879,15 +880,5 @@ final class MainViewController: NSViewController {
               let newIndex = items.firstIndex(where: { $0.url == item.url })
         else { return }
         prefetchDirection = newIndex >= oldIndex ? 1 : -1
-    }
-}
-
-/// 根视图：在 `updateLayer` 里取色，避免 CGColor 在加载时被固定、
-/// 切换外观后不更新。
-private final class ThemedBackgroundView: NSView {
-    override var wantsUpdateLayer: Bool { true }
-
-    override func updateLayer() {
-        layer?.backgroundColor = Theme.window.cgColor
     }
 }

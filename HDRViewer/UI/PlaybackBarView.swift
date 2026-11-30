@@ -14,15 +14,19 @@ final class PlaybackBarView: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
 
-        // 悬浮在图像上的播放条：26 走玻璃，15 退回 HUD 毛玻璃。
-        let glass = GlassSurfaceView(cornerRadius: 11, tint: NSColor.black.withAlphaComponent(0.35))
+        // 悬浮在图像上的播放条：跟随主题的玻璃，26 用 Liquid Glass，15 用 popover 毛玻璃。
+        let glass = GlassSurfaceView(
+            cornerRadius: 11,
+            tint: Theme.panelGlassTint,
+            fallbackMaterial: .popover
+        )
         addSubview(glass)
 
         playButton.bezelStyle = .regularSquare
         playButton.isBordered = false
         playButton.imagePosition = .imageOnly
         playButton.image = NSImage(systemSymbolName: "pause.fill", accessibilityDescription: "播放/暂停")
-        playButton.contentTintColor = .white
+        playButton.contentTintColor = .labelColor
         playButton.target = self
         playButton.action = #selector(toggleClicked)
         playButton.translatesAutoresizingMaskIntoConstraints = false
@@ -37,7 +41,7 @@ final class PlaybackBarView: NSView {
         slider.translatesAutoresizingMaskIntoConstraints = false
 
         counterLabel.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
-        counterLabel.textColor = NSColor.white.withAlphaComponent(0.82)
+        counterLabel.textColor = .secondaryLabelColor
         counterLabel.alignment = .right
         counterLabel.translatesAutoresizingMaskIntoConstraints = false
 
@@ -67,6 +71,11 @@ final class PlaybackBarView: NSView {
 
     required init?(coder: NSCoder) {
         nil
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        slider.trackFillColor = Theme.accent
     }
 
     /// 由解码结果设置总帧数与每帧时长摘要。

@@ -199,6 +199,8 @@
 
 四项显示偏好写入 `ViewPreferences`（UserDefaults），启动时应用到视图。
 
+「设置」菜单另有：外观（跟随系统 / 浅色 / 深色，写入 `HDRViewer.appearance`，默认跟随系统）、内存缓存上限、大图解码。
+
 ### 3.5 窗口布局
 
 统一工具栏 + 三栏：左「全高目录树」、中「预览 + 胶片条」、右「信息 inspector」。
@@ -223,7 +225,7 @@
 - 胶片条改为悬浮胶囊：`GlassSurfaceView` 背景 + 阴影，不再有可拖分隔线；播放条 / HUD 通过 `setBottomOverlayInset` 自动抬到它上方。
 - 折叠胶片条只收起内容、保留 28pt 标题栏与箭头；侧栏 / 检查器的折叠由 split item 负责。
 - 外层 sidebar 的 `.thin` 分隔线命中区向两侧各加宽 4pt；折叠后没有分隔线可拖，窗口左缘留一条 8pt 透明的 `SidebarEdgeHandleView`，按下即展开、继续拖动调宽。
-- 暗房主题固定深色外观；`SidebarRowView` 自绘 azure 圆角选中，不依赖系统 accent。
+- 外观支持跟随系统 / 浅色 / 深色；`Theme` 用动态色，侧栏选中在浅色下用浅蓝底深字，深色下用蓝底白字；玻璃、底图与层背景在 `viewDidChangeEffectiveAppearance` 里刷新。
 | 拖拽 | 平移 |
 | 双击 | 复位缩放和平移 |
 
@@ -1438,7 +1440,8 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | README 与 Release 打包 | 完成 | `README.md` 覆盖安装（含 Gatekeeper 放行）、命令行/Finder 打开、格式矩阵、构建与测试；`scripts/package-release.sh` 构建 Release、校验 arm64 与签名、收集第三方许可，产出 `dist/HDRViewer-<版本>-macos15-arm64.zip` |
 | ISO 21496-1 端到端 | 完成 | 用 ImageIO 的 `kCGImageDestinationEncodeToISOGainmap` 生成 HEIC/AVIF（float 图 + `CGImageCreateCopyWithContentHeadroom` 标记 headroom），测试覆盖「解析 `HDRToneMap` 元数据 → 取增益图像素 → GPU 融合」，并与 ImageIO 的 HDR 解码逐带对照 |
 | 目录栏可达性 | 完成 | 外层 sidebar 分隔线的命中区两侧各加宽 4pt；折叠后没有分隔线可拖，窗口左缘留一条 8pt 透明命中带（`SidebarEdgeHandleView`），按下即展开、继续拖动调宽；菜单项补上 `⌃⌘S` |
-| A+B 暗房界面 | 完成 | 统一 `NSToolbar`（侧栏跟踪分隔线 + 居中标题）、全高目录树、右侧信息 inspector、固定深色外观；`sourceList` 内嵌圆角选中、等宽数字；窗口底层模糊底图 + 侧栏/检查器/工具栏玻璃；悬浮玻璃胶片条 + 播放条/HUD 自动避让；`GlassSurfaceView` 在 26 用 Liquid Glass、15 用 HUD/sidebar 毛玻璃 |
+| A+B 暗房界面 | 完成 | 统一 `NSToolbar`（侧栏跟踪分隔线 + 居中标题）、全高目录树、右侧信息 inspector；`sourceList` 内嵌圆角选中、等宽数字；窗口底层模糊底图 + 侧栏/检查器/工具栏玻璃；悬浮玻璃胶片条 + 播放条/HUD 自动避让；`GlassSurfaceView` 在 26 用 Liquid Glass、15 用 HUD/sidebar 毛玻璃 |
+| 浅色主题 | 完成 | `Theme` 改动态色（窗口/分隔线/玻璃 tint/底图压暗/选中色）；「设置 → 外观」支持跟随系统 / 浅色 / 深色并持久化；侧栏浅蓝底深字、深色下蓝底白字；胶片条、播放条随主题切换玻璃与文字；层背景与底图在 `viewDidChangeEffectiveAppearance` 刷新 |
 
 ### 15.2 已验证
 

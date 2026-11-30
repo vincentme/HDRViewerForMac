@@ -21,9 +21,9 @@ final class ImageBackdropView: NSView {
         imageLayerView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(imageLayerView)
 
-        // 压暗，保证侧栏/检查器文字对比度。
+        // 压暗/提亮，保证侧栏/检查器文字对比度。
         dimView.wantsLayer = true
-        dimView.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.58).cgColor
+        dimView.layer?.backgroundColor = Theme.backdropDim.cgColor
         dimView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(dimView)
 
@@ -43,6 +43,12 @@ final class ImageBackdropView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) 未实现")
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        layer?.backgroundColor = Theme.window.cgColor
+        dimView.layer?.backgroundColor = Theme.backdropDim.cgColor
     }
 
     func setImage(_ image: NSImage?) {

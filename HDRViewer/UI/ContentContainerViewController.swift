@@ -36,9 +36,8 @@ final class ContentContainerViewController: NSViewController {
     }
 
     override func loadView() {
-        view = NSView()
+        view = ThemedBackgroundView()
         view.wantsLayer = true
-        view.layer?.backgroundColor = NSColor.black.cgColor
 
         isFilmstripHidden = UserDefaults.standard.bool(forKey: Self.hiddenKey)
 

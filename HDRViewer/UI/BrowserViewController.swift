@@ -18,6 +18,12 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
     private let headerTitleLabel = NSTextField(labelWithString: "目录")
     private let headerCountLabel = NSTextField(labelWithString: "")
     private let pathLabel = NSTextField(labelWithString: "")
+    private let footerLine = HairlineView(frame: .zero)
+    private let glassView = GlassSurfaceView(
+        cornerRadius: 0,
+        tint: Theme.panelGlassTint,
+        fallbackMaterial: .sidebar
+    )
     private let scrollView = NSScrollView()
     private var suppressSelectionCallback = false
 
@@ -50,12 +56,7 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         view.wantsLayer = true
 
         // 全高玻璃：采样窗口底层的模糊图像，侧栏本身不遮挡画面。
-        let glass = GlassSurfaceView(
-            cornerRadius: 0,
-            tint: NSColor.black.withAlphaComponent(0.35),
-            fallbackMaterial: .sidebar
-        )
-        view.addSubview(glass)
+        view.addSubview(glassView)
 
         headerTitleLabel.font = .systemFont(ofSize: 11, weight: .semibold)
         headerTitleLabel.textColor = .secondaryLabelColor
@@ -120,9 +121,6 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
 
         let footer = NSView()
         footer.translatesAutoresizingMaskIntoConstraints = false
-        let footerLine = NSView()
-        footerLine.wantsLayer = true
-        footerLine.layer?.backgroundColor = Theme.hairline.cgColor
         footerLine.translatesAutoresizingMaskIntoConstraints = false
         footer.addSubview(footerLine)
         footer.addSubview(pathLabel)
@@ -145,10 +143,10 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         view.addSubview(emptyStateStack)
 
         NSLayoutConstraint.activate([
-            glass.topAnchor.constraint(equalTo: view.topAnchor),
-            glass.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            glass.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            glass.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            glassView.topAnchor.constraint(equalTo: view.topAnchor),
+            glassView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            glassView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            glassView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
             header.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 6),
             header.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -478,13 +476,37 @@ private final class SidebarRowView: NSTableRowView {
         guard rect.width > 0 else { return }
         let path = NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7)
         let color = isEmphasized
-            ? Theme.accent
-            : Theme.accent.withAlphaComponent(0.45)
+            ? Theme.selectionFill
+            : Theme.selectionFill.withAlphaComponent(0.55)
         color.setFill()
         path.fill()
     }
 
     override func drawSelection(in dirtyRect: NSRect) {
         // 选中态已在 drawBackground 绘制。
+    }
+}
+
+/// 1pt 分隔线；外观切换时重新解析动态色。
+private final class HairlineView: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) 未实现")
+    }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        layer?.backgroundColor = Theme.hairline.cgColor
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 }

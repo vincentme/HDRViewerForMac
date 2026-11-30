@@ -6,6 +6,11 @@ import AppKit
 /// EXIF 采集信息在第 3 期由 `MetadataSummary` 追加一组，面板本身不需要改结构。
 final class MetadataPanelViewController: NSViewController {
     private let headerLabel = NSTextField(labelWithString: "信息")
+    private let glassView = GlassSurfaceView(
+        cornerRadius: 0,
+        tint: Theme.panelGlassTint,
+        fallbackMaterial: .sidebar
+    )
     private lazy var copyButton: NSButton = {
         let button = NSButton()
         button.isBordered = false
@@ -32,12 +37,7 @@ final class MetadataPanelViewController: NSViewController {
         view.wantsLayer = true
 
         // Inspector 玻璃：与侧栏共用窗口底层的模糊图像。
-        let glass = GlassSurfaceView(
-            cornerRadius: 0,
-            tint: NSColor.black.withAlphaComponent(0.35),
-            fallbackMaterial: .sidebar
-        )
-        view.addSubview(glass)
+        view.addSubview(glassView)
 
         headerLabel.font = .systemFont(ofSize: 11, weight: .semibold)
         headerLabel.textColor = .secondaryLabelColor
@@ -69,10 +69,10 @@ final class MetadataPanelViewController: NSViewController {
         view.addSubview(emptyLabel)
 
         NSLayoutConstraint.activate([
-            glass.topAnchor.constraint(equalTo: view.topAnchor),
-            glass.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            glass.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            glass.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            glassView.topAnchor.constraint(equalTo: view.topAnchor),
+            glassView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            glassView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            glassView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
             headerLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
             headerLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
@@ -171,7 +171,7 @@ final class MetadataPanelViewController: NSViewController {
         for (sectionIndex, section) in sections.enumerated() {
             let title = NSTextField(labelWithString: section.title)
             title.font = .systemFont(ofSize: 10.5, weight: .semibold)
-            title.textColor = .tertiaryLabelColor
+            title.textColor = .secondaryLabelColor
             contentStack.addArrangedSubview(title)
             title.widthAnchor.constraint(equalTo: contentStack.widthAnchor).isActive = true
             contentStack.setCustomSpacing(5, after: title)
