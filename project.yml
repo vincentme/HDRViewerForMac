@@ -134,6 +134,7 @@ targets:
       - path: HDRViewer/Model/ExifSummary.swift
       - path: HDRViewer/Model/ViewPreferences.swift
       - path: HDRViewer/Model/MetadataSummary.swift
+      - path: HDRViewer/Model/Localization.swift
       - path: HDRViewer/Model/FolderMemory.swift
     settings:
       base:

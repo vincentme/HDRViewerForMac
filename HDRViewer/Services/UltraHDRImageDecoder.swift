@@ -11,11 +11,11 @@ enum UltraHDRDecodeError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notUltraHDR:
-            return "不是 Ultra HDR 图像"
+            return L10n.t("不是 Ultra HDR 图像", "Not an Ultra HDR image")
         case .cannotOpen:
-            return "无法打开 Ultra HDR 文件"
+            return L10n.t("无法打开 Ultra HDR 文件", "Could not open Ultra HDR file")
         case .cannotDecode:
-            return "Ultra HDR 解码失败"
+            return L10n.t("Ultra HDR 解码失败", "Ultra HDR decoding failed")
         }
     }
 }

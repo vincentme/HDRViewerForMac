@@ -28,7 +28,11 @@ struct ImageMetadata {
 
     var proxyNote: String? {
         guard proxyFactor > 1 else { return nil }
-        return "\(width / proxyFactor) × \(height / proxyFactor)（代理 1/\(proxyFactor)）"
+        let width = width / proxyFactor
+        let height = height / proxyFactor
+        return L10n.isChinese
+            ? "\(width) × \(height)（代理 1/\(proxyFactor)）"
+            : "\(width) × \(height) (proxy 1/\(proxyFactor))"
     }
 
     /// 多帧内容的时序信息；单帧返回 nil。

@@ -118,7 +118,7 @@ struct ExifSummary: Equatable {
         guard let equivalent = number(exif?[kCGImagePropertyExifFocalLenIn35mmFilm]),
               equivalent > 0, abs(equivalent - value) > 0.5
         else { return base }
-        return "\(base)（等效 \(formatNumber(equivalent, digits: 0)) mm）"
+        return base + L10n.equivalentFocal(formatNumber(equivalent, digits: 0))
     }
 
     /// EXIF 时间是 `yyyy:MM:dd HH:mm:ss`，换成更常见的 `yyyy-MM-dd HH:mm:ss`。

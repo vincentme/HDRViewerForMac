@@ -10,9 +10,9 @@ enum FrameProviderError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .outOfRange:
-            return "帧序号超出范围"
+            return L10n.t("帧序号超出范围", "Frame index out of range")
         case .cannotDecode:
-            return "无法解码该帧"
+            return L10n.t("无法解码该帧", "Could not decode this frame")
         }
     }
 }

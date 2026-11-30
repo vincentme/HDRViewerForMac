@@ -5,7 +5,11 @@ import AppKit
 final class HeadroomMeterView: NSView {
     var stats: HeadroomStats? {
         didSet {
-            toolTip = stats.map { String(format: "屏幕潜在 headroom：%.2f×", $0.potential) }
+            toolTip = stats.map {
+                L10n.isChinese
+                    ? String(format: "屏幕潜在 headroom：%.2f×", $0.potential)
+                    : String(format: "Display potential headroom: %.2f×", $0.potential)
+            }
             needsDisplay = true
         }
     }
@@ -19,11 +23,11 @@ final class HeadroomMeterView: NSView {
         guard let stats else { return }
 
         let rows: [(String, Float, NSColor)] = [
-            ("内容", stats.content, Theme.accent),
-            ("显示", stats.display, NSColor(srgbRed: 0.24, green: 0.72, blue: 0.45, alpha: 1))
+            (L10n.t("内容", "Content"), stats.content, Theme.accent),
+            (L10n.t("显示", "Display"), stats.display, NSColor(srgbRed: 0.24, green: 0.72, blue: 0.45, alpha: 1))
         ]
         let maxValue = max(stats.content, stats.display, 1)
-        let barX: CGFloat = 34
+        let barX: CGFloat = 54
         let valueWidth: CGFloat = 46
         let barWidth = max(1, bounds.width - barX - valueWidth)
 

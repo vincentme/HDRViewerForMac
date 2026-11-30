@@ -11,11 +11,11 @@ enum ImageLoadError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .cannotOpen:
-            return "无法打开文件"
+            return L10n.t("无法打开文件", "Could not open file")
         case .cannotDecode:
-            return "无法解码图像"
+            return L10n.t("无法解码图像", "Could not decode image")
         case .cancelled:
-            return "已取消解码"
+            return L10n.t("已取消解码", "Decoding cancelled")
         }
     }
 }
@@ -166,7 +166,7 @@ enum DecodePipeline {
         if let info = gainMapAuxiliaryInfo(source),
            let cgMetadata = imageMetadata(info[kCGImageAuxiliaryDataInfoMetadata]),
            let parsed = GainMapMetadata.parse(cgMetadata) {
-            gainMapSummary = GainMapSummary(source: "ISO 21496-1（ImageIO）", metadata: parsed)
+            gainMapSummary = GainMapSummary(source: L10n.t("ISO 21496-1（ImageIO）", "ISO 21496-1 (ImageIO)"), metadata: parsed)
         }
 
         let frameCount = CGImageSourceGetCount(source)
@@ -277,7 +277,7 @@ enum DecodePipeline {
             colorSpaceName: colorSpaceName(for: baseCG),
             contentHeadroom: headroom,
             orientation: orientation,
-            gainMap: GainMapSummary(source: "ISO 21496-1 自融合", metadata: gainMapMetadata),
+            gainMap: GainMapSummary(source: L10n.t("ISO 21496-1 自融合", "ISO 21496-1 self-fusion"), metadata: gainMapMetadata),
             exif: ExifSummary.parse(properties)
         )
 

@@ -37,17 +37,17 @@ final class MetadataSummaryTests: XCTestCase {
     func testCoreFields() {
         let sections = MetadataSummary.sections(fileName: "sub/a.png", metadata: metadata())
 
-        XCTAssertEqual(sections.map(\.title), ["图像", "文件"])
-        XCTAssertEqual(sections[1].rows, [MetadataRow(label: "名称", value: "sub/a.png")])
+        XCTAssertEqual(sections.map(\.title), [L10n.t("图像", "Image"), L10n.t("文件", "File")])
+        XCTAssertEqual(sections[1].rows, [MetadataRow(label: L10n.t("名称", "Name"), value: "sub/a.png")])
 
         let imageRows = rows(sections, at: 0)
-        XCTAssertEqual(imageRows["尺寸"], "4000 × 3000")
-        XCTAssertEqual(imageRows["位深"], "10-bit")
-        XCTAssertEqual(imageRows["帧"], "1 帧")
-        XCTAssertEqual(imageRows["色彩空间"], "kCGColorSpaceExtendedLinearSRGB")
-        XCTAssertEqual(imageRows["headroom"], "1.00×")
-        XCTAssertNil(imageRows["方向"], "正向不需要单独显示")
-        XCTAssertNil(imageRows["代理"], "全尺寸不显示代理")
+        XCTAssertEqual(imageRows[L10n.t("尺寸", "Dimensions")], "4000 × 3000")
+        XCTAssertEqual(imageRows[L10n.t("位深", "Bit depth")], "10-bit")
+        XCTAssertEqual(imageRows[L10n.t("帧", "Frames")], L10n.t("1 帧", "1 frame"))
+        XCTAssertEqual(imageRows[L10n.t("色彩空间", "Color space")], "kCGColorSpaceExtendedLinearSRGB")
+        XCTAssertEqual(imageRows[L10n.t("headroom", "Headroom")], "1.00×")
+        XCTAssertNil(imageRows[L10n.t("方向", "Orientation")], "正向不需要单独显示")
+        XCTAssertNil(imageRows[L10n.t("代理", "Proxy")], "全尺寸不显示代理")
     }
 
     func testAnimationOrientationAndProxy() {
@@ -65,10 +65,10 @@ final class MetadataSummaryTests: XCTestCase {
         )
 
         let imageRows = rows(sections, at: 0)
-        XCTAssertEqual(imageRows["帧"], "12 帧 · 10.0 fps")
-        XCTAssertEqual(imageRows["方向"], "→")
-        XCTAssertEqual(imageRows["代理"], "1/2（5000 × 2500）")
-        XCTAssertEqual(imageRows["headroom"], "4.24×")
+        XCTAssertEqual(imageRows[L10n.t("帧", "Frames")], L10n.frameSummary(count: 12, fps: 10))
+        XCTAssertEqual(imageRows[L10n.t("方向", "Orientation")], "→")
+        XCTAssertEqual(imageRows[L10n.t("代理", "Proxy")], L10n.proxy(width: 5000, height: 2500, factor: 2))
+        XCTAssertEqual(imageRows[L10n.t("headroom", "Headroom")], "4.24×")
     }
 
     func testCaptureSection() {
@@ -84,21 +84,21 @@ final class MetadataSummaryTests: XCTestCase {
         )
         let sections = MetadataSummary.sections(fileName: "a.jpg", metadata: base)
 
-        XCTAssertEqual(sections.map(\.title), ["图像", "拍摄", "文件"])
+        XCTAssertEqual(sections.map(\.title), [L10n.t("图像", "Image"), L10n.t("拍摄", "Capture"), L10n.t("文件", "File")])
         XCTAssertEqual(rows(sections, at: 1), [
-            "机身": "Canon EOS R5",
-            "镜头": "RF50mm F1.2 L USM",
-            "焦段": "50 mm",
-            "光圈": "f/1.2",
-            "快门": "1/250 s",
+            L10n.t("机身", "Camera"): "Canon EOS R5",
+            L10n.t("镜头", "Lens"): "RF50mm F1.2 L USM",
+            L10n.t("焦段", "Focal length"): "50 mm",
+            L10n.t("光圈", "Aperture"): "f/1.2",
+            L10n.t("快门", "Shutter"): "1/250 s",
             "ISO": "800",
-            "拍摄时间": "2026-11-29 20:14:05"
+            L10n.t("拍摄时间", "Captured"): "2026-11-29 20:14:05"
         ])
     }
 
     func testNoCaptureSectionWithoutExif() {
         let sections = MetadataSummary.sections(fileName: "a.png", metadata: metadata())
-        XCTAssertEqual(sections.map(\.title), ["图像", "文件"])
+        XCTAssertEqual(sections.map(\.title), [L10n.t("图像", "Image"), L10n.t("文件", "File")])
     }
 
     func testFileSectionDetails() throws {
@@ -116,11 +116,11 @@ final class MetadataSummaryTests: XCTestCase {
         )
         let fileRows = rows(sections, at: sections.count - 1)
 
-        XCTAssertEqual(fileRows["名称"], "photo.heic")
-        XCTAssertEqual(fileRows["目录"], directory.lastPathComponent)
-        XCTAssertNotNil(fileRows["大小"])
-        XCTAssertNotNil(fileRows["修改时间"])
-        XCTAssertEqual(fileRows["格式"], "HEIC")
+        XCTAssertEqual(fileRows[L10n.t("名称", "Name")], "photo.heic")
+        XCTAssertEqual(fileRows[L10n.t("所在目录", "Folder")], directory.lastPathComponent)
+        XCTAssertNotNil(fileRows[L10n.t("大小", "Size")])
+        XCTAssertNotNil(fileRows[L10n.t("修改时间", "Modified")])
+        XCTAssertEqual(fileRows[L10n.t("格式", "Format")], "HEIC")
     }
 
     func testMissingMetadataProducesNoSections() {

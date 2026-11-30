@@ -11,13 +11,13 @@ enum JXLDecodeError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .cannotOpen:
-            return "无法打开 JXL 文件"
+            return L10n.t("无法打开 JXL 文件", "Could not open JXL file")
         case .cannotCreateDecoder:
-            return "无法创建 JXL 解码器"
+            return L10n.t("无法创建 JXL 解码器", "Could not create JXL decoder")
         case .cannotDecode:
-            return "JXL 解码失败"
+            return L10n.t("JXL 解码失败", "JXL decoding failed")
         case .cancelled:
-            return "已取消 JXL 解码"
+            return L10n.t("已取消 JXL 解码", "JXL decoding cancelled")
         }
     }
 }

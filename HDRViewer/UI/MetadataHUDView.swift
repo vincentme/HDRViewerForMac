@@ -78,19 +78,19 @@ final class MetadataHUDView: NSView {
         let content = String(format: "%.2f×", metadata.contentHeadroom)
         let current = String(format: "%.2f×", displayHeadroom)
         let potential = String(format: "%.2f×", potentialHeadroom)
-        let alpha = metadata.hasAlpha ? "Alpha" : "无 Alpha"
+        let alpha = metadata.hasAlpha ? "Alpha" : L10n.t("无 Alpha", "No Alpha")
 
         let frameLine: String
         if let animation = metadata.animation {
-            let position = playbackFrame.map { "第 \($0 + 1)/\(animation.count) 帧 · " } ?? ""
+            let position = playbackFrame.map { L10n.framePosition(index: $0 + 1, count: animation.count) } ?? ""
             frameLine = "\(position)\(animation.summary)  ·  \(alpha)  ·  \(metadata.orientationName)"
         } else {
-            frameLine = "1 帧  ·  \(alpha)  ·  \(metadata.orientationName)"
+            frameLine = "\(L10n.t("1 帧", "1 frame"))  ·  \(alpha)  ·  \(metadata.orientationName)"
         }
 
         var text = """
         \(metadata.width) × \(metadata.height)  ·  \(metadata.bitDepth)-bit  ·  \(metadata.colorSpaceName)
-        内容 headroom \(content)  ·  显示 headroom \(current) / 潜在 \(potential)
+        \(L10n.t("内容 headroom", "Content headroom")) \(content)  ·  \(L10n.t("显示 headroom", "Display headroom")) \(current) / \(L10n.t("潜在", "Potential")) \(potential)
         \(frameLine)
         """
 
@@ -104,12 +104,12 @@ final class MetadataHUDView: NSView {
     /// headroom 调试面板：增益图参数与融合来源。
     private static func debugDescription(_ metadata: ImageMetadata) -> String {
         guard let summary = metadata.gainMap else {
-            return "gain map  无"
+            return L10n.t("gain map  无", "Gain map: none")
         }
 
         let gain = summary.metadata
         return """
-        gain map  \(summary.source)
+        \(L10n.t("gain map  \(summary.source)", "Gain map: \(summary.source)"))
         base \(String(format: "%+.2f", gain.baseHeadroom)) EV  ·  alt \(String(format: "%+.2f", gain.alternateHeadroom)) EV → \(String(format: "%.2f×", gain.alternateHeadroomLinear))
         gain \(String(format: "%+.2f", gain.gainMapMin)) ~ \(String(format: "%+.2f", gain.gainMapMax)) EV  ·  γ \(String(format: "%.2f", gain.gamma))
         offset \(String(format: "%.4f", gain.baseOffset)) / \(String(format: "%.4f", gain.alternateOffset))

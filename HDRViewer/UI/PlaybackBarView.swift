@@ -25,7 +25,7 @@ final class PlaybackBarView: NSView {
         playButton.bezelStyle = .regularSquare
         playButton.isBordered = false
         playButton.imagePosition = .imageOnly
-        playButton.image = NSImage(systemSymbolName: "pause.fill", accessibilityDescription: "播放/暂停")
+        playButton.image = NSImage(systemSymbolName: "pause.fill", accessibilityDescription: L10n.t("播放/暂停", "Play/Pause"))
         playButton.contentTintColor = .labelColor
         playButton.target = self
         playButton.action = #selector(toggleClicked)
@@ -100,7 +100,7 @@ final class PlaybackBarView: NSView {
         )
 
         let symbol = isPlaying ? "pause.fill" : "play.fill"
-        playButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "播放/暂停")
+        playButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: L10n.t("播放/暂停", "Play/Pause"))
     }
 
     @objc private func toggleClicked() {

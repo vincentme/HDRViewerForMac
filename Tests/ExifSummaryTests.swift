@@ -50,7 +50,7 @@ final class ExifSummaryTests: XCTestCase {
         ))
 
         XCTAssertEqual(result?.shutter, "2.5 s")
-        XCTAssertEqual(result?.focalLength, "12 mm（等效 24 mm）")
+        XCTAssertEqual(result?.focalLength, "12 mm" + L10n.equivalentFocal("24"))
         XCTAssertNil(result?.camera)
     }
 

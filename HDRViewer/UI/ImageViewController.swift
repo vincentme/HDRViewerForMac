@@ -140,12 +140,12 @@ final class ImageViewController: NSViewController {
         super.viewDidLoad()
 
         guard let device = MTLCreateSystemDefaultDevice() else {
-            showMessage("没有可用的 Metal 设备")
+            showMessage(L10n.t("没有可用的 Metal 设备", "No Metal device available"))
             return
         }
 
         guard let renderer = ImageRenderer(device: device) else {
-            showMessage("Metal 管线初始化失败")
+            showMessage(L10n.t("Metal 管线初始化失败", "Metal pipeline initialization failed"))
             return
         }
 
@@ -560,7 +560,7 @@ final class ImageViewController: NSViewController {
         frameProvider = nil
         setPlaybackBarVisible(false)
         messageLabel.isHidden = false
-        messageLabel.stringValue = "正在解码 \(fileName)…"
+        messageLabel.stringValue = L10n.decoding(fileName)
         updateMessageColor()
         hud.isHidden = true
     }
@@ -588,7 +588,7 @@ final class ImageViewController: NSViewController {
         previewView.isHidden = true
         previewView.image = nil
         messageLabel.isHidden = false
-        messageLabel.stringValue = "选择一张图像"
+        messageLabel.stringValue = L10n.t("选择一张图像", "Select an image")
         updateMessageColor()
         hud.isHidden = true
         lastMetadata = nil

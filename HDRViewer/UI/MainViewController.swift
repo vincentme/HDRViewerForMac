@@ -215,8 +215,8 @@ final class MainViewController: NSViewController {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = false
-        panel.prompt = "打开"
-        panel.message = "选择一个包含图像的文件夹"
+        panel.prompt = L10n.t("打开", "Open")
+        panel.message = L10n.t("选择一个包含图像的文件夹", "Choose a folder containing images")
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
         openFolder(at: url)
@@ -252,7 +252,7 @@ final class MainViewController: NSViewController {
 
         let urls = recentFolders.urls
         guard !urls.isEmpty else {
-            let empty = NSMenuItem(title: "暂无最近文件夹", action: nil, keyEquivalent: "")
+            let empty = NSMenuItem(title: L10n.t("暂无最近文件夹", "No Recent Folders"), action: nil, keyEquivalent: "")
             empty.isEnabled = false
             menu.addItem(empty)
             return
@@ -422,9 +422,9 @@ final class MainViewController: NSViewController {
 
         let effective = MemoryCachePreferences.configuredBytes
         let text = bytes == 0
-            ? "自动（\(MemoryCachePreferences.formatted(effective))）"
+            ? L10n.t("自动（\(MemoryCachePreferences.formatted(effective))）", "Auto (\(MemoryCachePreferences.formatted(effective)))")
             : MemoryCachePreferences.formatted(effective)
-        showTransientStatus("内存缓存上限 \(text)")
+        showTransientStatus(L10n.t("内存缓存上限 \(text)", "Memory cache limit \(text)"))
     }
 
     /// 菜单入口：大图解码尺寸（0 表示全尺寸）。
@@ -433,8 +433,10 @@ final class MainViewController: NSViewController {
         // 尺寸变了，旧缓存里的图不能再用；清掉后按新设置重新解码当前图。
         loader.applyMemoryBudget()
 
-        let text = value > 0 ? "长边 ≤ \(value)" : "全尺寸"
-        showTransientStatus("大图解码 \(text)")
+        let text = value > 0
+            ? L10n.t("长边 ≤ \(value)", "Long edge ≤ \(value)")
+            : L10n.t("全尺寸", "Full size")
+        showTransientStatus(L10n.t("大图解码 \(text)", "Large image decoding \(text)"))
 
         if let item = currentImage {
             loadImage(item)
@@ -450,17 +452,20 @@ final class MainViewController: NSViewController {
             let sizeText = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
 
             let alert = NSAlert()
-            alert.messageText = "清理缩略图缓存？"
-            alert.informativeText = "当前占用 \(sizeText)。清理后胶片条缩略图会重新生成，原图不受影响。"
-            alert.addButton(withTitle: "清理")
-            alert.addButton(withTitle: "取消")
+            alert.messageText = L10n.t("清理缩略图缓存？", "Clear thumbnail cache?")
+            alert.informativeText = L10n.t(
+                "当前占用 \(sizeText)。清理后胶片条缩略图会重新生成，原图不受影响。",
+                "Currently using \(sizeText). Thumbnails will be regenerated; originals are not affected."
+            )
+            alert.addButton(withTitle: L10n.t("清理", "Clear"))
+            alert.addButton(withTitle: L10n.t("取消", "Cancel"))
 
             alert.beginSheetModal(for: window) { [weak self] response in
                 guard response == .alertFirstButtonReturn, let self else { return }
 
                 self.filmstripViewController.clearThumbnailDiskCache { released in
                     let freedText = ByteCountFormatter.string(fromByteCount: released, countStyle: .file)
-                    self.showTransientStatus("已清理缩略图缓存 \(freedText)")
+                    self.showTransientStatus(L10n.t("已清理缩略图缓存 \(freedText)", "Thumbnail cache cleared, freed \(freedText)"))
                     NSLog("[HDRViewer] thumbnail cache cleared by user: \(released) bytes")
                 }
             }
@@ -626,7 +631,7 @@ final class MainViewController: NSViewController {
             updateBackdrop(for: nil)
         }
         browserViewController.beginScanning()
-        statusLabel.stringValue = "扫描中…"
+        statusLabel.stringValue = L10n.t("扫描中…", "Scanning…")
         NSLog("[HDRViewer] scan \(rootURL.path)")
 
         isScanning = true
@@ -652,8 +657,8 @@ final class MainViewController: NSViewController {
     }
 
     private func updateStatus(count: Int) {
-        let suffix = lastSkippedCount > 0 ? "，跳过 \(lastSkippedCount) 项" : ""
-        statusLabel.stringValue = "\(count) 张\(suffix)"
+        let suffix = lastSkippedCount > 0 ? L10n.skipped(lastSkippedCount) : ""
+        statusLabel.stringValue = L10n.photos(count) + suffix
     }
 
     /// 在状态栏短暂显示提示，几秒后恢复成张数。
@@ -767,8 +772,11 @@ final class MainViewController: NSViewController {
 
         let name = url.lastPathComponent.isEmpty ? url.path : url.lastPathComponent
         let emptyHint = descendantCount > 0
-            ? "本目录没有直接图片，\(descendantCount) 张在子目录"
-            : "这个目录没有图片"
+            ? L10n.t(
+                "本目录没有直接图片，\(descendantCount) 张在子目录",
+                "No direct images here; \(descendantCount) image\(descendantCount == 1 ? "" : "s") in subfolders"
+            )
+            : L10n.t("这个目录没有图片", "No images in this folder")
 
         contentContainer.setFilmstripAvailable(!images.isEmpty)
 
@@ -881,7 +889,10 @@ final class MainViewController: NSViewController {
                 case .failure(let error):
                     if case ImageLoadError.cancelled = error { return }
                     self.metadataPanel.clear()
-                    self.imageViewController.showMessage("无法解码 \(item.displayPath)：\(error.localizedDescription)")
+                    self.imageViewController.showMessage(L10n.t(
+                        "无法解码 \(item.displayPath)：\(error.localizedDescription)",
+                        "Could not decode \(item.displayPath): \(error.localizedDescription)"
+                    ))
                 }
             }
 

@@ -9,9 +9,9 @@ enum RawDecodeError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .cannotOpen:
-            return "无法打开 RAW 文件"
+            return L10n.t("无法打开 RAW 文件", "Could not open RAW file")
         case .cannotDecode:
-            return "RAW 解码失败"
+            return L10n.t("RAW 解码失败", "RAW decoding failed")
         }
     }
 }

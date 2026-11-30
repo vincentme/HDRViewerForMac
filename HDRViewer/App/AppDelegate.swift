@@ -182,16 +182,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "关于 HDR Viewer", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: L10n.t("关于 HDR Viewer", "About HDR Viewer"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "退出 HDR Viewer", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: L10n.t("退出 HDR Viewer", "Quit HDR Viewer"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
 
-        let fileMenuItem = NSMenuItem(title: "文件", action: nil, keyEquivalent: "")
+        let fileMenuItem = NSMenuItem(title: L10n.t("文件", "File"), action: nil, keyEquivalent: "")
         mainMenu.addItem(fileMenuItem)
-        let fileMenu = NSMenu(title: "文件")
+        let fileMenu = NSMenu(title: L10n.t("文件", "File"))
         let openItem = NSMenuItem(
-            title: "打开文件夹…",
+            title: L10n.t("打开文件夹…", "Open Folder…"),
             action: #selector(MainWindowController.openFolder(_:)),
             keyEquivalent: "o"
         )
@@ -199,7 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         fileMenu.addItem(openItem)
 
         let clearCacheItem = NSMenuItem(
-            title: "清理缩略图缓存…",
+            title: L10n.t("清理缩略图缓存…", "Clear Thumbnail Cache…"),
             action: #selector(MainWindowController.clearThumbnailCache(_:)),
             keyEquivalent: ""
         )
@@ -209,61 +209,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         fileMenuItem.submenu = fileMenu
 
         // 编辑：搜索框、可选中的元数据值都依赖标准 Edit 菜单提供 Cmd+A/C/V。
-        let editMenuItem = NSMenuItem(title: "编辑", action: nil, keyEquivalent: "")
+        let editMenuItem = NSMenuItem(title: L10n.t("编辑", "Edit"), action: nil, keyEquivalent: "")
         mainMenu.addItem(editMenuItem)
-        let editMenu = NSMenu(title: "编辑")
-        editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
-        let redoItem = NSMenuItem(title: "重做", action: Selector(("redo:")), keyEquivalent: "z")
+        let editMenu = NSMenu(title: L10n.t("编辑", "Edit"))
+        editMenu.addItem(withTitle: L10n.t("撤销", "Undo"), action: Selector(("undo:")), keyEquivalent: "z")
+        let redoItem = NSMenuItem(title: L10n.t("重做", "Redo"), action: Selector(("redo:")), keyEquivalent: "z")
         redoItem.keyEquivalentModifierMask = [.command, .shift]
         editMenu.addItem(redoItem)
         editMenu.addItem(.separator())
-        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        editMenu.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editMenu.addItem(withTitle: L10n.t("剪切", "Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: L10n.t("拷贝", "Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: L10n.t("粘贴", "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: L10n.t("全选", "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editMenuItem.submenu = editMenu
 
-        let viewMenuItem = NSMenuItem(title: "浏览", action: nil, keyEquivalent: "")
+        let viewMenuItem = NSMenuItem(title: L10n.t("浏览", "Browse"), action: nil, keyEquivalent: "")
         mainMenu.addItem(viewMenuItem)
-        let viewMenu = NSMenu(title: "浏览")
+        let viewMenu = NSMenu(title: L10n.t("浏览", "Browse"))
 
         let previousItem = NSMenuItem(
-            title: "上一张",
+            title: L10n.t("上一张", "Previous"),
             action: #selector(MainWindowController.previousImage(_:)),
             keyEquivalent: "["
         )
         previousItem.target = openFolderTarget
 
         let nextItem = NSMenuItem(
-            title: "下一张",
+            title: L10n.t("下一张", "Next"),
             action: #selector(MainWindowController.nextImage(_:)),
             keyEquivalent: "]"
         )
         nextItem.target = openFolderTarget
 
         let refreshItem = NSMenuItem(
-            title: "刷新",
+            title: L10n.t("刷新", "Refresh"),
             action: #selector(MainWindowController.refresh(_:)),
             keyEquivalent: "r"
         )
         refreshItem.target = openFolderTarget
 
         let playItem = NSMenuItem(
-            title: "播放 / 暂停（空格）",
+            title: L10n.t("播放 / 暂停（空格）", "Play / Pause (Space)"),
             action: #selector(MainWindowController.togglePlayback(_:)),
             keyEquivalent: ""
         )
         playItem.target = openFolderTarget
 
         let previousFrameItem = NSMenuItem(
-            title: "上一帧",
+            title: L10n.t("上一帧", "Previous Frame"),
             action: #selector(MainWindowController.previousFrame(_:)),
             keyEquivalent: ","
         )
         previousFrameItem.target = openFolderTarget
 
         let nextFrameItem = NSMenuItem(
-            title: "下一帧",
+            title: L10n.t("下一帧", "Next Frame"),
             action: #selector(MainWindowController.nextFrame(_:)),
             keyEquivalent: "."
         )
@@ -280,9 +280,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         viewMenuItem.submenu = viewMenu
 
         // 查看：可见性 + 显示模式
-        let inspectMenuItem = NSMenuItem(title: "查看", action: nil, keyEquivalent: "")
+        let inspectMenuItem = NSMenuItem(title: L10n.t("查看", "View"), action: nil, keyEquivalent: "")
         mainMenu.addItem(inspectMenuItem)
-        let inspectMenu = NSMenu(title: "查看")
+        let inspectMenu = NSMenu(title: L10n.t("查看", "View"))
 
         func modeItem(_ title: String, action: Selector, raw: Int, key: String = "") -> NSMenuItem {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
@@ -293,25 +293,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // ⌃⌘S 与系统「切换侧边栏」惯例一致。
         let toggleSidebarItem = NSMenuItem(
-            title: "显示目录栏", action: #selector(MainWindowController.toggleSidebar(_:)),
+            title: L10n.t("显示目录栏", "Show Sidebar"), action: #selector(MainWindowController.toggleSidebar(_:)),
             keyEquivalent: "s")
         toggleSidebarItem.keyEquivalentModifierMask = [.command, .control]
         toggleSidebarItem.target = openFolderTarget
         let showMetadataItem = NSMenuItem(
-            title: "显示信息面板", action: #selector(MainWindowController.toggleMetadata(_:)),
+            title: L10n.t("显示信息面板", "Show Info Panel"), action: #selector(MainWindowController.toggleMetadata(_:)),
             keyEquivalent: "")
         showMetadataItem.target = openFolderTarget
         let showFilmstripItem = NSMenuItem(
-            title: "显示胶片条", action: #selector(MainWindowController.toggleFilmstripVisibility(_:)),
+            title: L10n.t("显示胶片条", "Show Filmstrip"), action: #selector(MainWindowController.toggleFilmstripVisibility(_:)),
             keyEquivalent: "")
         showFilmstripItem.target = openFolderTarget
         let showHUDItem = NSMenuItem(
-            title: "显示 HUD", action: #selector(MainWindowController.toggleDebugInfo(_:)),
+            title: L10n.t("显示 HUD", "Show HUD"), action: #selector(MainWindowController.toggleDebugInfo(_:)),
             keyEquivalent: "d")
         showHUDItem.target = openFolderTarget
 
         let zenItem = NSMenuItem(
-            title: "禅模式（F）", action: #selector(MainWindowController.toggleZenMode(_:)),
+            title: L10n.t("禅模式（F）", "Zen Mode (F)"), action: #selector(MainWindowController.toggleZenMode(_:)),
             keyEquivalent: "")
         zenItem.target = openFolderTarget
 
@@ -323,55 +323,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         inspectMenu.addItem(.separator())
 
         // 缩放适配
-        let zoomMenuItem = NSMenuItem(title: "缩放适配", action: nil, keyEquivalent: "")
-        let zoomMenu = NSMenu(title: "缩放适配")
-        zoomMenu.addItem(modeItem("适应窗口", action: #selector(MainWindowController.setZoomMode(_:)), raw: 0))
-        zoomMenu.addItem(modeItem("实际像素 1:1", action: #selector(MainWindowController.setZoomMode(_:)), raw: 1))
-        zoomMenu.addItem(modeItem("填充窗口", action: #selector(MainWindowController.setZoomMode(_:)), raw: 2))
+        let zoomMenuItem = NSMenuItem(title: L10n.t("缩放适配", "Zoom"), action: nil, keyEquivalent: "")
+        let zoomMenu = NSMenu(title: L10n.t("缩放适配", "Zoom"))
+        zoomMenu.addItem(modeItem(L10n.t("适应窗口", "Fit"), action: #selector(MainWindowController.setZoomMode(_:)), raw: 0))
+        zoomMenu.addItem(modeItem(L10n.t("实际像素 1:1", "Actual Pixels 1:1"), action: #selector(MainWindowController.setZoomMode(_:)), raw: 1))
+        zoomMenu.addItem(modeItem(L10n.t("填充窗口", "Fill"), action: #selector(MainWindowController.setZoomMode(_:)), raw: 2))
         zoomMenuItem.submenu = zoomMenu
         inspectMenu.addItem(zoomMenuItem)
 
         // 背景样式
-        let bgMenuItem = NSMenuItem(title: "背景样式", action: nil, keyEquivalent: "")
-        let bgMenu = NSMenu(title: "背景样式")
-        bgMenu.addItem(modeItem("跟随主题（默认）", action: #selector(MainWindowController.setBackground(_:)), raw: 4))
+        let bgMenuItem = NSMenuItem(title: L10n.t("背景样式", "Background"), action: nil, keyEquivalent: "")
+        let bgMenu = NSMenu(title: L10n.t("背景样式", "Background"))
+        bgMenu.addItem(modeItem(L10n.t("跟随主题（默认）", "Match Theme (Default)"), action: #selector(MainWindowController.setBackground(_:)), raw: 4))
         bgMenu.addItem(.separator())
-        bgMenu.addItem(modeItem("白色", action: #selector(MainWindowController.setBackground(_:)), raw: 0))
-        bgMenu.addItem(modeItem("灰色", action: #selector(MainWindowController.setBackground(_:)), raw: 1))
-        bgMenu.addItem(modeItem("黑色", action: #selector(MainWindowController.setBackground(_:)), raw: 2))
-        bgMenu.addItem(modeItem("自定义…", action: #selector(MainWindowController.setBackground(_:)), raw: 3))
+        bgMenu.addItem(modeItem(L10n.t("白色", "White"), action: #selector(MainWindowController.setBackground(_:)), raw: 0))
+        bgMenu.addItem(modeItem(L10n.t("灰色", "Gray"), action: #selector(MainWindowController.setBackground(_:)), raw: 1))
+        bgMenu.addItem(modeItem(L10n.t("黑色", "Black"), action: #selector(MainWindowController.setBackground(_:)), raw: 2))
+        bgMenu.addItem(modeItem(L10n.t("自定义…", "Custom…"), action: #selector(MainWindowController.setBackground(_:)), raw: 3))
         bgMenuItem.submenu = bgMenu
         inspectMenu.addItem(bgMenuItem)
 
         // 缩略图尺寸
-        let thumbMenuItem = NSMenuItem(title: "缩略图尺寸", action: nil, keyEquivalent: "")
-        let thumbMenu = NSMenu(title: "缩略图尺寸")
-        thumbMenu.addItem(modeItem("小", action: #selector(MainWindowController.setThumbnailSize(_:)), raw: 0))
-        thumbMenu.addItem(modeItem("中（跟随条高）", action: #selector(MainWindowController.setThumbnailSize(_:)), raw: 1))
-        thumbMenu.addItem(modeItem("大", action: #selector(MainWindowController.setThumbnailSize(_:)), raw: 2))
+        let thumbMenuItem = NSMenuItem(title: L10n.t("缩略图尺寸", "Thumbnail Size"), action: nil, keyEquivalent: "")
+        let thumbMenu = NSMenu(title: L10n.t("缩略图尺寸", "Thumbnail Size"))
+        thumbMenu.addItem(modeItem(L10n.t("小", "Small"), action: #selector(MainWindowController.setThumbnailSize(_:)), raw: 0))
+        thumbMenu.addItem(modeItem(L10n.t("中（跟随条高）", "Medium (filmstrip height)"), action: #selector(MainWindowController.setThumbnailSize(_:)), raw: 1))
+        thumbMenu.addItem(modeItem(L10n.t("大", "Large"), action: #selector(MainWindowController.setThumbnailSize(_:)), raw: 2))
         thumbMenuItem.submenu = thumbMenu
         inspectMenu.addItem(thumbMenuItem)
 
         inspectMenuItem.submenu = inspectMenu
 
-        let settingsMenuItem = NSMenuItem(title: "设置", action: nil, keyEquivalent: "")
+        let settingsMenuItem = NSMenuItem(title: L10n.t("设置", "Settings"), action: nil, keyEquivalent: "")
         mainMenu.addItem(settingsMenuItem)
-        let settingsMenu = NSMenu(title: "设置")
+        let settingsMenu = NSMenu(title: L10n.t("设置", "Settings"))
 
-        let appearanceItem = NSMenuItem(title: "外观", action: nil, keyEquivalent: "")
-        let appearanceMenu = NSMenu(title: "外观")
+        let appearanceItem = NSMenuItem(title: L10n.t("外观", "Appearance"), action: nil, keyEquivalent: "")
+        let appearanceMenu = NSMenu(title: L10n.t("外观", "Appearance"))
         appearanceMenu.addItem(modeItem(
-            "跟随系统",
+            L10n.t("跟随系统", "System"),
             action: #selector(MainWindowController.setAppearance(_:)),
             raw: AppearancePreferences.Mode.system.rawValue
         ))
         appearanceMenu.addItem(modeItem(
-            "浅色",
+            L10n.t("浅色", "Light"),
             action: #selector(MainWindowController.setAppearance(_:)),
             raw: AppearancePreferences.Mode.light.rawValue
         ))
         appearanceMenu.addItem(modeItem(
-            "深色",
+            L10n.t("深色", "Dark"),
             action: #selector(MainWindowController.setAppearance(_:)),
             raw: AppearancePreferences.Mode.dark.rawValue
         ))
@@ -379,11 +379,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsMenu.addItem(appearanceItem)
         settingsMenu.addItem(.separator())
 
-        let memoryItem = NSMenuItem(title: "内存缓存上限", action: nil, keyEquivalent: "")
-        let memoryMenu = NSMenu(title: "内存缓存上限")
+        let memoryItem = NSMenuItem(title: L10n.t("内存缓存上限", "Memory Cache Limit"), action: nil, keyEquivalent: "")
+        let memoryMenu = NSMenu(title: L10n.t("内存缓存上限", "Memory Cache Limit"))
 
         let automaticItem = NSMenuItem(
-            title: "自动（\(MemoryCachePreferences.formatted(MemoryCachePreferences.recommendedBytes))）",
+            title: L10n.t(
+                "自动（\(MemoryCachePreferences.formatted(MemoryCachePreferences.recommendedBytes))）",
+                "Auto (\(MemoryCachePreferences.formatted(MemoryCachePreferences.recommendedBytes)))"
+            ),
             action: #selector(MainWindowController.setMemoryCacheLimit(_:)),
             keyEquivalent: ""
         )
@@ -409,11 +412,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         memoryItem.submenu = memoryMenu
         settingsMenu.addItem(memoryItem)
 
-        let decodeItem = NSMenuItem(title: "大图解码", action: nil, keyEquivalent: "")
-        let decodeMenu = NSMenu(title: "大图解码")
+        let decodeItem = NSMenuItem(title: L10n.t("大图解码", "Large Image Decoding"), action: nil, keyEquivalent: "")
+        let decodeMenu = NSMenu(title: L10n.t("大图解码", "Large Image Decoding"))
         for (title, value) in [
-            ("自动代理（长边 ≤ 8192）", JXLImageDecoder.defaultProxyMaxDimension),
-            ("全尺寸（更慢、更占内存）", 0)
+            (L10n.t("自动代理（长边 ≤ 8192）", "Auto proxy (long edge ≤ 8192)"), JXLImageDecoder.defaultProxyMaxDimension),
+            (L10n.t("全尺寸（更慢、更占内存）", "Full size (slower, more memory)"), 0)
         ] {
             let item = NSMenuItem(
                 title: title,
@@ -429,12 +432,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsMenu.addItem(decodeItem)
         settingsMenuItem.submenu = settingsMenu
 
-        let debugMenuItem = NSMenuItem(title: "调试", action: nil, keyEquivalent: "")
+        let debugMenuItem = NSMenuItem(title: L10n.t("调试", "Debug"), action: nil, keyEquivalent: "")
         mainMenu.addItem(debugMenuItem)
-        let debugMenu = NSMenu(title: "调试")
+        let debugMenu = NSMenu(title: L10n.t("调试", "Debug"))
 
         let selfFusionItem = NSMenuItem(
-            title: "Gain map 自融合",
+            title: L10n.t("Gain map 自融合", "Gain Map Self-Fusion"),
             action: #selector(MainWindowController.toggleSelfFusion(_:)),
             keyEquivalent: ""
         )

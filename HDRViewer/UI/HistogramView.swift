@@ -185,7 +185,7 @@ final class HistogramView: NSView {
     }
 
     private func drawPlaceholder(in plot: NSRect) {
-        let text = "选择图像查看直方图"
+        let text = L10n.t("选择图像查看直方图", "Select an image to view the histogram")
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 10),
             .foregroundColor: NSColor.secondaryLabelColor

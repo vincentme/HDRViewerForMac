@@ -15,7 +15,7 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
 
     let outlineView = ImageOutlineView()
 
-    private let headerTitleLabel = NSTextField(labelWithString: "目录")
+    private let headerTitleLabel = NSTextField(labelWithString: L10n.t("目录", "Folders"))
     private let pathLabel = NSTextField(labelWithString: "")
     private let footerLine = HairlineView(frame: .zero)
     private let glassView = GlassSurfaceView(
@@ -28,8 +28,11 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
     private var searchWorkItem: DispatchWorkItem?
     private var suppressSelectionCallback = false
 
-    private let emptyTitleLabel = NSTextField(labelWithString: "打开一个文件夹开始")
-    private let emptySubtitleLabel = NSTextField(labelWithString: "支持 HEIC、AVIF、JXL、RAW、Ultra HDR 等格式")
+    private let emptyTitleLabel = NSTextField(labelWithString: L10n.t("打开一个文件夹开始", "Open a folder to begin"))
+    private let emptySubtitleLabel = NSTextField(labelWithString: L10n.t(
+        "支持 HEIC、AVIF、JXL、RAW、Ultra HDR 等格式",
+        "Supports HEIC, AVIF, JXL, RAW, Ultra HDR, and more"
+    ))
     private lazy var emptyStateStack = NSStackView(views: [emptyTitleLabel, emptySubtitleLabel])
 
     private var folderTree: FolderTree?
@@ -69,7 +72,7 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         header.addSubview(headerTitleLabel)
         view.addSubview(header)
 
-        searchField.placeholderString = "搜索目录"
+        searchField.placeholderString = L10n.t("搜索目录", "Search folders")
         searchField.controlSize = .small
         searchField.font = .systemFont(ofSize: 11)
         searchField.isEnabled = false
@@ -191,7 +194,10 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
             emptyStateStack.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -20)
         ])
 
-        showEmptyState(title: "打开一个文件夹开始", subtitle: "支持 HEIC、AVIF、JXL、RAW、Ultra HDR 等格式")
+        showEmptyState(
+            title: L10n.t("打开一个文件夹开始", "Open a folder to begin"),
+            subtitle: L10n.t("支持 HEIC、AVIF、JXL、RAW、Ultra HDR 等格式", "Supports HEIC, AVIF, JXL, RAW, Ultra HDR, and more")
+        )
     }
 
     // MARK: - 数据入口
@@ -207,7 +213,10 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         searchField.isEnabled = true
 
         if items.isEmpty {
-            showEmptyState(title: "没有找到可显示的图像", subtitle: "换一个文件夹，或检查格式是否受支持")
+            showEmptyState(
+                title: L10n.t("没有找到可显示的图像", "No displayable images found"),
+                subtitle: L10n.t("换一个文件夹，或检查格式是否受支持", "Try another folder or check the format support")
+            )
         } else {
             hideEmptyState()
         }
@@ -225,7 +234,7 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
 
     func beginScanning() {
         if allItems.isEmpty {
-            showEmptyState(title: "正在扫描…", subtitle: "请稍候")
+            showEmptyState(title: L10n.t("正在扫描…", "Scanning…"), subtitle: L10n.t("请稍候", "Please wait"))
         }
     }
 
@@ -243,7 +252,10 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         searchWorkItem?.cancel()
         outlineView.deselectAll(nil)
         outlineView.reloadData()
-        showEmptyState(title: "打开一个文件夹开始", subtitle: "支持 HEIC、AVIF、JXL、RAW、Ultra HDR 等格式")
+        showEmptyState(
+            title: L10n.t("打开一个文件夹开始", "Open a folder to begin"),
+            subtitle: L10n.t("支持 HEIC、AVIF、JXL、RAW、Ultra HDR 等格式", "Supports HEIC, AVIF, JXL, RAW, Ultra HDR, and more")
+        )
     }
 
     // MARK: - 选中

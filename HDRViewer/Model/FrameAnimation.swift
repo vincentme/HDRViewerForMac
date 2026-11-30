@@ -33,7 +33,7 @@ struct FrameAnimation: Equatable {
     /// HUD 里的一行摘要，例如「24 帧 · 10.0 fps」。
     var summary: String {
         let duration = totalDuration
-        guard duration > 0 else { return "\(count) 帧" }
-        return String(format: "%d 帧 · %.1f fps", count, Double(count) / duration)
+        guard duration > 0 else { return L10n.t("\(count) 帧", "\(count) frames") }
+        return L10n.frameSummary(count: count, fps: Double(count) / duration)
     }
 }

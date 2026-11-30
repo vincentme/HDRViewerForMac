@@ -5,7 +5,7 @@ import AppKit
 /// 第 1 期先接上已有的 `ImageMetadata`（尺寸、位深、色彩空间、headroom、帧数与方向），
 /// EXIF 采集信息在第 3 期由 `MetadataSummary` 追加一组，面板本身不需要改结构。
 final class MetadataPanelViewController: NSViewController {
-    private let headerLabel = NSTextField(labelWithString: "信息")
+    private let headerLabel = NSTextField(labelWithString: L10n.t("信息", "Info"))
     private let glassView = GlassSurfaceView(
         cornerRadius: 0,
         tint: Theme.panelGlassTint,
@@ -16,21 +16,21 @@ final class MetadataPanelViewController: NSViewController {
         button.isBordered = false
         button.bezelStyle = .inline
         button.imagePosition = .imageOnly
-        button.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: "复制全部信息")
+        button.image = NSImage(systemSymbolName: "doc.on.doc", accessibilityDescription: L10n.t("复制全部信息", "Copy all info"))
         button.contentTintColor = .secondaryLabelColor
         button.target = self
         button.action = #selector(copyAll)
         button.translatesAutoresizingMaskIntoConstraints = false
-        button.toolTip = "复制全部信息"
+        button.toolTip = L10n.t("复制全部信息", "Copy all info")
         return button
     }()
     private let scrollView = NSScrollView()
     private let documentView = FlippedView()
     private let contentStack = NSStackView()
 
-    private let histogramTitleLabel = NSTextField(labelWithString: "直方图")
+    private let histogramTitleLabel = NSTextField(labelWithString: L10n.t("直方图", "Histogram"))
     private let histogramModeControl = NSSegmentedControl(
-        labels: ["亮度", "RGB"],
+        labels: [L10n.t("亮度", "Luma"), "RGB"],
         trackingMode: .selectOne,
         target: nil,
         action: nil
@@ -289,7 +289,7 @@ private final class FlippedView: NSView {
 
 /// 一行「标签 + 值」；值过长时中间截断，悬停看全文，可选中复制。
 private final class MetadataRowView: NSView {
-    private static let labelWidth: CGFloat = 58
+    private static let labelWidth: CGFloat = 76
     private let label: String
     private let value: String
 
@@ -299,10 +299,10 @@ private final class MetadataRowView: NSView {
         super.init(frame: .zero)
 
         let menu = NSMenu()
-        let copyValue = NSMenuItem(title: "复制值", action: #selector(copyValue), keyEquivalent: "")
+        let copyValue = NSMenuItem(title: L10n.t("复制值", "Copy value"), action: #selector(copyValue), keyEquivalent: "")
         copyValue.target = self
         menu.addItem(copyValue)
-        let copyLine = NSMenuItem(title: "复制整行", action: #selector(copyLine), keyEquivalent: "")
+        let copyLine = NSMenuItem(title: L10n.t("复制整行", "Copy row"), action: #selector(copyLine), keyEquivalent: "")
         copyLine.target = self
         menu.addItem(copyLine)
         self.menu = menu
@@ -435,7 +435,7 @@ private final class MetadataSectionView: NSView {
 
         let symbol = NSImage(
             systemSymbolName: collapsed ? "chevron.right" : "chevron.down",
-            accessibilityDescription: collapsed ? "展开" : "收起"
+            accessibilityDescription: collapsed ? L10n.t("展开", "Expand") : L10n.t("收起", "Collapse")
         )
         headerButton.image = symbol?.withSymbolConfiguration(
             NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)

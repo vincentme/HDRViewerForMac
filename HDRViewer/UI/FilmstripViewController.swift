@@ -8,7 +8,7 @@ final class FilmstripViewController: NSViewController {
     var onPreviousFrame: (() -> Void)?
     var onNextFrame: (() -> Void)?
 
-    private let titleLabel = NSTextField(labelWithString: "胶片")
+    private let titleLabel = NSTextField(labelWithString: L10n.t("胶片", "Filmstrip"))
     private let subtitleLabel = NSTextField(labelWithString: "")
     private let hintLabel = NSTextField(labelWithString: "")
     private let collapseButton = NSButton()
@@ -162,10 +162,10 @@ final class FilmstripViewController: NSViewController {
         folderName: String?,
         images: [ImageItem],
         selected: ImageItem?,
-        emptyHint: String = "当前目录没有直接图片"
+        emptyHint: String = L10n.t("当前目录没有直接图片", "No direct images in this folder")
     ) {
         self.images = images
-        subtitleLabel.stringValue = folderName.map { "\($0) · \(images.count) 张" } ?? ""
+        subtitleLabel.stringValue = folderName.map { "\($0) · \(L10n.photos(images.count))" } ?? ""
 
         suppressSelectionCallback = true
         collectionView.reloadData()
@@ -317,9 +317,13 @@ final class FilmstripViewController: NSViewController {
         let name = collapsed ? "chevron.up" : "chevron.down"
         collapseButton.image = NSImage(
             systemSymbolName: name,
-            accessibilityDescription: collapsed ? "展开胶片条" : "收起胶片条"
+            accessibilityDescription: collapsed
+                ? L10n.t("展开胶片条", "Expand filmstrip")
+                : L10n.t("收起胶片条", "Collapse filmstrip")
         )
-        collapseButton.toolTip = collapsed ? "展开胶片条" : "收起胶片条"
+        collapseButton.toolTip = collapsed
+            ? L10n.t("展开胶片条", "Expand filmstrip")
+            : L10n.t("收起胶片条", "Collapse filmstrip")
     }
 
     @objc private func toggleCollapse(_ sender: Any?) {

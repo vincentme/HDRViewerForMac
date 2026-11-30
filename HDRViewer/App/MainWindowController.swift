@@ -323,7 +323,9 @@ extension MainWindowController: NSMenuItemValidation {
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
         case #selector(toggleDebugInfo(_:)):
-            menuItem.title = mainViewController.showsDebugInfo ? "隐藏 HUD" : "显示 HUD"
+            menuItem.title = mainViewController.showsDebugInfo
+                ? L10n.t("隐藏 HUD", "Hide HUD")
+                : L10n.t("显示 HUD", "Show HUD")
             menuItem.state = mainViewController.showsDebugInfo ? .on : .off
         case #selector(toggleSelfFusion(_:)):
             menuItem.state = DecodePreferences.useSelfFusion ? .on : .off
@@ -340,14 +342,22 @@ extension MainWindowController: NSMenuItemValidation {
             let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
             menuItem.state = value == ViewPreferences.thumbnailSize.rawValue ? .on : .off
         case #selector(toggleSidebar(_:)):
-            menuItem.title = mainViewController.isSidebarCollapsed ? "显示目录栏" : "隐藏目录栏"
+            menuItem.title = mainViewController.isSidebarCollapsed
+                ? L10n.t("显示目录栏", "Show Sidebar")
+                : L10n.t("隐藏目录栏", "Hide Sidebar")
         case #selector(toggleMetadata(_:)):
-            menuItem.title = mainViewController.isMetadataHidden ? "显示信息面板" : "隐藏信息面板"
+            menuItem.title = mainViewController.isMetadataHidden
+                ? L10n.t("显示信息面板", "Show Info Panel")
+                : L10n.t("隐藏信息面板", "Hide Info Panel")
         case #selector(toggleZenMode(_:)):
-            menuItem.title = mainViewController.isZenMode ? "退出禅模式" : "禅模式（F）"
+            menuItem.title = mainViewController.isZenMode
+                ? L10n.t("退出禅模式", "Exit Zen Mode")
+                : L10n.t("禅模式（F）", "Zen Mode (F)")
             menuItem.state = mainViewController.isZenMode ? .on : .off
         case #selector(toggleFilmstripVisibility(_:)):
-            menuItem.title = mainViewController.isFilmstripHidden ? "显示胶片条" : "隐藏胶片条"
+            menuItem.title = mainViewController.isFilmstripHidden
+                ? L10n.t("显示胶片条", "Show Filmstrip")
+                : L10n.t("隐藏胶片条", "Hide Filmstrip")
         case #selector(setDecodeDimension(_:)):
             let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
             menuItem.state = value == DecodePreferences.maxDecodeDimension ? .on : .off
@@ -392,36 +402,39 @@ extension MainWindowController: NSToolbarDelegate {
         case .sidebarToggle:
             return symbolItem(
                 itemIdentifier, symbol: "sidebar.leading",
-                label: "目录栏", action: #selector(toggleSidebar(_:))
+                label: L10n.t("目录栏", "Sidebar"), action: #selector(toggleSidebar(_:))
             )
         case .openFolder:
             return symbolItem(
                 itemIdentifier, symbol: "folder",
-                label: "打开文件夹", action: #selector(openFolder(_:))
+                label: L10n.t("打开文件夹", "Open Folder"), action: #selector(openFolder(_:))
             )
         case .refresh:
             return symbolItem(
                 itemIdentifier, symbol: "arrow.clockwise",
-                label: "刷新", action: #selector(refresh(_:))
+                label: L10n.t("刷新", "Refresh"), action: #selector(refresh(_:))
             )
         case .inspectorToggle:
             return symbolItem(
                 itemIdentifier, symbol: "sidebar.trailing",
-                label: "信息面板", action: #selector(toggleMetadata(_:))
+                label: L10n.t("信息面板", "Info Panel"), action: #selector(toggleMetadata(_:))
             )
         case .recentFolders:
             let item = NSMenuToolbarItem(itemIdentifier: itemIdentifier)
-            item.label = "最近"
-            item.paletteLabel = "最近"
-            item.toolTip = "最近文件夹"
-            item.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: "最近")
+            item.label = L10n.t("最近", "Recent")
+            item.paletteLabel = L10n.t("最近", "Recent")
+            item.toolTip = L10n.t("最近文件夹", "Recent Folders")
+            item.image = NSImage(
+                systemSymbolName: "clock.arrow.circlepath",
+                accessibilityDescription: L10n.t("最近", "Recent")
+            )
             item.menu = recentMenu
             item.showsIndicator = true
             return item
         case .status:
             let item = NSToolbarItem(itemIdentifier: itemIdentifier)
-            item.label = "状态"
-            item.paletteLabel = "状态"
+            item.label = L10n.t("状态", "Status")
+            item.paletteLabel = L10n.t("状态", "Status")
             item.view = mainViewController.statusToolbarView
             return item
         case .hudToggle:

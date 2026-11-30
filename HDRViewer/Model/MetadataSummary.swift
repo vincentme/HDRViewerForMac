@@ -27,36 +27,39 @@ enum MetadataSummary {
         var sections: [MetadataSection] = []
 
         var imageRows: [MetadataRow] = [
-            MetadataRow(label: "尺寸", value: "\(metadata.width) × \(metadata.height)"),
-            MetadataRow(label: "位深", value: "\(metadata.bitDepth)-bit"),
-            MetadataRow(label: "帧", value: metadata.animation?.summary ?? "1 帧"),
-            MetadataRow(label: "色彩空间", value: metadata.colorSpaceName),
-            MetadataRow(label: "headroom", value: String(format: "%.2f×", metadata.contentHeadroom))
+            MetadataRow(label: L10n.t("尺寸", "Dimensions"), value: "\(metadata.width) × \(metadata.height)"),
+            MetadataRow(label: L10n.t("位深", "Bit depth"), value: "\(metadata.bitDepth)-bit"),
+            MetadataRow(label: L10n.t("帧", "Frames"), value: metadata.animation?.summary ?? L10n.t("1 帧", "1 frame")),
+            MetadataRow(label: L10n.t("色彩空间", "Color space"), value: metadata.colorSpaceName),
+            MetadataRow(label: L10n.t("headroom", "Headroom"), value: String(format: "%.2f×", metadata.contentHeadroom))
         ]
 
         if metadata.orientation != .up {
-            imageRows.append(MetadataRow(label: "方向", value: metadata.orientationName))
+            imageRows.append(MetadataRow(label: L10n.t("方向", "Orientation"), value: metadata.orientationName))
         }
 
         if metadata.proxyFactor > 1 {
             let width = metadata.width / metadata.proxyFactor
             let height = metadata.height / metadata.proxyFactor
-            imageRows.append(MetadataRow(label: "代理", value: "1/\(metadata.proxyFactor)（\(width) × \(height)）"))
+            imageRows.append(MetadataRow(
+                label: L10n.t("代理", "Proxy"),
+                value: L10n.proxy(width: width, height: height, factor: metadata.proxyFactor)
+            ))
         }
 
-        sections.append(MetadataSection(title: "图像", rows: imageRows))
+        sections.append(MetadataSection(title: L10n.t("图像", "Image"), rows: imageRows))
 
         if let exif = metadata.exif, !exif.isEmpty {
             var captureRows: [MetadataRow] = []
-            if let camera = exif.camera { captureRows.append(MetadataRow(label: "机身", value: camera)) }
-            if let lens = exif.lens { captureRows.append(MetadataRow(label: "镜头", value: lens)) }
-            if let focal = exif.focalLength { captureRows.append(MetadataRow(label: "焦段", value: focal)) }
-            if let aperture = exif.aperture { captureRows.append(MetadataRow(label: "光圈", value: aperture)) }
-            if let shutter = exif.shutter { captureRows.append(MetadataRow(label: "快门", value: shutter)) }
+            if let camera = exif.camera { captureRows.append(MetadataRow(label: L10n.t("机身", "Camera"), value: camera)) }
+            if let lens = exif.lens { captureRows.append(MetadataRow(label: L10n.t("镜头", "Lens"), value: lens)) }
+            if let focal = exif.focalLength { captureRows.append(MetadataRow(label: L10n.t("焦段", "Focal length"), value: focal)) }
+            if let aperture = exif.aperture { captureRows.append(MetadataRow(label: L10n.t("光圈", "Aperture"), value: aperture)) }
+            if let shutter = exif.shutter { captureRows.append(MetadataRow(label: L10n.t("快门", "Shutter"), value: shutter)) }
             if let iso = exif.iso { captureRows.append(MetadataRow(label: "ISO", value: iso)) }
-            if let date = exif.capturedAt { captureRows.append(MetadataRow(label: "拍摄时间", value: date)) }
+            if let date = exif.capturedAt { captureRows.append(MetadataRow(label: L10n.t("拍摄时间", "Captured"), value: date)) }
             if !captureRows.isEmpty {
-                sections.append(MetadataSection(title: "拍摄", rows: captureRows))
+                sections.append(MetadataSection(title: L10n.t("拍摄", "Capture"), rows: captureRows))
             }
         }
 
@@ -72,12 +75,12 @@ enum MetadataSummary {
         let name = fileURL?.lastPathComponent ?? fileName
         guard let name, !name.isEmpty else { return nil }
 
-        var rows = [MetadataRow(label: "名称", value: name)]
+        var rows = [MetadataRow(label: L10n.t("名称", "Name"), value: name)]
 
         if let fileURL {
             let parent = fileURL.deletingLastPathComponent().lastPathComponent
             if !parent.isEmpty {
-                rows.append(MetadataRow(label: "目录", value: parent))
+                rows.append(MetadataRow(label: L10n.t("所在目录", "Folder"), value: parent))
             }
 
             if let values = try? fileURL.resourceValues(
@@ -85,7 +88,7 @@ enum MetadataSummary {
             ) {
                 if let size = values.fileSize {
                     rows.append(MetadataRow(
-                        label: "大小",
+                        label: L10n.t("大小", "Size"),
                         value: ByteCountFormatter.string(
                             fromByteCount: Int64(size),
                             countStyle: .file
@@ -93,17 +96,17 @@ enum MetadataSummary {
                     ))
                 }
                 if let date = values.contentModificationDate {
-                    rows.append(MetadataRow(label: "修改时间", value: dateFormatter.string(from: date)))
+                    rows.append(MetadataRow(label: L10n.t("修改时间", "Modified"), value: dateFormatter.string(from: date)))
                 }
             }
 
             let format = fileURL.pathExtension.uppercased()
             if !format.isEmpty {
-                rows.append(MetadataRow(label: "格式", value: format))
+                rows.append(MetadataRow(label: L10n.t("格式", "Format"), value: format))
             }
         }
 
-        return MetadataSection(title: "文件", rows: rows)
+        return MetadataSection(title: L10n.t("文件", "File"), rows: rows)
     }
 
     private static let dateFormatter: DateFormatter = {
