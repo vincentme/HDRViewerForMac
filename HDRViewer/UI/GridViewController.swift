@@ -251,9 +251,7 @@ final class GridViewController: NSViewController {
     }
 
     private func index(of item: ImageItem) -> Int? {
-        images.firstIndex {
-            $0.url == item.url || ($0.fileID != nil && $0.fileID == item.fileID)
-        }
+        images.firstIndex { $0.isSameFile(as: item) }
     }
 
     private func select(index: Int, notify: Bool) {

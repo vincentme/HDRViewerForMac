@@ -15,7 +15,7 @@ final class FolderMemory {
     private let limit = 512
 
     func remember(_ item: ImageItem, in folder: URL, images: [ImageItem]) {
-        let index = images.firstIndex { $0.url == item.url } ?? 0
+        let index = images.firstIndex { $0.isSameFile(as: item) } ?? 0
         entries[folder] = Entry(item: item, index: index)
         order.removeAll { $0 == folder }
         order.append(folder)
@@ -29,11 +29,7 @@ final class FolderMemory {
         guard !images.isEmpty else { return nil }
         guard let entry = entries[folder] else { return images[0] }
 
-        if let match = images.first(where: { $0.url == entry.item.url }) {
-            return match
-        }
-        if let fileID = entry.item.fileID,
-           let match = images.first(where: { $0.fileID == fileID }) {
+        if let match = images.first(where: { $0.isSameFile(as: entry.item) }) {
             return match
         }
 

@@ -13,13 +13,7 @@ final class MainViewController: NSViewController {
         thumbnailProvider: thumbnailProvider
     )
     private let scanner = FolderScanner()
-    private let loader = ImageLoader()
-    private let previewProvider = PreviewProvider()
-    private var previewToken: UInt64 = 0
-    private var loadWorkItem: DispatchWorkItem?
-    private var loadingWorkItem: DispatchWorkItem?
-    private var lastRequestedURL: URL?
-    private var prefetchDirection = 1
+    private let decode = DecodeCoordinator()
     private let recentFolders = RecentFoldersStore()
     private let folderWatcher = FolderWatcher()
     private var sidebarSplitItem: NSSplitViewItem?
@@ -40,7 +34,8 @@ final class MainViewController: NSViewController {
     private let folderMemory = FolderMemory()
     private var currentFolderURL: URL?
     private var currentFolderItems: [ImageItem] = []
-    private var currentImage: ImageItem?
+    /// 当前显示的图片由解码编排器持有，视图层只读。
+    private var currentImage: ImageItem? { decode.currentItem }
     private lazy var contentContainer = ContentContainerViewController(
         imageViewController: imageViewController,
         filmstripViewController: filmstripViewController,
@@ -254,6 +249,29 @@ final class MainViewController: NSViewController {
         }
         imageViewController.onDoubleClickImage = { [weak self] in
             self?.toggleFitActual(persist: true)
+        }
+        decode.onDisplay = { [weak self] item, loaded in
+            guard let self else { return }
+            self.imageViewController.display(loaded, fileName: item.displayPath)
+            self.metadataPanel.update(
+                fileName: item.displayPath,
+                metadata: loaded.metadata,
+                fileURL: item.url
+            )
+        }
+        decode.onFailure = { [weak self] item, error in
+            guard let self else { return }
+            self.metadataPanel.clear()
+            self.imageViewController.showMessage(L10n.t(
+                "无法解码 \(item.displayPath)：\(error.localizedDescription)",
+                "Could not decode \(item.displayPath): \(error.localizedDescription)"
+            ))
+        }
+        decode.onLoading = { [weak self] item in
+            self?.imageViewController.showLoading(fileName: item.displayPath)
+        }
+        decode.onPreview = { [weak self] image in
+            self?.imageViewController.showPreview(image)
         }
         imageViewController.setDebugInfoVisible(showsDebugInfo)
         imageViewController.onInspectorStatsChanged = { [weak self] histogram, headroom in
@@ -524,15 +542,13 @@ final class MainViewController: NSViewController {
         UserDefaults.standard.set(enabled, forKey: DecodePreferences.selfFusionKey)
         NSLog("[HDRViewer] self fusion \(enabled ? "on" : "off")")
 
-        if let item = currentImage {
-            loadImage(item)
-        }
+        decode.reloadCurrent()
     }
 
     /// 菜单入口：调整已解码图像的内存缓存上限。
     func setMemoryCacheLimit(bytes: Int) {
         MemoryCachePreferences.set(bytes)
-        loader.applyMemoryBudget()
+        decode.applyMemoryBudget()
 
         let effective = MemoryCachePreferences.configuredBytes
         let text = bytes == 0
@@ -545,16 +561,14 @@ final class MainViewController: NSViewController {
     func setDecodeDimension(_ value: Int) {
         DecodePreferences.setMaxDecodeDimension(value)
         // 尺寸变了，旧缓存里的图不能再用；清掉后按新设置重新解码当前图。
-        loader.applyMemoryBudget()
+        decode.applyMemoryBudget()
 
         let text = value > 0
             ? L10n.t("长边 ≤ \(value)", "Long edge ≤ \(value)")
             : L10n.t("全尺寸", "Full size")
         showTransientStatus(L10n.t("大图解码 \(text)", "Large image decoding \(text)"))
 
-        if let item = currentImage {
-            loadImage(item)
-        }
+        decode.reloadCurrent()
     }
 
     /// 菜单入口：清理缩略图磁盘缓存。
@@ -750,9 +764,7 @@ final class MainViewController: NSViewController {
 
         scanTask?.cancel()
         if preserveSelection {
-            loadWorkItem?.cancel()
-            loadingWorkItem?.cancel()
-            loader.cancelPrefetch()
+            decode.cancelPrefetch()
         } else {
             clearCurrentImage()
         }
@@ -947,7 +959,7 @@ final class MainViewController: NSViewController {
         showImage(preferred)
     }
 
-    /// 显示一张图：同一张不重复解码，改名只更新路径，其余走正常加载。
+    /// 显示一张图：同一张不重复解码，改名只更新路径，其余交给解码编排器。
     private func showImage(_ item: ImageItem) {
         if let current = currentImage {
             if item.url == current.url, item.modificationDate == current.modificationDate {
@@ -955,10 +967,9 @@ final class MainViewController: NSViewController {
                 gridViewController.select(item: item, notify: false)
                 return
             }
-            if let fileID = item.fileID, fileID == current.fileID,
-               item.modificationDate == current.modificationDate {
+            if item.isSameFile(as: current), item.modificationDate == current.modificationDate {
                 // 只是改名/移动，画面不变
-                currentImage = item
+                decode.updateCurrentItem(item, images: currentFolderItems)
                 remember(item)
                 filmstripViewController.select(item: item, notify: false)
                 gridViewController.select(item: item, notify: false)
@@ -968,12 +979,11 @@ final class MainViewController: NSViewController {
             }
         }
 
-        currentImage = item
         remember(item)
         filmstripViewController.select(item: item, notify: false)
         gridViewController.select(item: item, notify: false)
         updateBackdrop(for: item)
-        loadImage(item)
+        decode.begin(item: item, images: currentFolderItems)
     }
 
     /// 换图时刷新窗口底图；先到的主线程回调用 token 丢掉过期结果。
@@ -997,129 +1007,9 @@ final class MainViewController: NSViewController {
 
     /// 清空当前图像，并作废在途解码、预览和底图回调。
     private func clearCurrentImage() {
-        loadWorkItem?.cancel()
-        loadingWorkItem?.cancel()
-        loader.cancelAllRequests()
-        previewToken &+= 1
-        currentImage = nil
+        decode.clear()
         imageViewController.clear()
         metadataPanel.clear()
         updateBackdrop(for: nil)
-    }
-
-    /// 解码/预览结果是否仍属于当前图像；改名或移动后 fileID 不变也算。
-    private func isCurrentImage(_ item: ImageItem) -> Bool {
-        guard let current = currentImage else { return false }
-        if let fileID = item.fileID, let currentFileID = current.fileID {
-            return fileID == currentFileID && item.modificationDate == current.modificationDate
-        }
-        return item.url == current.url && item.modificationDate == current.modificationDate
-    }
-
-    private func loadImage(_ item: ImageItem) {
-        loadWorkItem?.cancel()
-        loadingWorkItem?.cancel()
-        // 换图后旧预览回调立即失效，不能等 150ms 的加载态。
-        previewToken &+= 1
-        updatePrefetchDirection(for: item)
-
-        // 内存/预取已就绪时直接出图，不显示「正在解码」。
-        if let loaded = loader.takeImmediate(item: item) {
-            previewToken &+= 1
-            imageViewController.display(loaded, fileName: item.displayPath)
-            metadataPanel.update(fileName: item.displayPath, metadata: loaded.metadata, fileURL: item.url)
-            prefetchAround(item)
-            return
-        }
-
-        // 小图通常 0.2 秒内解完；延迟显示加载态，避免每次切换都闪一下。
-        let loadingItem = DispatchWorkItem { [weak self] in
-            guard let self, self.isCurrentImage(item) else { return }
-            self.imageViewController.showLoading(fileName: item.displayPath)
-            self.requestPreview(for: item)
-        }
-        loadingWorkItem = loadingItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: loadingItem)
-
-        // 连按方向键时只解码最后选中的那张，避免多张大图并发解码。
-        let workItem = DispatchWorkItem { [weak self] in
-            guard let self, self.isCurrentImage(item) else { return }
-            NSLog("[HDRViewer] decode \(item.url.path)")
-
-            self.loader.load(item: item) { [weak self] result in
-                guard let self, self.isCurrentImage(item) else { return }
-                self.loadingWorkItem?.cancel()
-                // 全图结果到达后作废还在路上的预览回调。
-                self.previewToken &+= 1
-
-                switch result {
-                case .success(let loaded):
-                    self.imageViewController.display(loaded, fileName: item.displayPath)
-                    self.metadataPanel.update(fileName: item.displayPath, metadata: loaded.metadata, fileURL: item.url)
-                case .failure(let error):
-                    if case ImageLoadError.cancelled = error { return }
-                    self.metadataPanel.clear()
-                    self.imageViewController.showMessage(L10n.t(
-                        "无法解码 \(item.displayPath)：\(error.localizedDescription)",
-                        "Could not decode \(item.displayPath): \(error.localizedDescription)"
-                    ))
-                }
-            }
-
-            // 不等当前图解码完成，立刻开始预读邻图，和用户解码并行。
-            self.prefetchAround(item)
-        }
-        loadWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: workItem)
-    }
-
-    /// JXL 解码要 1 秒以上，先显示 Quick Look 预览，避免切换时干等。
-    private func requestPreview(for item: ImageItem) {
-        guard isCurrentImage(item) else { return }
-        previewToken &+= 1
-        let token = previewToken
-
-        imageViewController.showPreview(nil)
-        guard item.url.pathExtension.lowercased() == "jxl" else { return }
-
-        previewProvider.preview(for: item, maxPixelSize: 1600) { [weak self] image in
-            guard let self, self.previewToken == token else { return }
-            self.imageViewController.showPreview(image)
-        }
-    }
-
-    /// 预读移动方向上的 3 张，再带一张反方向；不再等待 250ms，立即开始。
-    private func prefetchAround(_ item: ImageItem) {
-        let items = currentFolderItems
-        guard let index = items.firstIndex(where: { $0.url == item.url }) else { return }
-
-        let ahead = 3
-        var neighbors: [ImageItem] = []
-        if prefetchDirection < 0 {
-            for offset in 1...ahead where index - offset >= 0 {
-                neighbors.append(items[index - offset])
-            }
-            if index + 1 < items.count { neighbors.append(items[index + 1]) }
-        } else {
-            for offset in 1...ahead where index + offset < items.count {
-                neighbors.append(items[index + offset])
-            }
-            if index - 1 >= 0 { neighbors.append(items[index - 1]) }
-        }
-        guard !neighbors.isEmpty else { return }
-
-        loader.prefetch(items: neighbors, keeping: item)
-    }
-
-    /// 记录本次移动方向，预取时优先解移动方向上的邻图。
-    private func updatePrefetchDirection(for item: ImageItem) {
-        defer { lastRequestedURL = item.url }
-        guard let previous = lastRequestedURL, previous != item.url else { return }
-
-        let items = currentFolderItems
-        guard let oldIndex = items.firstIndex(where: { $0.url == previous }),
-              let newIndex = items.firstIndex(where: { $0.url == item.url })
-        else { return }
-        prefetchDirection = newIndex >= oldIndex ? 1 : -1
     }
 }

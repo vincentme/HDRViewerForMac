@@ -205,10 +205,7 @@ final class FilmstripViewController: NSViewController {
     }
 
     func select(item: ImageItem, notify: Bool = true) {
-        let index = images.firstIndex(where: {
-            $0.url == item.url || ($0.fileID != nil && $0.fileID == item.fileID)
-        })
-        guard let index else { return }
+        guard let index = images.firstIndex(where: { $0.isSameFile(as: item) }) else { return }
         select(index: index, notify: notify)
     }
 

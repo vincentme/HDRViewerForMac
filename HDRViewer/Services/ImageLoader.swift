@@ -380,7 +380,7 @@ final class ImageLoader {
     }
 
     private static func cacheKey(for item: ImageItem) -> String {
-        "\(item.url.path)|\(item.modificationDate?.timeIntervalSince1970 ?? 0)"
+        item.identity.cacheKey
     }
 
     /// 只读文件头估算解码后的字节数，避免预取超大图。
