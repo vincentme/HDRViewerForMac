@@ -1169,6 +1169,15 @@ final class MainViewController: NSViewController {
                 item: item
             ))
             menu.addItem(.separator())
+        } else {
+            let gridItem = NSMenuItem(
+                title: L10n.t("切换到网格模式", "Switch to Grid Mode"),
+                action: #selector(showGridFromContextMenu(_:)),
+                keyEquivalent: ""
+            )
+            gridItem.target = self
+            menu.addItem(gridItem)
+            menu.addItem(.separator())
         }
         menu.addItem(contextItem(
             title: L10n.t("复制文件名", "Copy File Name"),
@@ -1217,6 +1226,10 @@ final class MainViewController: NSViewController {
         guard let item = item(from: sender) else { return }
         setViewMode(.loupe)
         showImage(item)
+    }
+
+    @objc private func showGridFromContextMenu(_ sender: NSMenuItem) {
+        setViewMode(.grid)
     }
 
     @objc private func copyFileName(_ sender: NSMenuItem) {

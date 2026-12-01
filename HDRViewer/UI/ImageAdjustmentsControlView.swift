@@ -221,7 +221,8 @@ private final class AdjustmentRow: NSView, NSTextFieldDelegate {
     let kind: Kind
     var onValueChanged: (() -> Void)?
     private let slider: NSSlider
-    private let valueField = NSTextField(string: "")
+    private let numberField = NSTextField(string: "")
+    private let unitLabel = NSTextField(labelWithString: "")
 
     init(kind: Kind) {
         self.kind = kind
@@ -253,38 +254,49 @@ private final class AdjustmentRow: NSView, NSTextFieldDelegate {
         slider.action = #selector(sliderChanged)
         slider.translatesAutoresizingMaskIntoConstraints = false
 
-        valueField.font = .monospacedDigitSystemFont(ofSize: 9.5, weight: .regular)
-        valueField.textColor = .secondaryLabelColor
-        valueField.alignment = .right
-        valueField.isEditable = true
-        valueField.isSelectable = true
-        valueField.isBordered = false
-        valueField.isBezeled = false
-        valueField.drawsBackground = false
-        valueField.focusRingType = .none
-        valueField.usesSingleLineMode = true
-        valueField.controlSize = .small
-        valueField.delegate = self
-        valueField.target = self
-        valueField.action = #selector(commitValue)
-        valueField.translatesAutoresizingMaskIntoConstraints = false
+        numberField.font = .monospacedDigitSystemFont(ofSize: 9.5, weight: .regular)
+        numberField.textColor = .secondaryLabelColor
+        numberField.alignment = .right
+        numberField.isEditable = true
+        numberField.isSelectable = true
+        numberField.isBordered = false
+        numberField.isBezeled = false
+        numberField.drawsBackground = false
+        numberField.focusRingType = .none
+        numberField.usesSingleLineMode = true
+        numberField.controlSize = .small
+        numberField.delegate = self
+        numberField.target = self
+        numberField.action = #selector(commitValue)
+        numberField.translatesAutoresizingMaskIntoConstraints = false
+
+        unitLabel.font = .monospacedDigitSystemFont(ofSize: 9.5, weight: .regular)
+        unitLabel.textColor = .secondaryLabelColor
+        unitLabel.isSelectable = false
+        unitLabel.isEditable = false
+        unitLabel.translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(titleLabel)
         addSubview(slider)
-        addSubview(valueField)
+        addSubview(numberField)
+        addSubview(unitLabel)
         NSLayoutConstraint.activate([
             titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
             titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
             titleLabel.widthAnchor.constraint(equalToConstant: 44),
 
             slider.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 5),
-            slider.trailingAnchor.constraint(equalTo: valueField.leadingAnchor, constant: -5),
+            slider.trailingAnchor.constraint(equalTo: numberField.leadingAnchor, constant: -5),
             slider.centerYAnchor.constraint(equalTo: centerYAnchor),
 
-            valueField.trailingAnchor.constraint(equalTo: trailingAnchor),
-            valueField.centerYAnchor.constraint(equalTo: centerYAnchor),
-            valueField.widthAnchor.constraint(equalToConstant: 52),
-            valueField.heightAnchor.constraint(equalToConstant: 17),
+            numberField.trailingAnchor.constraint(equalTo: unitLabel.leadingAnchor, constant: -1),
+            numberField.centerYAnchor.constraint(equalTo: centerYAnchor),
+            numberField.widthAnchor.constraint(equalToConstant: 38),
+            numberField.heightAnchor.constraint(equalToConstant: 17),
+
+            unitLabel.trailingAnchor.constraint(equalTo: trailingAnchor),
+            unitLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            unitLabel.widthAnchor.constraint(equalToConstant: 14),
 
             heightAnchor.constraint(equalToConstant: 19)
         ])
@@ -326,7 +338,7 @@ private final class AdjustmentRow: NSView, NSTextFieldDelegate {
     }
 
     @objc private func commitValue() {
-        let cleaned = valueField.stringValue
+        let cleaned = numberField.stringValue
             .replacingOccurrences(of: "%", with: "")
             .replacingOccurrences(of: "EV", with: "")
             .replacingOccurrences(of: ",", with: ".")
@@ -345,7 +357,7 @@ private final class AdjustmentRow: NSView, NSTextFieldDelegate {
     }
 
     func controlTextDidBeginEditing(_ obj: Notification) {
-        (valueField.currentEditor() as? NSTextView)?.selectAll(nil)
+        (numberField.currentEditor() as? NSTextView)?.selectAll(nil)
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
@@ -354,9 +366,11 @@ private final class AdjustmentRow: NSView, NSTextFieldDelegate {
 
     private func updateLabel() {
         if kind.isExposure {
-            valueField.stringValue = String(format: "%+.1f EV", slider.doubleValue)
+            numberField.stringValue = String(format: "%+.1f", slider.doubleValue)
+            unitLabel.stringValue = "EV"
         } else {
-            valueField.stringValue = "\(Int((slider.doubleValue * 100).rounded()))%"
+            numberField.stringValue = "\(Int((slider.doubleValue * 100).rounded()))"
+            unitLabel.stringValue = "%"
         }
     }
 }
