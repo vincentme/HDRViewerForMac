@@ -53,7 +53,7 @@
 - 矢量/文档格式（SVG、PDF）不做完整支持；如需只做栅格化预览。
 - 系统照片库（Photos.app/PhotoKit）集成与云相册同步；首版只浏览本地文件夹。
 - 应用内相册/收藏夹管理；不建立自己的图库数据库。
-- Mac App Store 上架与沙盒化改造：发布形态是 GitHub（源码 + 预编译包），不启用 App Sandbox；签名与公证按需，详见 12.4。
+- Mac App Store 上架与沙盒化改造：发布形态是 GitHub（源码 + 预编译包），不启用 App Sandbox；目标是 universal + Developer ID 公证直发，详见 12.6。
 
 ---
 
@@ -1308,16 +1308,17 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 发布形态 | 沙盒 | universal | 签名 | 公证 | 首次打开体验 |
 |---|---|---|---|---|---|
 | 只发源码（clone + `build-deps.sh` + Xcode） | 否 | 否 | ad-hoc | 否 | 自行编译，无 Gatekeeper 问题 |
-| Release 附 arm64 预编译包 | 否 | 否 | ad-hoc | 否 | 需在「系统设置 → 隐私与安全性」点「仍要打开」 |
-| Release 附 universal 预编译包 | 否 | 是 | ad-hoc | 否 | 同上；Intel 用户才能运行 |
-| 追求「下载双击就开」 | 否 | 视情况 | Developer ID | 是（$99/年） | 无警告 |
+| 当前 Release（arm64 预编译包） | 否 | 否 | ad-hoc | 否 | 需在「系统设置 → 隐私与安全性」点「仍要打开」 |
+| universal 预编译包（中间形态） | 否 | 是 | ad-hoc | 否 | 同上；Intel 用户可运行，但仍会被 Gatekeeper 拦 |
+| **目标：universal + 公证发布** | 否 | 是 | Developer ID Application + hardened runtime | 是（$99/年） | 下载解压后双击直接打开 |
 
 结论：
 
 - **不开启 App Sandbox**。沙盒是 MAS 的上架要求，不是 macOS 的运行要求。对一个「浏览任意目录」的工具，沙盒只会增加授权链路：打开面板、最近文件夹、FSEvents 监听根目录三处都要保存并续授权，还要处理授权失效，收益为零。
-- **ad-hoc 签名足够分发**。未公证的包会带 quarantine 标记，macOS 15 起已移除「右键 → 打开」的绕过方式，用户需要去系统设置里点一次「仍要打开」；能用，但需要在 README 里写清楚。
+- **当前 ad-hoc 包能分发，但体验不完整**。未公证的包会带 quarantine 标记；macOS 15 起已移除「右键 → 打开」的绕过方式，用户需要去系统设置点「仍要打开」。目标方案见 12.6。
 - **arm64 不能靠 Rosetta 兜底**。Rosetta 只做 x86_64 → arm64 的翻译，方向不可逆，所以 Intel 用户必须等 universal 版本。
-- **公证不要求沙盒，但要求 hardened runtime + Developer ID 证书**；自签证书对 Gatekeeper 无效。公证只消除警告，不影响功能，因此放在最后。
+- **公证不要求沙盒，但要求 hardened runtime + Developer ID 证书**；自签证书对 Gatekeeper 无效。公证只消除警告，不影响功能，因此放在 universal 构建稳定之后。
+- **通用二进制和公证是两条独立工作**：前者解决 Intel/Apple Silicon 覆盖，后者解决 Gatekeeper 体验；可以分别验收，但最终发布包应同时满足。具体步骤见 12.6。
 - 若将来改变主意要上架 MAS，需要补：App Sandbox、`com.apple.security.files.user-selected.read-only`、所有持久化目录改用 security-scoped bookmark。根目录访问已收成单一入口，将来上架再在这一层补授权。
 - 网络权限：不需要。
 
@@ -1339,6 +1340,294 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | OpenEXR | BSD-3-Clause | 可静态链接 |
 
 以各仓库最新 LICENSE 为准；上架前做一次法务核对。
+
+### 12.6 Universal binary 与公证发布（目标方案）
+
+目标产物：
+
+```text
+dist/HDRViewer-<version>-macos15-universal.zip
+  HDRViewer.app
+    Contents/MacOS/HDRViewer          # arm64 + x86_64
+    Contents/Frameworks/*.dylib       # arm64 + x86_64，全部 Developer ID 签名
+    _CodeSignature/CodeResources
+    embedded notarization ticket      # stapled
+  LICENSE / NOTICE / THIRD_PARTY_NOTICES.md / Licenses/
+```
+
+发布形态仍然是 **GitHub 直发，不进 Mac App Store，不启用 App Sandbox**。公证使用
+**Developer ID Application** 证书，不是 Mac App Store 证书；zip 直发不需要
+Developer ID Installer（只有分发 `.pkg` 时才需要）。
+
+#### 12.6.1 当前阻碍
+
+| 项目 | 当前状态 | 目标 |
+|---|---|---|
+| 签名身份 | `project.yml`：`CODE_SIGN_IDENTITY = "-"`，ad-hoc | Developer ID Application |
+| Hardened Runtime | `ENABLE_HARDENED_RUNTIME = NO` | `YES`，所有嵌套代码带 `--options runtime` |
+| Team ID | `DEVELOPMENT_TEAM = ""` | Apple Developer Team ID |
+| 架构 | `package-release.sh` 只构建/校验 arm64 | `arm64 + x86_64` |
+| vendor | `arm64-osx-min15`、`vendor/macos-15-arm64` | 两套依赖合并成 universal dylib |
+| 打包 | 只校验 arm64，`spctl` 预期失败 | 公证 + `stapler staple` + `spctl` 通过 |
+| CI | 无发布流水线 | 证书/API key 注入，自动构建、公证、校验 |
+
+#### 12.6.2 前置条件
+
+1. 加入 **Apple Developer Program**（个人/组织，年费 $99）。
+2. 在 Certificates, Identifiers & Profiles 创建 **Developer ID Application** 证书：
+   - 用 Keychain Access 生成 CSR → 上传 → 下载 `.cer` → 导入登录钥匙串；
+   - 确认私钥存在：`security find-identity -v -p codesigning`；
+   - 记录 Team ID（10 位）。
+3. 生成 notarization 凭据，二选一：
+   - Apple ID + **app-specific password**（本机开发/手动发布）；
+   - App Store Connect **API Key**（`.p8` + Key ID + Issuer ID，推荐 CI）。
+4. 不需要为 Developer ID 公证开启 App Sandbox；但必须开启 Hardened Runtime。
+5. 准备一台干净的 macOS 15 Apple Silicon 和一台 Intel Mac（或可靠的 Intel VM/CI）
+   做最终验收；Rosetta 只能用于冒烟，不能替代 Intel 上的 Metal/EDR 验证。
+
+#### 12.6.3 Universal 依赖
+
+当前 `build-deps.sh` 只处理 arm64：
+
+```text
+vendor/vcpkg_installed/arm64-osx-min15/
+vendor/macos-15-arm64/
+```
+
+需要新增 x86_64 构建，并合并为 universal：
+
+1. 新增 `scripts/vcpkg-triplets/x86_64-osx-min15.cmake`，内容与 arm64 triplet 对齐：
+   ```cmake
+   set(VCPKG_TARGET_ARCHITECTURE x86_64)
+   set(VCPKG_CRT_LINKAGE dynamic)
+   set(VCPKG_LIBRARY_LINKAGE dynamic)
+   set(VCPKG_CMAKE_SYSTEM_NAME Darwin)
+   set(VCPKG_OSX_ARCHITECTURES x86_64)
+   set(VCPKG_OSX_DEPLOYMENT_TARGET 15.0)
+   ```
+2. 分别安装两套 vcpkg 依赖：
+   ```bash
+   vcpkg install libjxl libjpeg-turbo --triplet=arm64-osx-min15 ...
+   vcpkg install libjxl libjpeg-turbo --triplet=x86_64-osx-min15 ...
+   ```
+   brotli / highway / lcms 作为 libjxl 依赖会一起生成；不要在最终包里依赖 Homebrew。
+3. libultrahdr 单独构建两次：
+   ```bash
+   cmake -S vendor/src/libultrahdr -B vendor/build-uhdr-arm64 \
+     -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 ...
+   cmake -S vendor/src/libultrahdr -B vendor/build-uhdr-x86_64 \
+     -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 ...
+   ```
+4. 对每个真实 dylib 执行 `lipo -create arm64/... x86_64/... -output universal/...`。
+   注意保留 soname / symlink（`libjxl.dylib`、`libjxl.0.13.dylib`、`libjxl.0.13.0.dylib`），
+   不要只复制被解引用后的文件名；当前 post-build 的 soname 去重逻辑要同步 universal 路径。
+5. 新目录建议：
+   ```text
+   vendor/macos-15-universal/include/
+   vendor/macos-15-universal/lib/          # 所有 dylib 都是 fat
+   ```
+   `project.yml` 的 `VENDOR_PREFIX` / `VCPKG_PREFIX` 改指向 universal 目录；头文件两套相同。
+6. Universal 合并后逐个检查：
+   ```bash
+   for f in HDRViewer.app/Contents/MacOS/HDRViewer \
+            HDRViewer.app/Contents/Frameworks/*.dylib; do
+     echo "$f: $(lipo -archs "$f")"
+     lipo -thin arm64 "$f" -output /tmp/a; vtool -show-build /tmp/a | grep minos
+     lipo -thin x86_64 "$f" -output /tmp/x; vtool -show-build /tmp/x | grep minos
+   done
+   ```
+   每个切片都必须是 `minos 15.0`；不能出现 arm64-only 依赖。
+
+如果以后改用 SwiftPM/XCFramework，可以把 universal 动态库封装成 `.xcframework`；
+当前直接 `lipo` 合并动态库更简单，也与现有 `Contents/Frameworks + @rpath` 结构一致。
+
+#### 12.6.4 Universal App 构建
+
+`project.yml` 增加/覆盖：
+
+```yaml
+ARCHS: "arm64 x86_64"
+ONLY_ACTIVE_ARCH: NO
+MACOSX_DEPLOYMENT_TARGET: "15.0"
+ENABLE_HARDENED_RUNTIME: YES
+CODE_SIGN_STYLE: Manual
+CODE_SIGN_IDENTITY: "Developer ID Application"
+DEVELOPMENT_TEAM: "<TEAM_ID>"
+```
+
+`package-release.sh` 建议增加 `UNIVERSAL=1` 模式：
+
+```bash
+xcodebuild \
+  -project HDRViewer.xcodeproj \
+  -scheme HDRViewer \
+  -configuration Release \
+  -derivedDataPath "$DERIVED" \
+  ARCHS="arm64 x86_64" \
+  ONLY_ACTIVE_ARCH=NO \
+  CODE_SIGNING_ALLOWED=NO \
+  build
+```
+
+先在 `CODE_SIGNING_ALLOWED=NO` 下构建，再由发布脚本统一签名，避免 Xcode 中间产物
+出现 ad-hoc 签名；如果保留 Xcode 签名，则必须确保 post-build 脚本对所有 dylib
+重新签名时使用同一个 Developer ID + hardened runtime，而不是当前的 `-`。
+
+`ARCHS` 只有依赖全是 universal 时才会得到 universal App；任一 vendor dylib 只有单架构，
+Xcode 会链接失败或产生只在单架构可加载的包。先在依赖阶段解决，不要用 `lipo` 只拼主程序。
+
+#### 12.6.5 Developer ID 签名
+
+签名顺序必须 **inside-out**：嵌套 dylib → 主 App，不要用 `--deep` 来“一次性签所有东西”。
+
+```bash
+IDENTITY="Developer ID Application: Your Name (TEAMID)"
+APP="dist/HDRViewer.app"
+
+# 1) 所有内嵌 dylib，先签
+for f in "$APP/Contents/Frameworks"/*.dylib; do
+  codesign --force --options runtime --timestamp \
+    --sign "$IDENTITY" "$f"
+done
+
+# 2) 主 App 最后签；当前没有沙盒 entitlement
+codesign --force --options runtime --timestamp \
+  --sign "$IDENTITY" "$APP"
+```
+
+要求：
+
+- 所有 Mach-O（主程序、dylib、helper）都带 **secure timestamp**；
+- 所有代码使用同一个 Team 的 Developer ID；不要混 ad-hoc 或自签；
+- `Hardened Runtime` 开启；不要为图省事关掉；
+- Release 包不能有 `com.apple.security.get-task-allow`；
+- 只有确实需要加载非同 Team 插件时才考虑
+  `com.apple.security.cs.disable-library-validation`；本项目应优先把所有 dylib 签成同一身份，
+  不要默认加这个 entitlement。
+- 用 `codesign --verify --deep --strict --verbose=2` 做**验证**是安全的；
+  用 `--deep` 做**签名**会掩盖嵌套签名问题，不推荐。
+
+#### 12.6.6 公证与 staple
+
+先创建 notarization 凭据（只做一次，本机）：
+
+```bash
+xcrun notarytool store-credentials "HDRViewer-notary" \
+  --apple-id "you@example.com" \
+  --team-id "TEAMID" \
+  --password "app-specific-password"
+```
+
+CI 推荐 App Store Connect API Key（不要提交 `.p8` 到仓库）：
+
+```bash
+xcrun notarytool store-credentials "HDRViewer-notary" \
+  --key "AuthKey_XXXXXXXXXX.p8" \
+  --key-id "KEYID" \
+  --issuer "ISSUER-UUID"
+```
+
+生成待公证 zip（必须保留 App 顶层目录）：
+
+```bash
+ditto -c -k --keepParent "$APP" "dist/HDRViewer-notarize.zip"
+xcrun notarytool submit "dist/HDRViewer-notarize.zip" \
+  --keychain-profile "HDRViewer-notary" --wait
+```
+
+`notarytool` 返回 `Accepted` 后，把票据 stapling 到 App 上；再打包最终 zip：
+
+```bash
+xcrun stapler staple "$APP"
+xcrun stapler validate "$APP"
+spctl --assess --type execute --verbose=4 "$APP"
+codesign --verify --deep --strict --verbose=2 "$APP"
+```
+
+如果 `Invalid`/`Rejected`：
+
+```bash
+xcrun notarytool log <submission-id> \
+  --keychain-profile "HDRViewer-notary" notary-log.json
+```
+
+常见原因：
+
+- 有 dylib 没签名、签名身份不一致，或没有 `--options runtime` / `--timestamp`；
+- Release 里带 `get-task-allow` 或调试 entitlement；
+- 用了 ad-hoc/自签，而不是 Developer ID；
+- 对嵌套代码只做了 `--deep` 签名；
+- 重新签名后仍提交旧 zip / 旧 archive，而不是当前 App（每次重签都要重新生成 zip 并提交）；
+- 主程序架构与内嵌库不一致。
+
+`staple` 只作用于 App；最终 zip 里还应包含 `LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md`、
+`Licenses/`。最终 zip 的 SHA256 和 notarization submission id 写进 Release 说明。
+
+#### 12.6.7 CI 发布流水线
+
+普通 PR/CI：
+
+- arm64 Debug/Release 构建 + 全量测试 + baseline fixtures；
+- 不跑公证，节省凭据和时间；
+- 可选：`arch -x86_64` 冒烟（需要 Rosetta）。
+
+Release tag/手动触发：
+
+1. 导入 Developer ID `.p12` 到临时 keychain；
+2. 解析/缓存 universal vendor 依赖；
+3. 构建 universal App；
+4. 校验所有 Mach-O 的双架构与 `minos 15.0`；
+5. inside-out 签名；
+6. 生成 zip → `notarytool submit --wait`；
+7. `stapler staple` + `spctl` + `codesign --verify`；
+8. 生成最终 zip + SHA256 + 上传 artifact/Release。
+
+CI secrets：`DEVELOPER_ID_P12`、`P12_PASSWORD`、`TEAM_ID`、`NOTARY_KEY_ID`、
+`NOTARY_ISSUER_ID`、`NOTARY_PRIVATE_KEY`（或 Apple ID app-specific password）。
+不要把证书、`.p8`、密码写进 `project.yml`、脚本或日志。
+
+#### 12.6.8 验收清单
+
+- [ ] 主程序和 `Contents/Frameworks/*.dylib` 都是 `arm64 + x86_64`
+- [ ] 每个切片 `vtool -show-build` 的 `minos` 都是 15.0
+- [ ] `codesign --verify --deep --strict` 通过
+- [ ] `codesign -dv --verbose=4` 显示 Developer ID，且 Hardened Runtime 开启
+- [ ] Release 无 `get-task-allow`
+- [ ] `xcrun stapler validate` 通过
+- [ ] `spctl --assess --type execute --verbose=4` 接受
+- [ ] 从最终 zip 解压到干净 macOS 15 后，第一次双击无 Gatekeeper 警告
+- [ ] Intel Mac 上实际打开、解码、HDR/EDR、缩放/网格正常
+- [ ] Apple Silicon 上同样通过
+- [ ] Release 说明包含 submission id、SHA256、universal 标识
+
+#### 12.6.9 实施顺序与风险
+
+推荐顺序：
+
+1. 先做 universal 依赖 + universal App（即使仍 ad-hoc 签名）；
+2. 在干净 Intel/Apple Silicon 上验收架构与运行；
+3. 再开 Hardened Runtime + Developer ID 签名；
+4. 最后接 notarytool/staple 和 CI。
+
+风险：
+
+- **体积**：universal 会让主程序和所有内嵌 dylib 基本翻倍；下载包会明显变大，
+  具体体积以产物为准，需要在 Release 说明里标注。
+- **x86_64 依赖**：libjxl 的 highway/SIMD、libjpeg-turbo、libultrahdr 都必须有 x86_64 切片；
+  任意一个漏掉，universal App 会在 Intel 上加载失败。
+- **公证被拒**：优先看 notary log，按“签名身份/嵌套代码/hardened runtime/entitlement”顺序排查，
+  不要盲目加宽 entitlement。
+- **Intel 真机缺口**：Rosetta 冒烟不等于 Intel 验收，尤其 Metal/EDR 和旧 GPU 行为。
+- **凭据管理**：Developer ID 私钥和 notarization API key 只能进 keychain/CI secret；
+  证书泄露需要立即吊销并重新签名发布。
+
+#### 12.6.10 参考资料
+
+- [Apple: Notarizing macOS software before distribution](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+- [Apple: Customizing the notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
+- [Apple: Hardened Runtime](https://developer.apple.com/documentation/security/hardened-runtime)
+- [Apple: Building a universal macOS binary](https://developer.apple.com/documentation/apple-silicon/building-a-universal-macos-binary)
+- `xcrun notarytool --help`、`xcrun stapler --help`、`codesign --help`（随 Xcode 工具链更新）
 
 ---
 
@@ -1385,7 +1674,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 
 - 大图 tile、性能优化。
 - 错误处理与格式矩阵测试。
-- 打包 arm64 Release（`ditto` zip）并补 README；签名与公证按需求推迟（见 12.4）。
+- 打包 arm64 Release（`ditto` zip）并补 README；universal + 公证的目标流程见 12.6。
 - 许可证核对。
 
 ---
@@ -1651,7 +1940,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 
 ### 15.5 下一步
 
-> 发布形态定为 GitHub 直发（源码 + 预编译包），不进入 Mac App Store，所以沙盒不在关键路径上，公证也只是体验问题（见 12.4）。
+> 发布形态定为 GitHub 直发（源码 + 预编译包），不进入 Mac App Store，所以沙盒不在关键路径上；最终目标是 universal + Developer ID 公证（见 12.6）。
 
 1. ~~补解码管线集成测试~~ **已完成**：`DecodePipelineTests` 用运行时生成的 32×32 / 64×64 素材做 golden，覆盖 JXL、HEIC、JPEG、float TIFF、Ultra HDR、EXR、Radiance、JP2 与纹理路径，校验线性 BT.2020 数值、headroom、方向与色彩空间；RAW 走 `HDRVIEWER_TEST_SAMPLES` 的真实素材回归。
 2. ~~用 ImageIO 接入 EXR、Radiance HDR 和 JPEG 2000~~ **已完成**：三者都走 ImageIO，扩展名由 UTI 自动进白名单；实测 EXR 为 32-bit float + 线性、Radiance 为 16-bit half float + 线性、JP2 为 8-bit sRGB，`contentHeadroom` 恒为 0，已由 `HeadroomEstimator` 按峰值补齐。测试素材由 ImageIO 写 EXR/JP2、手写 Radiance。
@@ -1660,8 +1949,8 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 5. ~~支持多帧/动画（JXL、HEIC、AVIF、WebP 与多页图像）~~ **已完成**：ImageIO 容器逐帧按需解码 + JXL 动画顺序解码；播放条支持播放/暂停、拖动、逐帧（空格 / `,` / `.`）；`FrameCache` 按字节预算 LRU 并预取下一帧。
 6. ~~建立 HDR 显示验证矩阵~~ **已完成**：`ToneMapPipeline` 抽出后，9 个离线渲染用例覆盖内容/显示 headroom 组合、保色相与单调性；实机项整理成 5.5 的人工清单。
 7. ~~大图内存专项~~ **已完成**：`JxlDecoderSetImageOutCallback` 可以完全跳过全尺寸输出缓冲，按整数倍格点降采样后单张峰值从 701MB 降到 270MB，三张驻留从 2697MB 降到 1151MB；未采用「代理 + 空闲全解码」的两段式方案。
-8. universal 二进制（按需求触发）：`scripts/build-deps.sh` 增加 `x86_64-osx-min15` triplet，对 libjxl / brotli / highway / lcms / libjpeg-turbo / libultrahdr 逐个 `lipo -create`，工程加 `ARCHS = arm64 x86_64`。等有 Intel 用户反馈再做，属于「覆盖谁」而不是「能不能用」。
-9. 签名与公证（可选）：Developer ID 证书 + hardened runtime（所有内嵌 dylib 用同一身份重签并带 `--options runtime`）+ `notarytool submit --wait` + `stapler staple`。只在介意首次打开被拦时才做。
+8. **universal 二进制（计划）**：`scripts/build-deps.sh` 增加 `x86_64-osx-min15` triplet，对 libjxl / brotli / highway / lcms / libjpeg-turbo / libultrahdr 逐个 `lipo -create`，工程加 `ARCHS = arm64 x86_64`；详见 12.6.3 / 12.6.4。
+9. **签名与公证（计划）**：Developer ID 证书 + hardened runtime（所有内嵌 dylib 用同一身份重签并带 `--options runtime`）+ `notarytool submit --wait` + `stapler staple`；详见 12.6.5–12.6.8。
 10. ~~确定并补上仓库的 LICENSE~~ **已完成**：采用 Apache-2.0，补 `LICENSE` 全文与 `NOTICE` 署名，README、打包脚本、12.5 节同步；剩余可选事项是给 README 加截图或 demo。
 11. ~~界面第 2 期：树只留文件夹，胶片条接入缩略图与逐目录记忆~~ **已完成**：树只保留目录（含根节点），胶片条显示当前目录的直接图片，`FolderMemory` 按 URL → fileID → 原索引兜底恢复上次查看的图片。
 12. ~~界面第 3 期：EXIF 解析与复制~~ **已完成**：`ExifSummary` 从 ImageIO 属性提取拍摄参数，追加「拍摄」分组；面板支持一键复制全部与逐行右键复制。
