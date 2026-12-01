@@ -561,6 +561,11 @@ final class GridViewController: ThumbnailBrowserViewController {
         startDateResolutionIfNeeded()
     }
 
+    func focusFilter() {
+        guard filterField.isEnabled else { return }
+        view.window?.makeFirstResponder(filterField)
+    }
+
     func setBottomOverlayInset(_ inset: CGFloat) {
         let inset = max(0, inset)
         guard abs(bottomOverlayInset - inset) > 0.5 else { return }

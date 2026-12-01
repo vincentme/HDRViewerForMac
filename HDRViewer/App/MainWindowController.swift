@@ -128,6 +128,10 @@ final class MainWindowController: NSWindowController {
         mainViewController.saveCurrentImage()
     }
 
+    @objc func focusSearch(_ sender: Any?) {
+        mainViewController.focusSearch()
+    }
+
     func openFolder(at url: URL) {
         mainViewController.openFolder(at: url)
     }

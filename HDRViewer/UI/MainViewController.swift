@@ -628,6 +628,15 @@ final class MainViewController: NSViewController {
         gridViewController.focus()
     }
 
+    /// Finder 式 Cmd+F：网格筛选文件名，单张模式搜索目录。
+    func focusSearch() {
+        if viewMode == .grid {
+            gridViewController.focusFilter()
+        } else {
+            browserViewController.focusSearch()
+        }
+    }
+
     /// 切换网格 / 单张。菜单、工具栏按钮和 G/E 快捷键都汇聚到这里；
     /// 进入网格时把键盘焦点交给网格，返回单张时交回目录树（沿用既有焦点模型）。
     func setViewMode(_ mode: ViewPreferences.ViewMode, persist: Bool = true) {

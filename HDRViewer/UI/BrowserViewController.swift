@@ -80,6 +80,7 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         view.addSubview(header)
 
         searchField.placeholderString = L10n.t("搜索目录", "Search folders")
+        searchField.setAccessibilityLabel(L10n.t("搜索目录", "Search folders"))
         searchField.controlSize = .small
         searchField.font = .systemFont(ofSize: 11)
         searchField.isEnabled = false
@@ -316,6 +317,11 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
 
     func focus() {
         view.window?.makeFirstResponder(outlineView)
+    }
+
+    func focusSearch() {
+        guard searchField.isEnabled else { return }
+        view.window?.makeFirstResponder(searchField)
     }
 
     /// 窗口 key 状态变化后重绘可见行（失焦换中性灰、聚焦换回主题色）。
