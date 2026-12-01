@@ -45,8 +45,10 @@ final class SDRToHDRController {
     }
 
     init() {
-        cache.countLimit = 6
-        cache.totalCostLimit = 96 * 1024 * 1024
+        // gain map 很小（2048×1280 Float16 约 5MB），但用户前后翻图时需要
+        // 保留足够多的结果；不能按图片解码缓存的容量来配置。
+        cache.countLimit = 32
+        cache.totalCostLimit = 512 * 1024 * 1024
     }
 
     var isAvailable: Bool { inference.isAvailable }
@@ -88,11 +90,13 @@ final class SDRToHDRController {
 
         let key = Self.cacheKey(for: item, loaded: loaded)
         if let cached = cache.object(forKey: key) {
+            NSLog("[HDRViewer] GMNet cache hit \(item.displayPath)")
             state = .ready
             onGainMap?(cached.gainMap)
             onStateChange?(state)
             return
         }
+        NSLog("[HDRViewer] GMNet cache miss \(item.displayPath)")
 
         state = .processing
         onClear?()
@@ -102,20 +106,28 @@ final class SDRToHDRController {
             image: loaded.image,
             orientation: loaded.metadata.orientation
         ) { [weak self] result in
-            guard let self, self.generation == token, self.currentItem?.isSameFile(as: item) == true else {
-                return
-            }
+            guard let self else { return }
             switch result {
             case .success(let gainMap):
+                // 即使用户已经切走，结果仍然是这张图的合法 gain map；
+                // 写缓存后返回时直接命中，避免 HDR 效果消失。
                 self.cache.setObject(
                     GainMapBox(gainMap),
                     forKey: key,
                     cost: gainMap.data.count
                 )
+                guard self.generation == token,
+                      self.currentItem?.isSameFile(as: item) == true else {
+                    return
+                }
                 self.state = .ready
                 self.onGainMap?(gainMap)
                 self.onStateChange?(self.state)
             case .failure(let error):
+                guard self.generation == token,
+                      self.currentItem?.isSameFile(as: item) == true else {
+                    return
+                }
                 let message = error.localizedDescription
                 self.state = .failed(message)
                 NSLog("[HDRViewer] GMNet failed: \(message)")

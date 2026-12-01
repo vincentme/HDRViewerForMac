@@ -16,6 +16,7 @@ final class ImageViewController: NSViewController {
 
     private var renderer: ImageRenderer?
     private var lastMetadata: ImageMetadata?
+    private var lastImage: CIImage?
     private var isHUDVisible = false
     private var observerTokens: [NSObjectProtocol] = []
     private var sdrToHDRGainMap: SDRToHDRGainMap?
@@ -260,12 +261,25 @@ final class ImageViewController: NSViewController {
     }
 
     /// 异步算一张小图的 log 亮度直方图；换图时用 token 丢弃旧结果。
-    private func scheduleHistogram(for image: CIImage, contentHeadroom: Float) {
+    /// 传入 gain map 时计算的是 SDR→HDR 后的分布，而不是原始 SDR。
+    private func scheduleHistogram(
+        for image: CIImage,
+        orientation: CGImagePropertyOrientation,
+        contentHeadroom: Float,
+        gainMap: SDRToHDRGainMap? = nil,
+        strength: Float = 0
+    ) {
         histogramToken &+= 1
         let token = histogramToken
         histogramQueue.async { [weak self] in
             guard let self else { return }
-            let histogram = self.makeHistogram(from: image, contentHeadroom: contentHeadroom)
+            let histogram = self.makeHistogram(
+                from: image,
+                orientation: orientation,
+                contentHeadroom: contentHeadroom,
+                gainMap: gainMap,
+                strength: strength
+            )
             DispatchQueue.main.async {
                 guard self.histogramToken == token else { return }
                 self.currentHistogram = histogram
@@ -274,16 +288,23 @@ final class ImageViewController: NSViewController {
         }
     }
 
-    private func makeHistogram(from image: CIImage, contentHeadroom: Float) -> ImageHistogram? {
+    private func makeHistogram(
+        from image: CIImage,
+        orientation: CGImagePropertyOrientation,
+        contentHeadroom: Float,
+        gainMap: SDRToHDRGainMap?,
+        strength: Float
+    ) -> ImageHistogram? {
         guard let context = histogramContext, let colorSpace = histogramColorSpace else { return nil }
-        let extent = image.extent
+        let oriented = image.oriented(forExifOrientation: Int32(orientation.rawValue))
+        let extent = oriented.extent
         guard extent.width > 0, extent.height > 0 else { return nil }
 
         let maxDimension: CGFloat = 192
         let scale = min(1, maxDimension / max(extent.width, extent.height))
         let width = max(1, Int((extent.width * scale).rounded()))
         let height = max(1, Int((extent.height * scale).rounded()))
-        let scaled = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        let scaled = oriented.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         let translated = scaled.transformed(by: CGAffineTransform(
             translationX: -scaled.extent.minX,
             y: -scaled.extent.minY
@@ -318,19 +339,52 @@ final class ImageViewController: NSViewController {
             return min(Int(normalized * Float(ImageHistogram.binCount)), ImageHistogram.binCount - 1)
         }
 
-        for index in stride(from: 0, to: pixels.count, by: 4) {
-            let alpha = pixels[index + 3]
-            guard alpha > 0 else { continue }
+        let gainWidth = gainMap?.width ?? 0
+        let gainHeight = gainMap?.height ?? 0
+        let gainScale = (gainMap?.qmax ?? 0) * min(max(strength, 0), 1)
 
-            let r = max(pixels[index], 0)
-            let g = max(pixels[index + 1], 0)
-            let b = max(pixels[index + 2], 0)
-            redBins[binIndex(for: r)] += 1
-            greenBins[binIndex(for: g)] += 1
-            blueBins[binIndex(for: b)] += 1
+        func accumulate(gainValues: UnsafeBufferPointer<UInt16>?) {
+            for y in 0..<height {
+                for x in 0..<width {
+                    let index = (y * width + x) * 4
+                    let alpha = pixels[index + 3]
+                    guard alpha > 0 else { continue }
 
-            let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
-            luminanceBins[binIndex(for: luminance)] += 1
+                    var r = max(pixels[index], 0)
+                    var g = max(pixels[index + 1], 0)
+                    var b = max(pixels[index + 2], 0)
+
+                    if let gainValues, gainWidth > 0, gainHeight > 0, gainScale > 0 {
+                        let gx = min(gainWidth - 1, max(0, Int(Float(x) / Float(width) * Float(gainWidth))))
+                        let gy = min(gainHeight - 1, max(0, Int(Float(y) / Float(height) * Float(gainHeight))))
+                        let gain = Float(Float16(bitPattern: gainValues[gy * gainWidth + gx]))
+                        let boost = exp2(gain * gainScale)
+                        r *= boost
+                        g *= boost
+                        b *= boost
+                    }
+
+                    redBins[binIndex(for: r)] += 1
+                    greenBins[binIndex(for: g)] += 1
+                    blueBins[binIndex(for: b)] += 1
+
+                    let luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                    luminanceBins[binIndex(for: luminance)] += 1
+                }
+            }
+        }
+
+        if let data = gainMap?.data,
+           gainWidth > 0,
+           gainHeight > 0,
+           gainScale > 0,
+           data.count >= gainWidth * gainHeight * MemoryLayout<UInt16>.stride {
+            data.withUnsafeBytes { raw in
+                let values = raw.bindMemory(to: UInt16.self)
+                accumulate(gainValues: UnsafeBufferPointer(start: values.baseAddress, count: gainWidth * gainHeight))
+            }
+        } else {
+            accumulate(gainValues: nil)
         }
 
         return ImageHistogram(
@@ -351,13 +405,18 @@ final class ImageViewController: NSViewController {
         hud.update(fileName: fileName, metadata: loaded.metadata)
         hud.setContentHeadroomOverride(nil)
         lastMetadata = loaded.metadata
+        lastImage = loaded.image
         hud.isHidden = !isHUDVisible
         sdrToHDRGainMap = nil
         sdrToHDRStrength = 0
         contentHeadroom = max(loaded.metadata.contentHeadroom, 1)
         currentHistogram = nil
         updateHeadroom()
-        scheduleHistogram(for: loaded.image, contentHeadroom: contentHeadroom)
+        scheduleHistogram(
+            for: loaded.image,
+            orientation: loaded.metadata.orientation,
+            contentHeadroom: contentHeadroom
+        )
         // 大图代理升级到全尺寸时不能重置缩放/平移，否则用户刚切到 1:1 会被弹回适应窗口。
         renderer?.setImage(loaded.image, metadata: loaded.metadata, resetView: resetView)
         metalView.setNeedsDisplay(metalView.bounds)
@@ -368,7 +427,7 @@ final class ImageViewController: NSViewController {
     /// 应用 GMNet 生成的 gain map；强度改变只更新 shader uniform，不重新推理。
     func applySDRToHDR(_ gainMap: SDRToHDRGainMap, strength: Float) {
         sdrToHDRGainMap = gainMap
-        sdrToHDRStrength = min(max(strength, 0), 1)
+        sdrToHDRStrength = ViewPreferences.quantizedSDRToHDRStrength(strength)
         renderer?.setSDRToHDRGainMap(
             gainMap.data,
             width: gainMap.width,
@@ -378,16 +437,36 @@ final class ImageViewController: NSViewController {
         )
         contentHeadroom = max(powf(2, gainMap.qmax * sdrToHDRStrength), 1)
         hud.setContentHeadroomOverride(contentHeadroom)
+        currentHistogram = nil
+        if let lastImage, let lastMetadata {
+            scheduleHistogram(
+                for: lastImage,
+                orientation: lastMetadata.orientation,
+                contentHeadroom: contentHeadroom,
+                gainMap: gainMap,
+                strength: sdrToHDRStrength
+            )
+        }
         notifyStats()
         metalView.setNeedsDisplay(metalView.bounds)
     }
 
     func setSDRToHDRStrength(_ strength: Float) {
         guard let gainMap = sdrToHDRGainMap else { return }
-        sdrToHDRStrength = min(max(strength, 0), 1)
+        sdrToHDRStrength = ViewPreferences.quantizedSDRToHDRStrength(strength)
         renderer?.setSDRToHDRStrength(sdrToHDRStrength, qmax: gainMap.qmax)
         contentHeadroom = max(powf(2, gainMap.qmax * sdrToHDRStrength), 1)
         hud.setContentHeadroomOverride(contentHeadroom)
+        currentHistogram = nil
+        if let lastImage, let lastMetadata {
+            scheduleHistogram(
+                for: lastImage,
+                orientation: lastMetadata.orientation,
+                contentHeadroom: contentHeadroom,
+                gainMap: gainMap,
+                strength: sdrToHDRStrength
+            )
+        }
         notifyStats()
         metalView.setNeedsDisplay(metalView.bounds)
     }
@@ -398,6 +477,14 @@ final class ImageViewController: NSViewController {
         renderer?.clearSDRToHDR()
         contentHeadroom = max(lastMetadata?.contentHeadroom ?? 1, 1)
         hud.setContentHeadroomOverride(nil)
+        currentHistogram = nil
+        if let lastImage, let lastMetadata {
+            scheduleHistogram(
+                for: lastImage,
+                orientation: lastMetadata.orientation,
+                contentHeadroom: contentHeadroom
+            )
+        }
         notifyStats()
         metalView.setNeedsDisplay(metalView.bounds)
     }
@@ -648,6 +735,7 @@ final class ImageViewController: NSViewController {
         hud.isHidden = true
         hud.setContentHeadroomOverride(nil)
         lastMetadata = nil
+        lastImage = nil
         sdrToHDRGainMap = nil
         sdrToHDRStrength = 0
         contentHeadroom = 1
@@ -667,6 +755,7 @@ final class ImageViewController: NSViewController {
         hud.isHidden = true
         hud.setContentHeadroomOverride(nil)
         lastMetadata = nil
+        lastImage = nil
         sdrToHDRGainMap = nil
         sdrToHDRStrength = 0
         contentHeadroom = 1

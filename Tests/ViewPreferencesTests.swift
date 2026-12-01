@@ -57,8 +57,10 @@ final class ViewPreferencesTests: XCTestCase {
 
         UserDefaults.standard.removeObject(forKey: enabledKey)
         UserDefaults.standard.removeObject(forKey: strengthKey)
-        XCTAssertTrue(ViewPreferences.sdrToHDREnabled, "全局开关默认开启")
+        XCTAssertFalse(ViewPreferences.sdrToHDREnabled, "全局开关默认关闭")
         XCTAssertEqual(ViewPreferences.sdrToHDRStrength, 0.5, "强度默认 50%")
+        ViewPreferences.sdrToHDREnabled = true
+        XCTAssertTrue(ViewPreferences.sdrToHDREnabled, "开关应跨启动持久化")
 
         ViewPreferences.sdrToHDRStrength = 0.37
         XCTAssertEqual(ViewPreferences.sdrToHDRStrength, 0.4, "强度应吸附到 10% 档位")

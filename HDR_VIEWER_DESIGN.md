@@ -1857,9 +1857,9 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 - 正式运行时为 **Core ML**；spike 已验证改写 adaptive pool / 动态 depthwise 卷积后，float32 固定 2048×2048 模型可在约 0.17–0.28s 完成 2048 级推理；ONNX 仅用于导出/数值对拍，MLX 不作为首版运行时。
 - 复用 P0 的 ≤4096 长边代理生成半分辨率 gain map；不直接对 8K 全尺寸推理。App 模型为 `HDRViewer/Resources/GMNet.mlpackage`，转换脚本为 `scripts/gmnet_export.py`。
 - gain map 在 Metal shader 中按 `2^(gain·Qmax·strength)` 应用；slider 只改 uniform 和 `contentHeadroom`，不重新推理。`SDRToHDRInference` 负责 Core ML 预处理/推理，`SDRToHDRController` 负责状态、缓存和取消。
-- `strength=0` 严格回退 SDR，`strength=1` 峰值约为 SDR 白的 5 倍；只对 SDR 静态图启用，HDR/RAW/动画保持原路径。全局开关默认开启，强度 10% 一档、默认 50%，开关/强度持久化；不对屏幕 headroom 自动选强度。
+- `strength=0` 严格回退 SDR，`strength=1` 峰值约为 SDR 白的 5 倍；只对 SDR 静态图启用，HDR/RAW/动画保持原路径。全局开关默认关闭、跨启动保持，强度 10% 一档、默认 50%；不对屏幕 headroom 自动选强度。
 - 全局开关开启时，已解码/预取的邻图会在独立的低优先级队列后台生成 gain map，只写缓存，不切换当前画面；选中预取完成的图片时直接命中，避免 SDR→HDR 闪烁。8K 源图先限制为 4096 长边代理，小图也统一使用 2048×2048 square 模型。
-- 首版只做查看；ISO 21496-1 gain map / AVIF / Ultra HDR 导出单独立项。直方图目前仍是原始 SDR 分布，HUD/inspector 的 content headroom 显示生成后的值。
+- 首版只做查看；ISO 21496-1 gain map / AVIF / Ultra HDR 导出单独立项。直方图会按当前 gain map 与 strength 重算；HUD/inspector 的 content headroom 显示生成后的值。
 
 ---
 

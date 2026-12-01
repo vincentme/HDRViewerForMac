@@ -146,7 +146,7 @@ failed assertion: shape for TensorData is not static
   - `contentHeadroom = 2^(Qmax*strength)`；
   - strength slider、缓存、取消、SDR 回退。
 - App 初版已在 4096×2560 源图上验证：Debug 首轮约 1.4s，Release 约 0.55s（模型输入 2048×1280）。
-- 全局开关默认开启；强度 10% 一档、默认 50%；开关开启时已解码/预取的邻图会在低优先级队列后台生成 gain map。
+- 全局开关默认关闭、跨启动保持；强度 10% 一档、默认 50%；开关开启时已解码/预取的邻图会在低优先级队列后台生成 gain map。
 - Metal 侧注意：`CIContext.render` 写入源纹理时会上下翻转；gain map 直接按 CGImage 顶部行上传，shader 采样时需 `v = 1 - uv.y`。测试 `testGainMapVFlipMatchesCIContextTexture` 覆盖这一点。
 - 若要支持小图低延迟，评估 1024×1024 固定模型或 enumerated shapes。
 - 用实际 4K/8K 素材验证 Core ML 输出与 Python 参考在最终 tone-mapped 画面上的差异。

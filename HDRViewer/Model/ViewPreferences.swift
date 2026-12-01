@@ -100,10 +100,10 @@ enum ViewPreferences {
         set { defaults.set(newValue.rawValue, forKey: viewModeKey) }
     }
 
-    /// SDR→HDR 是全局开关，默认开启；只对 SDR 静态图生效。
+    /// SDR→HDR 是全局开关，默认关闭，但一旦切换就跨启动保持。
     static var sdrToHDREnabled: Bool {
         get {
-            guard defaults.object(forKey: sdrToHDREnabledKey) != nil else { return true }
+            guard defaults.object(forKey: sdrToHDREnabledKey) != nil else { return false }
             return defaults.bool(forKey: sdrToHDREnabledKey)
         }
         set { defaults.set(newValue, forKey: sdrToHDREnabledKey) }
