@@ -23,23 +23,38 @@ enum GridLayout {
     static let labelHeight: CGFloat = 26
 
     /// 当前宽度能放下几列。宽度未知时至少一列。
-    static func columns(forWidth width: CGFloat) -> Int {
+    static func columns(
+        forWidth width: CGFloat,
+        minItemWidth: CGFloat = minItemWidth
+    ) -> Int {
         let usable = width - sectionInset * 2 + itemSpacing
         guard usable > 0 else { return 1 }
         return max(1, Int(usable / (minItemWidth + itemSpacing)))
     }
 
     /// 单元格宽度：列数固定后均分可用宽度，并夹在最小/最大之间。
-    static func itemWidth(forWidth width: CGFloat) -> CGFloat {
-        let columnCount = CGFloat(columns(forWidth: width))
+    static func itemWidth(
+        forWidth width: CGFloat,
+        minItemWidth: CGFloat = minItemWidth,
+        maxItemWidth: CGFloat = maxItemWidth
+    ) -> CGFloat {
+        let columnCount = CGFloat(columns(forWidth: width, minItemWidth: minItemWidth))
         let available = max(0, width - sectionInset * 2 - (columnCount - 1) * itemSpacing)
         guard columnCount > 0, available > 0 else { return minItemWidth }
         return min(maxItemWidth, available / columnCount)
     }
 
     /// 单元格尺寸：上方图像区 + 下方文件名。
-    static func itemSize(forWidth width: CGFloat) -> NSSize {
-        let width = floor(itemWidth(forWidth: width))
+    static func itemSize(
+        forWidth width: CGFloat,
+        minItemWidth: CGFloat = minItemWidth,
+        maxItemWidth: CGFloat = maxItemWidth
+    ) -> NSSize {
+        let width = floor(itemWidth(
+            forWidth: width,
+            minItemWidth: minItemWidth,
+            maxItemWidth: maxItemWidth
+        ))
         let height = floor(width * imageAspect) + labelHeight
         return NSSize(width: width, height: height)
     }

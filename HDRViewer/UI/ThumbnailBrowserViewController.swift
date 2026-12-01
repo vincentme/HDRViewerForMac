@@ -1,5 +1,10 @@
 import AppKit
 
+struct ThumbnailSection {
+    let title: String
+    let images: [ImageItem]
+}
+
 final class ThumbnailContextImageView: NSImageView {
     var onContextMenu: ((NSEvent) -> NSMenu?)?
 
@@ -56,6 +61,7 @@ class ThumbnailBrowserItem: NSCollectionViewItem {
 final class ThumbnailBrowserCollectionView: NSCollectionView {
     var onKeyDown: ((NSEvent) -> Bool)?
     var onMouseDown: ((NSEvent) -> Bool)?
+    var onMagnify: ((CGFloat) -> Void)?
 
     override var acceptsFirstResponder: Bool { true }
 
@@ -68,6 +74,10 @@ final class ThumbnailBrowserCollectionView: NSCollectionView {
     override func keyDown(with event: NSEvent) {
         if onKeyDown?(event) == true { return }
         super.keyDown(with: event)
+    }
+
+    override func magnify(with event: NSEvent) {
+        onMagnify?(event.magnification)
     }
 
     override func selectAll(_ sender: Any?) {
@@ -87,6 +97,7 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
     let collectionView = ThumbnailBrowserCollectionView()
 
     private(set) var images: [ImageItem] = []
+    private(set) var sections: [ThumbnailSection] = []
     private var cellIdentifier = NSUserInterfaceItemIdentifier("")
     private var suppressSelectionCallback = false
 
@@ -122,7 +133,13 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
 
     /// 只换图片列表，不处理选中；调用方通常在更新布局后再 `applySelection`。
     func setImages(_ images: [ImageItem]) {
-        self.images = images
+        setSections([ThumbnailSection(title: "", images: images)])
+    }
+
+    /// 分组网格使用；`images` 始终是各 section 的扁平化结果。
+    func setSections(_ sections: [ThumbnailSection]) {
+        self.sections = sections
+        images = sections.flatMap(\.images)
         suppressSelectionCallback = true
         collectionView.reloadData()
         suppressSelectionCallback = false
@@ -140,6 +157,7 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
 
     func clearImages() {
         images = []
+        sections = []
         suppressSelectionCallback = true
         collectionView.reloadData()
         collectionView.deselectAll(nil)
@@ -147,10 +165,44 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
     }
 
     var currentItem: ImageItem? {
-        guard let index = collectionView.selectionIndexPaths.first?.item,
+        guard let indexPath = collectionView.selectionIndexPaths.first,
+              let index = flatIndex(for: indexPath),
               images.indices.contains(index)
         else { return nil }
         return images[index]
+    }
+
+    var currentFlatIndex: Int? {
+        guard let indexPath = collectionView.selectionIndexPaths.first else { return nil }
+        return flatIndex(for: indexPath)
+    }
+
+    func flatIndex(for indexPath: IndexPath) -> Int? {
+        guard sections.indices.contains(indexPath.section),
+              sections[indexPath.section].images.indices.contains(indexPath.item)
+        else { return nil }
+        return sections[..<indexPath.section].reduce(0) { $0 + $1.images.count }
+            + indexPath.item
+    }
+
+    func indexPath(forFlatIndex index: Int) -> IndexPath? {
+        guard index >= 0 else { return nil }
+        var offset = 0
+        for (sectionIndex, section) in sections.enumerated() {
+            let next = offset + section.images.count
+            if index < next {
+                return IndexPath(item: index - offset, section: sectionIndex)
+            }
+            offset = next
+        }
+        return nil
+    }
+
+    func image(at indexPath: IndexPath) -> ImageItem? {
+        guard sections.indices.contains(indexPath.section),
+              sections[indexPath.section].images.indices.contains(indexPath.item)
+        else { return nil }
+        return sections[indexPath.section].images[indexPath.item]
     }
 
     func index(of item: ImageItem) -> Int? {
@@ -164,7 +216,7 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
 
     func selectRelative(offset: Int) {
         guard !images.isEmpty else { return }
-        let current = collectionView.selectionIndexPaths.first?.item
+        let current = currentFlatIndex
         let target: Int
         if let current {
             target = min(max(current + offset, 0), images.count - 1)
@@ -175,8 +227,10 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
     }
 
     func select(index: Int, notify: Bool) {
-        guard images.indices.contains(index) else { return }
-        if collectionView.selectionIndexPaths.first?.item == index {
+        guard images.indices.contains(index),
+              let indexPath = indexPath(forFlatIndex: index)
+        else { return }
+        if currentFlatIndex == index {
             // 换目录后同一个索引可能仍然处于选中态，但滚动位置已经变了。
             revealSelection(index)
             if notify { onSelectImage?(images[index]) }
@@ -185,7 +239,6 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
 
         suppressSelectionCallback = true
         // selectItems 是追加选中；先清空才能保持单选。
-        let indexPath = IndexPath(item: index, section: 0)
         collectionView.deselectAll(nil)
         collectionView.selectItems(at: [indexPath], scrollPosition: scrollPositionForSelection)
         suppressSelectionCallback = false
@@ -213,11 +266,16 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
 
     // MARK: - NSCollectionViewDataSource / Delegate
 
+    final func numberOfSections(in collectionView: NSCollectionView) -> Int {
+        sections.count
+    }
+
     final func collectionView(
         _ collectionView: NSCollectionView,
         numberOfItemsInSection section: Int
     ) -> Int {
-        images.count
+        guard sections.indices.contains(section) else { return 0 }
+        return sections[section].images.count
     }
 
     final func collectionView(
@@ -225,13 +283,15 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
         itemForRepresentedObjectAt indexPath: IndexPath
     ) -> NSCollectionViewItem {
         let item = collectionView.makeItem(withIdentifier: cellIdentifier, for: indexPath)
-        guard let cell = item as? ThumbnailBrowserItem, images.indices.contains(indexPath.item) else {
+        guard let cell = item as? ThumbnailBrowserItem,
+              let image = image(at: indexPath)
+        else {
             return item
         }
-        cell.configure(with: images[indexPath.item], provider: thumbnailProvider)
+        cell.configure(with: image, provider: thumbnailProvider)
         cell.onContextMenu = { [weak self] event in
             guard let self else { return nil }
-            return self.onContextMenu?(self.images[indexPath.item], event)
+            return self.onContextMenu?(image, event)
         }
         return cell
     }
@@ -242,8 +302,9 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
     ) {
         guard !suppressSelectionCallback,
               let indexPath = indexPaths.first,
-              images.indices.contains(indexPath.item)
+              let index = flatIndex(for: indexPath),
+              images.indices.contains(index)
         else { return }
-        onSelectImage?(images[indexPath.item])
+        onSelectImage?(images[index])
     }
 }

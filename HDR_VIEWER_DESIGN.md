@@ -221,7 +221,7 @@
 | 工具栏 | 系统统一工具栏 | 侧栏开关、打开 / 最近 / 刷新、居中标题、状态计数、检查器开关 |
 | 目录树 | 220–360pt，默认 220pt，全高 | 只留目录；`NSTableView.style = .sourceList`，内嵌圆角选中；底部显示根路径 |
 | 预览 | 自适应 | 从工具栏下方开始；缩放 / 平移保持不变 |
-| 网格 | 覆盖预览画布 | 当前目录的直接图片，列数随内容宽度自适应；单选 + 文件名，底部为悬浮胶片条留白；隐藏 Metal 预览层，避免暗色下残留层盖住网格 |
+| 网格 | 覆盖预览画布 | 当前目录的直接图片，按拍摄时间分组（EXIF → 文件修改时间 → 创建时间），支持年/月颗粒和捏合缩放；列数随内容宽度与颗粒自适应，单选 + 文件名，底部为悬浮胶片条留白；隐藏 Metal 预览层，避免暗色下残留层盖住网格 |
 | 胶片条 | 默认 112pt；折叠 28pt；悬浮在预览底部（左右/底部 16pt） | 当前目录的直接图片，横向缩略图；玻璃背景 + 阴影；选中项与预览同步；没有直接图片时整条隐藏 |
 | 信息 inspector | 260–360pt，全高 | 名称、尺寸、位深、帧、色彩空间、headroom、方向、代理；有 EXIF 时追加「拍摄」分组；支持复制全部与逐行右键复制 |
 
@@ -1488,7 +1488,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | OpenEXR / Radiance / JP2 | 完成 | 三者都走 ImageIO：EXR 保持 32-bit float 与 `extendedLinearSRGB`，Radiance 解为 16-bit half float 线性，JP2 走 `public.jpeg-2000`；扩展名由 ImageIO 的 UTI 自动进入白名单，无需手工维护 |
 | float 容器 headroom | 完成 | EXR / Radiance / float TIFF 的 `CGImageGetContentHeadroom` 恒为 0，新增 `HeadroomEstimator` 用 `CIAreaMaximum` 统计峰值，headroom 从 1.0 修正为实际峰值（实测 EXR 7.66、Radiance 4.24） |
 | 查看菜单与显示模式 | 完成 | 可见性（信息面板/胶片条/调试信息）、视图模式（网格/单张）、缩放适配（适应/1:1/填充）、背景样式（深/浅/跟随系统）、缩略图尺寸（小/中/大），偏好持久化 |
-| 网格视图 | 完成 | `GridViewController` 覆盖预览画布，显示当前目录的直接图片；单选、进入网格时自动滚到当前图、方向键按列导航并自动滚动跟随（底部让开悬浮胶片条）、Return 在网格/单张间循环（`⌥Return` 保留目录展开/折叠）、双击进入单张、Esc 返回；胶片条与 inspector 同步；`G`/`E`、工具栏单按钮和「查看 → 视图模式」切换，`ViewPreferences.viewMode` 持久化；网格与胶片条共享 `ThumbnailProvider`（同 key 合并请求、4 路并发上限）；暗色/空目录用 `--grid-snapshot` 验收 |
+| 网格视图 | 完成 | `GridViewController` 覆盖预览画布，显示当前目录的直接图片；按 EXIF/文件修改/创建时间分组，年/月颗粒可切换并支持捏合缩放；单选、进入网格时自动滚到当前图、方向键按列导航并自动滚动跟随（底部让开悬浮胶片条）、Return 在网格/单张间循环（`⌥Return` 保留目录展开/折叠）、双击进入单张、Esc 返回；胶片条与 inspector 同步；`G`/`E`、工具栏单按钮和「查看 → 视图模式」切换，`ViewPreferences.viewMode` 持久化；网格与胶片条共享 `ThumbnailProvider`（同 key 合并请求、4 路并发上限）；暗色/空目录用 `--grid-snapshot` 验收 |
 | 解码 / 帧缓存稳定性 | 完成 | `FrameCache` 所有公开入口加锁，修复主线程展示与 `frameQueue` 解码的并发读写；`ImageLoader.cancelAllRequests()` 在清空预览 / 空目录时取消用户与预取任务并作废在途回调；`MainViewController` 用当前图像身份丢弃过期解码 / 预览结果；新增 LRU、超预算与并发访问测试，Thread Sanitizer 通过 |
 | 浏览层复用 | 完成 | `ImageIdentity` 统一文件身份、`isSameFile`/`hasSameContent` 与缓存 key，供解码、预览、缩略图、FolderMemory 和浏览器共用；`DecodeCoordinator` 接管加载去抖、预览、预取与取消，`MainViewController` 只做视图同步；Filmstrip/Grid 共用 `ThumbnailBrowserViewController`、缩略图 cell、选择 / index / 滚动钩子，`selectInBrowsers` 统一双视图选中；`FolderItemMerger` 以纯函数合并 FSEvents diff（改名前缀迁移、删除前缀、自然排序） |
 | 解码缓存拆分 | 完成 | `MemoryCachePreferences` / `MemoryCacheBudget` 与 `DecodedImageCache` 从 `ImageLoader` 移出；小图 `NSCache` + 大图 LRU/pin 独立测试，覆盖超预算跳过、LRU、pin、小图升级大图和预算切换 |
@@ -1785,7 +1785,7 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 
 **2. CI 与性能/UI 回归**
 
-- 现状：本地有 144 个测试和 24 个 baseline fixtures，但没有 CI、内存/CPU 性能门槛，也没有自动 UI 截图回归。
+- 现状：本地有 146 个测试和 24 个 baseline fixtures，但没有 CI、内存/CPU 性能门槛，也没有自动 UI 截图回归。
 - 下一步：
   - GitHub Actions 跑 macOS 15/26 矩阵：测试、Release、TSan/ASan、baseline 解码；
   - 截图回归覆盖工具栏溢出、网格、侧栏宽度、胶片条死区等关键布局；
@@ -1808,7 +1808,7 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 
 - 对比模式：A/B、同场景不同格式（正好可用 baseline fixtures）、before/after tone mapping。
 - 幻灯片播放、前进/后退历史、目录书签。
-- 网格目前明确不做多选、排序、过滤、递归；如果产品方向变化，这些是最自然的扩展。
+- 网格目前明确不做多选、过滤、递归；已支持按拍摄日期的年/月分组与缩放切换，其他排序方式仍是最自然的扩展。
 - HDR 视频是另一个产品方向，不建议顺手塞进图片浏览器。
 
 **3. 错误与可发现性**
@@ -1845,7 +1845,7 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 2. 再根据用户方向选 P1：专业用户优先参考 HDR；普通用户优先对比/幻灯片/错误提示。
 3. P2 与 P1 并行小步做，不做大爆炸重构。
 
-> 基线状态：当前测试 144 个（1 个真实 RAW 跳过），fixtures 24 个（约 29MB）；所有 P0/P1/P2 项在实现后都应先进入本路线图和 baseline/CI 验收，再标记完成。
+> 基线状态：当前测试 146 个（1 个真实 RAW 跳过），fixtures 24 个（约 29MB）；所有 P0/P1/P2 项在实现后都应先进入本路线图和 baseline/CI 验收，再标记完成。
 
 ### 15.9 SDR→HDR（GMNet）方案
 

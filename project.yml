@@ -179,11 +179,13 @@ targets:
       - path: HDRViewer/Services/ImageExportService.swift
       - path: HDRViewer/Services/SDRToHDRInference.swift
       - path: HDRViewer/Services/AdjustmentStore.swift
+      - path: HDRViewer/Services/PhotoDateResolver.swift
       - path: HDRViewer/Model/ImageAdjustments.swift
       - path: HDRViewer/Services/FrameProvider.swift
       - path: HDRViewer/Model/FrameAnimation.swift
       - path: HDRViewer/Model/AnimationPlayer.swift
       - path: HDRViewer/Model/ImageItem.swift
+      - path: HDRViewer/Model/GridGrouping.swift
       - path: HDRViewer/Model/RenderLimits.swift
       - path: HDRViewer/UI/KeyCode.swift
       - path: HDRViewer/UI/BrowserNode.swift
