@@ -1270,13 +1270,40 @@ vendor/macos-15-arm64/
 
 `vendor/` 已被 `.gitignore` 忽略；Xcode 构建时会把 dylib 拷进 `HDRViewer.app/Contents/Frameworks`，并用 `@rpath` 加载。
 
-发布期仍需处理：
+当前发布采用：
 
-- 把 vendor 动态库做成 XCFramework，或继续随 App embed 并签名。
+- vendor 动态库**继续随 App embed 并签名**，尚未封装成 XCFramework。
 - 当前只发布 arm64。
-- 不要让发布包依赖 `/opt/homebrew` 下的 dylib。
+- 不要把发布包依赖到 `/opt/homebrew` 下的 dylib。
 
-### 12.3 SwiftPM 集成
+### 12.3 SwiftPM 集成（未采用）
+
+**当前实际方案：手工 vendor + Xcode 链接，不是 SwiftPM 的 A 或 B。**
+
+具体链路：
+
+```text
+scripts/build-deps.sh
+  → vendor/vcpkg_installed/arm64-osx-min15/
+  → vendor/macos-15-arm64/
+  → project.yml: HEADER_SEARCH_PATHS / LIBRARY_SEARCH_PATHS / OTHER_LDFLAGS
+  → HDRViewer-Bridging-Header.h: jxl/decode.h, jxl/thread_parallel_runner.h, ultrahdr_api.h
+  → post-build: 复制 dylib 到 Contents/Frameworks、修 install name、去重、重签名
+```
+
+实际配置见 `project.yml`：
+
+```text
+SWIFT_OBJC_BRIDGING_HEADER = HDRViewer/HDRViewer-Bridging-Header.h
+HEADER_SEARCH_PATHS = $(VENDOR_PREFIX)/include $(VCPKG_PREFIX)/include
+LIBRARY_SEARCH_PATHS = $(VENDOR_PREFIX)/lib $(VCPKG_PREFIX)/lib
+OTHER_LDFLAGS = -ljxl -ljxl_threads -luhdr
+LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
+```
+
+`package-release.sh` 直接消费 `vendor/`，当前的 dylib 由 post-build 脚本嵌入并签名。项目中没有 `packages:` / SwiftPM dependency，也没有 `.xcframework`。
+
+#### 12.3.1 两种 SwiftPM 方案的区别
 
 方式 A：system library target
 
@@ -1288,19 +1315,34 @@ vendor/macos-15-arm64/
 )
 ```
 
-需要提供 `module.modulemap`，并在 Xcode 里设置：
+- 依赖 `module.modulemap` / `pkg-config` / 已安装的头文件和库；
+- 适合 SwiftPM-first 或系统包管理环境；
+- 动态库仍要自己 embed、修 rpath、签名；
+- 版本和 CMake 选项由外部环境决定，不如当前 vendor 脚本可控；
+- 需要把当前 XcodeGen 工程改造成 SwiftPM package 依赖，收益不大。
 
-```text
-HEADER_SEARCH_PATHS = $(PROJECT_DIR)/vendor/macos-15-arm64/include $(PROJECT_DIR)/vendor/vcpkg_installed/arm64-osx-min15/include
-LIBRARY_SEARCH_PATHS = $(PROJECT_DIR)/vendor/macos-15-arm64/lib $(PROJECT_DIR)/vendor/vcpkg_installed/arm64-osx-min15/lib
-LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
-```
-
-方式 B：XCFramework binary target（推荐发布）
+方式 B：XCFramework binary target
 
 ```swift
 .binaryTarget(name: "libjxl", path: "Frameworks/libjxl.xcframework")
 ```
+
+- 预先封装 headers、module 和多架构切片，Xcode/SwiftPM 直接消费；
+- 不依赖 `pkg-config` 或外部安装路径；
+- 适合二进制分发、多架构和稳定版本；静态库可减少运行时 embed，动态框架仍需嵌入/签名；
+- 需要单独维护 XCFramework 构建流程、版本/校验和，产物体积更大；
+- 对当前只有 3 个 C 动态库、单 arm64 发布的工程，属于“以后需要再封装”的选项。
+
+| 维度 | 当前：手工 vendor | A：system library | B：XCFramework |
+|---|---|---|---|
+| 模块发现 | bridging header + search paths | modulemap + pkg-config | XCFramework 内的 module/headers |
+| 构建来源 | `build-deps.sh` 源码编译 | 外部已安装库 | 预编译二进制 |
+| 动态库 | post-build 复制、修 rpath、签名 | 仍需单独 embed/签名 | 框架随包，动态时仍需 embed/签名 |
+| 架构 | 当前 arm64 | 取决于外部库 | 可包含多架构切片 |
+| 版本复现 | vendor 脚本 + 本地缓存 | 依赖 pkg-config 环境 | 二进制版本/校验和 |
+| 适用场景 | 当前工程、少量 C 库、完全控制 | SwiftPM 优先、库已系统安装 | 二进制分发、多架构 |
+
+当前没有迁移计划；如果未来同时需要多架构或独立分发 SDK，再评估 XCFramework，而不是现在引入 SwiftPM。
 
 ### 12.4 沙盒与权限
 
