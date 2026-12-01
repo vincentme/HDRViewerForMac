@@ -1186,6 +1186,11 @@ final class MainViewController: NSViewController {
         )
     }
 
+    func clearSDRToHDRCache() {
+        sdrToHDR.cancelPrefetch(trimCache: true)
+        showTransientStatus(L10n.t("已清理 SDR→HDR gain map 缓存", "SDR→HDR gain map cache cleared"))
+    }
+
     func setAutoPausePrefetch(_ enabled: Bool) {
         PrefetchPreferences.autoPauseOnMemoryPressure = enabled
         if !enabled {

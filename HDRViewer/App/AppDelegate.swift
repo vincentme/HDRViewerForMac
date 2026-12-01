@@ -576,6 +576,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         autoPauseItem.state = PrefetchPreferences.autoPauseOnMemoryPressure ? .on : .off
         prefetchMenu.addItem(autoPauseItem)
 
+        prefetchMenu.addItem(.separator())
+        let clearSDRCacheItem = NSMenuItem(
+            title: L10n.t("清理 SDR→HDR 缓存", "Clear SDR→HDR Cache"),
+            action: #selector(MainWindowController.clearSDRToHDRCache(_:)),
+            keyEquivalent: ""
+        )
+        clearSDRCacheItem.target = openFolderTarget
+        prefetchMenu.addItem(clearSDRCacheItem)
+
         prefetchItem.submenu = prefetchMenu
         settingsMenu.addItem(prefetchItem)
         settingsMenuItem.submenu = settingsMenu

@@ -146,8 +146,9 @@ final class SDRToHDRController {
             prepare(loaded: currentLoaded, item: currentItem)
         } else {
             generation &+= 1
-            // 关闭 SDR→HDR 就是关闭这条高内存路径：释放所有非当前 gain map。
-            cancelPrefetch(trimCache: true)
+            // 关闭开关只停用显示，不丢缓存；再次打开时直接复用已有的 gain map。
+            // 用户要释放这部分内存时使用「设置 → 预取与内存压力 → 清理 SDR→HDR 缓存」。
+            cancelPrefetch()
             state = Self.supports(currentLoaded) && inference.isAvailable ? .idle : .unavailable
             onClear?()
             onStateChange?(state)

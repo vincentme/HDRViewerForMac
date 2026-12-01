@@ -348,4 +348,8 @@ final class MainWindowController: NSWindowController {
     @objc func toggleAutoPausePrefetch(_ sender: Any?) {
         mainViewController.setAutoPausePrefetch(!PrefetchPreferences.autoPauseOnMemoryPressure)
     }
+
+    @objc func clearSDRToHDRCache(_ sender: Any?) {
+        mainViewController.clearSDRToHDRCache()
+    }
 }
