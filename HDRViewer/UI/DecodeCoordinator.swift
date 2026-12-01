@@ -6,7 +6,8 @@ import AppKit
 /// display / loading / failure / preview 回调，并负责胶片条、网格、底图和
 /// inspector 的同步。
 final class DecodeCoordinator {
-    var onDisplay: ((ImageItem, LoadedImage) -> Void)?
+    /// 第三个参数为 true 表示这是大图首帧代理；1:1 时会再请求全尺寸。
+    var onDisplay: ((ImageItem, LoadedImage, Bool) -> Void)?
     var onFailure: ((ImageItem, Error) -> Void)?
     var onLoading: ((ImageItem) -> Void)?
     var onPreview: ((NSImage?) -> Void)?
@@ -21,6 +22,8 @@ final class DecodeCoordinator {
     private var lastRequestedItem: ImageItem?
     private var prefetchDirection = 1
     private var currentImages: [ImageItem] = []
+    private var currentIsPreview = false
+    private var fullRequestInFlight = false
 
     private(set) var currentItem: ImageItem?
 
@@ -36,6 +39,8 @@ final class DecodeCoordinator {
     func begin(item: ImageItem, images: [ImageItem]) {
         currentItem = item
         currentImages = images
+        currentIsPreview = false
+        fullRequestInFlight = false
         load(item)
     }
 
@@ -60,6 +65,8 @@ final class DecodeCoordinator {
         loader.cancelAllRequests()
         currentItem = nil
         currentImages = []
+        currentIsPreview = false
+        fullRequestInFlight = false
         onPreview?(nil)
     }
 
@@ -76,16 +83,38 @@ final class DecodeCoordinator {
     private func load(_ item: ImageItem) {
         requestToken &+= 1
         let token = requestToken
+        currentIsPreview = false
+        fullRequestInFlight = false
         loadWorkItem?.cancel()
         loadingWorkItem?.cancel()
-        // 换图后旧预览回调立即失效，不能等 150ms 的加载态。
+        // 换图后旧预览回调立即失效，不能等 150ms 的加载态；旧 Quick Look
+        // 覆盖层也要先隐藏，避免大图代理解码期间还盖着上一张 JXL 的缩略图。
         previewToken &+= 1
+        onPreview?(nil)
         updatePrefetchDirection(for: item)
 
         // 内存/预取已就绪时直接出图，不显示「正在解码」。
         if let loaded = loader.takeImmediate(item: item) {
-            onDisplay?(item, loaded)
+            currentIsPreview = false
+            fullRequestInFlight = false
+            onDisplay?(item, loaded, false)
             prefetchAround(item)
+            return
+        }
+
+        let usesProxy = ImageLoader.shouldUseProxy(for: item)
+        if usesProxy, let preview = loader.takePreview(item: item) {
+            let isProxy = preview.metadata.proxyFactor > 1
+            currentIsPreview = isProxy
+            fullRequestInFlight = false
+            onDisplay?(item, preview, isProxy)
+            prefetchAround(item)
+            return
+        }
+
+        // 大图先按长边 ≤4096 的代理出首帧；全尺寸等 1:1 再请求，避免一上来就吃满内存。
+        if usesProxy {
+            loadPreview(item, token: token)
             return
         }
 
@@ -103,7 +132,7 @@ final class DecodeCoordinator {
             guard let self, self.requestToken == token else { return }
             NSLog("[HDRViewer] decode \(item.url.path)")
 
-            self.loader.load(item: item) { [weak self] result in
+            self.loader.loadFull(item: item) { [weak self] result in
                 guard let self, self.requestToken == token else { return }
                 self.loadingWorkItem?.cancel()
                 // 全图结果到达后作废还在路上的预览回调。
@@ -111,7 +140,9 @@ final class DecodeCoordinator {
 
                 switch result {
                 case .success(let loaded):
-                    self.onDisplay?(item, loaded)
+                    self.currentIsPreview = false
+                    self.fullRequestInFlight = false
+                    self.onDisplay?(item, loaded, false)
                 case .failure(let error):
                     if case ImageLoadError.cancelled = error { return }
                     self.onFailure?(item, error)
@@ -123,6 +154,71 @@ final class DecodeCoordinator {
         }
         loadWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: workItem)
+    }
+
+    private func loadPreview(_ item: ImageItem, token: UInt64) {
+        let loadingItem = DispatchWorkItem { [weak self] in
+            guard let self, self.requestToken == token else { return }
+            self.onLoading?(item)
+        }
+        loadingWorkItem = loadingItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: loadingItem)
+
+        // 代理解码很快，给一个极短去抖；连续翻图时仍只保留最后一张。
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self, self.requestToken == token else { return }
+            NSLog("[HDRViewer] decode preview \(item.url.path)")
+
+            self.loader.loadPreview(item: item) { [weak self] result in
+                guard let self, self.requestToken == token else { return }
+                self.loadingWorkItem?.cancel()
+                switch result {
+                case .success(let loaded):
+                    // Ultra HDR 等解码器会忽略 maxDimension；用实际 proxyFactor
+                    // 判断是否真的拿到了低分辨率图，避免 1:1 时重复解一遍全尺寸。
+                    let isProxy = loaded.metadata.proxyFactor > 1
+                    self.currentIsPreview = isProxy
+                    self.fullRequestInFlight = false
+                    self.onDisplay?(item, loaded, isProxy)
+                case .failure(let error):
+                    if case ImageLoadError.cancelled = error { return }
+                    self.onFailure?(item, error)
+                }
+            }
+            self.prefetchAround(item)
+        }
+        loadWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03, execute: workItem)
+    }
+
+    /// 用户选择 1:1 或滚轮放大到 100% 时，把代理替换成全尺寸纹理。
+    func requestFullResolution() {
+        guard currentIsPreview,
+              !fullRequestInFlight,
+              let item = currentItem
+        else { return }
+
+        fullRequestInFlight = true
+        requestToken &+= 1
+        let token = requestToken
+        loadingWorkItem?.cancel()
+
+        NSLog("[HDRViewer] upgrade full \(item.url.path)")
+        loader.loadFull(item: item) { [weak self] result in
+            guard let self, self.requestToken == token else { return }
+            self.fullRequestInFlight = false
+
+            switch result {
+            case .success(let loaded):
+                self.currentIsPreview = false
+                self.onDisplay?(item, loaded, false)
+            case .failure(let error):
+                if case ImageLoadError.cancelled = error { return }
+                NSLog("[HDRViewer] full decode failed \(item.displayPath): \(error.localizedDescription)")
+                // 保留已显示的代理，不因为全尺寸失败把画面清空。
+            }
+        }
+        prefetchAround(item)
     }
 
     /// JXL 解码要 1 秒以上，先显示 Quick Look 预览，避免切换时干等。

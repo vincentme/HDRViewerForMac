@@ -33,6 +33,12 @@ enum DecodePreferences {
     static let selfFusionKey = "HDRViewer.useSelfFusion"
     static let maxDecodeDimensionKey = "HDRViewer.maxDecodeDimension"
 
+    /// 大图首帧的代理尺寸；扫描完成后先按这个尺寸出图，1:1 再请求全尺寸。
+    /// 4096 在 5K/6K 屏的适应窗口下仍有足够细节，内存仍远低于 48MP 全尺寸。
+    static let previewMaxDimension = 4096
+    /// 超过这个像素数的大图才走两阶段预览，避免普通 12MP 图也被降采样。
+    static let proxyPixelThreshold = 16_000_000
+
     /// 默认使用自研的 ISO 21496-1 融合；失败时自动回退到 ImageIO。
     static var useSelfFusion: Bool {
         UserDefaults.standard.object(forKey: selfFusionKey) as? Bool ?? true
@@ -85,7 +91,11 @@ enum DecodePipeline {
                 return try RawImageDecoder.decode(url: url)
             } catch {
                 NSLog("[HDRViewer] raw decode failed \(url.lastPathComponent): \(error.localizedDescription); fallback to ImageIO")
-                return try decodeWithImageIO(url: url, preferSelfFusion: preferSelfFusion)
+                return try decodeWithImageIO(
+                    url: url,
+                    preferSelfFusion: preferSelfFusion,
+                    maxDimension: maxDimension
+                )
             }
         }
 
@@ -96,23 +106,51 @@ enum DecodePipeline {
         }
 
         if isCancelled() { throw ImageLoadError.cancelled }
-        return try decodeWithImageIO(url: url, preferSelfFusion: preferSelfFusion)
+        return try decodeWithImageIO(
+            url: url,
+            preferSelfFusion: preferSelfFusion,
+            maxDimension: maxDimension
+        )
     }
 
     // MARK: - ImageIO
 
-    private static func decodeWithImageIO(url: URL, preferSelfFusion: Bool) throws -> LoadedImage {
+    private static func decodeWithImageIO(
+        url: URL,
+        preferSelfFusion: Bool,
+        maxDimension: Int
+    ) throws -> LoadedImage {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
             throw ImageLoadError.cannotOpen
         }
 
-        if preferSelfFusion, let fused = decodeWithGainMapFusion(url: url, source: source) {
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let sourceWidth = (properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+        let sourceHeight = (properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+        let factor = subsampleFactor(
+            width: sourceWidth,
+            height: sourceHeight,
+            maxDimension: maxDimension
+        )
+
+        if preferSelfFusion,
+           let fused = decodeWithGainMapFusion(
+               url: url,
+               source: source,
+               properties: properties,
+               sourceWidth: sourceWidth,
+               sourceHeight: sourceHeight,
+               maxDimension: maxDimension
+           ) {
             return fused
         }
 
         var hdrOptions: [CFString: Any] = [
             kCGImageSourceDecodeRequest: kCGImageSourceDecodeToHDR
         ]
+        if factor > 1 {
+            hdrOptions[kCGImageSourceSubsampleFactor] = factor
+        }
         if #available(macOS 26.0, *) {
             hdrOptions[kCGImageSourceDecodeRequestOptions] = [
                 kCGComputeHDRStats: true
@@ -123,6 +161,14 @@ enum DecodePipeline {
         if #available(macOS 15.0, *) {
             cgImage = CGImageSourceCreateImageAtIndex(source, 0, hdrOptions as CFDictionary)
         }
+        if cgImage == nil, factor > 1 {
+            // HDR + subsampling 组合不可用时，至少保住低分辨率首帧。
+            cgImage = CGImageSourceCreateImageAtIndex(
+                source,
+                0,
+                [kCGImageSourceSubsampleFactor: factor] as CFDictionary
+            )
+        }
         if cgImage == nil {
             cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil)
         }
@@ -130,9 +176,14 @@ enum DecodePipeline {
             throw ImageLoadError.cannotDecode
         }
 
-        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         let width = (properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? cgImage.width
         let height = (properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? cgImage.height
+        let proxyFactor = resolvedProxyFactor(
+            sourceWidth: width,
+            sourceHeight: height,
+            cgImage: cgImage,
+            fallback: factor
+        )
         let orientationRaw = (properties?[kCGImagePropertyOrientation] as? NSNumber)?.uint32Value ?? 1
         let orientation = CGImagePropertyOrientation(rawValue: orientationRaw) ?? .up
 
@@ -178,6 +229,7 @@ enum DecodePipeline {
             frameCount: frameCount,
             frameDelays: frameDelays(source, count: frameCount),
             loopCount: animationLoopCount(source),
+            proxyFactor: proxyFactor,
             colorSpaceName: colorSpaceName(for: cgImage),
             contentHeadroom: resolvedHeadroom,
             orientation: orientation,
@@ -185,7 +237,7 @@ enum DecodePipeline {
             exif: ExifSummary.parse(properties)
         )
 
-        NSLog("[HDRViewer] decoded \(url.lastPathComponent) \(width)x\(height) depth=\(cgImage.bitsPerComponent) headroom=\(resolvedHeadroom) space=\(metadata.colorSpaceName)")
+        NSLog("[HDRViewer] decoded \(url.lastPathComponent) \(width)x\(height) depth=\(cgImage.bitsPerComponent) headroom=\(resolvedHeadroom) space=\(metadata.colorSpaceName) proxy=\(proxyFactor)")
 
         return LoadedImage(
             image: ciImage,
@@ -232,14 +284,34 @@ enum DecodePipeline {
     }
 
     /// ISO 21496-1 / HDRToneMap 增益图自融合；没有增益图或融合失败时返回 nil。
-    private static func decodeWithGainMapFusion(url: URL, source: CGImageSource) -> LoadedImage? {
+    private static func decodeWithGainMapFusion(
+        url: URL,
+        source: CGImageSource,
+        properties: [CFString: Any]?,
+        sourceWidth: Int,
+        sourceHeight: Int,
+        maxDimension: Int
+    ) -> LoadedImage? {
         guard let info = gainMapAuxiliaryInfo(source),
               let cgMetadata = imageMetadata(info[kCGImageAuxiliaryDataInfoMetadata]),
               let gainMapMetadata = GainMapMetadata.parse(cgMetadata)
         else { return nil }
 
+        let factor = subsampleFactor(
+            width: sourceWidth,
+            height: sourceHeight,
+            maxDimension: maxDimension
+        )
+        var baseOptions: [CFString: Any] = [:]
+        if factor > 1 {
+            baseOptions[kCGImageSourceSubsampleFactor] = factor
+        }
         guard let gainImage = CIImage(contentsOf: url, options: [.auxiliaryHDRGainMap: true]),
-              let baseCG = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              let baseCG = CGImageSourceCreateImageAtIndex(
+                  source,
+                  0,
+                  baseOptions.isEmpty ? nil : baseOptions as CFDictionary
+              ),
               let fused = GainMapFusion.apply(
                   base: CIImage(cgImage: baseCG),
                   gainMap: gainImage,
@@ -250,9 +322,14 @@ enum DecodePipeline {
             return nil
         }
 
-        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         let width = (properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? baseCG.width
         let height = (properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? baseCG.height
+        let proxyFactor = resolvedProxyFactor(
+            sourceWidth: width,
+            sourceHeight: height,
+            cgImage: baseCG,
+            fallback: factor
+        )
         let orientationRaw = (properties?[kCGImagePropertyOrientation] as? NSNumber)?.uint32Value ?? 1
         let orientation = CGImagePropertyOrientation(rawValue: orientationRaw) ?? .up
 
@@ -274,6 +351,7 @@ enum DecodePipeline {
             frameCount: frameCount,
             frameDelays: frameDelays(source, count: frameCount),
             loopCount: animationLoopCount(source),
+            proxyFactor: proxyFactor,
             colorSpaceName: colorSpaceName(for: baseCG),
             contentHeadroom: headroom,
             orientation: orientation,
@@ -281,7 +359,7 @@ enum DecodePipeline {
             exif: ExifSummary.parse(properties)
         )
 
-        NSLog("[HDRViewer] gain map fusion \(url.lastPathComponent) base=\(gainMapMetadata.baseHeadroom) alt=\(gainMapMetadata.alternateHeadroom) min=\(gainMapMetadata.gainMapMin) max=\(gainMapMetadata.gainMapMax) gamma=\(gainMapMetadata.gamma) headroom=\(headroom)")
+        NSLog("[HDRViewer] gain map fusion \(url.lastPathComponent) base=\(gainMapMetadata.baseHeadroom) alt=\(gainMapMetadata.alternateHeadroom) min=\(gainMapMetadata.gainMapMin) max=\(gainMapMetadata.gainMapMax) gamma=\(gainMapMetadata.gamma) headroom=\(headroom) proxy=\(proxyFactor)")
 
         return LoadedImage(
             image: fused,
@@ -306,6 +384,30 @@ enum DecodePipeline {
     private static func imageMetadata(_ value: Any?) -> CGImageMetadata? {
         guard let value, CFGetTypeID(value as CFTypeRef) == CGImageMetadataGetTypeID() else { return nil }
         return unsafeBitCast(value as AnyObject, to: CGImageMetadata.self)
+    }
+
+    private static func subsampleFactor(width: Int, height: Int, maxDimension: Int) -> Int {
+        guard maxDimension > 0, width > 0, height > 0 else { return 1 }
+        let longest = max(width, height)
+        guard longest > maxDimension else { return 1 }
+        // ImageIO 的 subsample factor 实际按 1/2/4/8 的幂生效，直接传 6 会被当成 4，
+        // 结果比请求的尺寸大；这里向上取到 2 的幂，保证代理不超过目标长边。
+        let ratio = Double(longest) / Double(maxDimension)
+        var factor = 1
+        while Double(factor) < ratio { factor <<= 1 }
+        return max(factor, 1)
+    }
+
+    private static func resolvedProxyFactor(
+        sourceWidth: Int,
+        sourceHeight: Int,
+        cgImage: CGImage,
+        fallback: Int
+    ) -> Int {
+        let sourceLongest = max(sourceWidth, sourceHeight)
+        let decodedLongest = max(cgImage.width, cgImage.height)
+        guard sourceLongest > 0, decodedLongest > 0 else { return max(fallback, 1) }
+        return max(1, Int((Double(sourceLongest) / Double(decodedLongest)).rounded()))
     }
 
     private static func colorSpaceName(for cgImage: CGImage) -> String {

@@ -1673,7 +1673,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 - **EXIF**：只有 ImageIO 路径（JPEG/HEIC/TIFF/WebP/AVIF 等）能取到 EXIF；JXL、RAW、Ultra HDR 走各自解码器，目前不解析拍摄参数。快门时间按 `1/N s` 取整，低于 1 秒的长曝光按小数显示。
 - **界面（第 1 期）**：胶片条折叠状态尚未持久化（高度与隐藏状态已在第 4 期持久化）。
 - **界面**：侧边栏支持展开/折叠与选中跟随，但还没有拖放、右键菜单、多选，展开状态也只保存在本次运行内（未写入磁盘）；工具栏已统一且无居中标题——左侧「目录栏开关 | 打开簇 [📁|🕐▾]」，右侧「状态(张数·缩放%) / 缩放簇 [适应|1:1|填充|−|+] / 胶片条 / HUD(柱状图图标) / 信息面板」；两个簇都是单胶囊分段控件——**macOS 26 Liquid Glass 工具栏相邻项与 NSToolbarItemGroup 子项都各自渲染成独立圆胶囊，真分组只能用分段控件**（打开簇段 1 用 `setShowsMenuIndicator + setMenu` 挂最近菜单；缩放簇 −/+ 为动作段，点击后恢复当前模式段高亮）。刷新不在工具栏——自动刷新（FSEvents 增量）是主路径，兜底走「文件 → 刷新 ⌘R」。
-- **大图代理**：目前只对 JXL 生效（ImageIO 容器仍全尺寸解码，后续可用缩略图接口做同样的事）；代理按长边 8192 一次性决定，**不随窗口/缩放变化**；格点采样在高频细节上会有锯齿，放大到 100% 时可在「设置 → 大图解码」切回全尺寸（会清缓存并重新解码）。
+- **大图代理**：JXL 仍按长边 8192 一次性代理解码；静态 ImageIO 大图（单帧、>16MP）走两阶段：先按长边 ≤4096 的 2 的幂次 subsampling 出首帧，用户选 1:1 或手动放大到 100% 时再按「设置 → 大图解码」的上限解码全尺寸（默认 8192，0 表示不限制）。代理阶段不会自动预取全尺寸，预取也只取代理。代理缩放比例写在元数据里，面板显示「代理 1/N (W×H)」；放大到 1:1 时替换纹理但不重置缩放/平移。当前 UltraHDR JPEG、RAW 和动画仍不走两阶段，它们由各自解码器决定输出尺寸。
 - **显示验证**：tone mapping 的数值行为已用离线 Metal 渲染覆盖；SDR/HDR 实机、EDR 开关与换屏行为仍需人工按 5.5 的清单验证，因为 `NSScreen` 的 headroom 无法在测试进程里伪造。
 - **动画**：ImageIO 容器（HEICS、动画 AVIF/WebP、GIF、APNG、多页 TIFF）与 JXL 动画都支持，默认打开即循环播放；HEIC/AVIF/WebP 的动画素材无法用系统 API 生成，测试用 GIF/APNG/HEICS 覆盖同一解码路径。JXL 动画帧全部驻留内存（上限 1GB，超出截断），ImageIO 容器则按需解码。每帧都会重建 `rgba16Float` 纹理，4K 动画的每帧上传开销尚未优化。
 - **JXL**：动画/多帧未做；缩略图由系统 Quick Look 异步生成，失败时回退占位图。77MP 全量解码约 1.2 秒（4 worker 线程），单张峰值缓冲约 617MB；预取 2 路并发加用户解码时最多 3 份缓冲，约 1.8GB。纹理最长边 8192，覆盖 6K 显示。解码输入按 1MB 分块喂给 libjxl，配合 `JxlDecoderReleaseInput` 才能在解码途中响应取消。
@@ -1685,7 +1685,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 - **沙盒**：不启用 App Sandbox。发布形态是 GitHub 直发、不进 MAS，沙盒只会带来 bookmark 授权链路；根目录访问已收成单一入口，将来上架再补。
 - **Metal Toolchain**：当前命令行 `xcrun metal` 仍报缺失，shader 使用 `device.makeLibrary(source:)` 运行时编译；工程不依赖 `.metal` 编译阶段。
 - **扫描**：首次打开和手动刷新仍是一次性全量扫描；`ScanTask` 已支持取消，暂未做进度 UI。
-- **测试**：已有 `GainMapFusionTests`（元数据、融合数学、内核 golden 值）与 `DecodePipelineTests`（25 个用例，覆盖 PNG/JPEG/HEIC/AVIF 增益图/float TIFF/JXL/Ultra HDR/EXR/Radiance/JP2 与纹理回读）。仍未覆盖：DPX/PFM（格式尚未接入）、动画与多帧、以及 4K/8K 大图的内存峰值。
+- **测试**：已有 `GainMapFusionTests`（元数据、融合数学、内核 golden 值）与 `DecodePipelineTests`（26 个用例，覆盖 PNG/JPEG/HEIC/AVIF 增益图/float TIFF/JXL/Ultra HDR/EXR/Radiance/JP2 与纹理回读，并验证 ImageIO subsampling 的尺寸/proxyFactor）。仍未覆盖：DPX/PFM（格式尚未接入）、动画与多帧、以及自动化的 4K/8K 内存峰值门槛。
 - **float TIFF**：ImageIO 能解出 32 位浮点与正确像素，但返回的 `CGImage` 不带色彩空间（`properties` 里仍有 `ProfileName = sRGB IEC61966-2.1 Linear`）。当前 Core Image 按「无标记」直通，数值上等价于线性，但属于依赖系统默认行为；要严格色彩管理需要按 `ProfileName` 自行附加 profile。
 
 
@@ -1755,7 +1755,7 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 
 | 级别 | 方向 | 当前缺口 | 参考 |
 |---|---|---|---|
-| P0 | 大图内存与首帧 | ImageIO 容器全尺寸解码；缺少内存压力策略和 8K 基准 | 9.2、15.4 |
+| P0 | 大图内存与首帧 | 静态 ImageIO 大图两阶段已完成；UltraHDR/RAW 仍全尺寸，内存压力策略和 8K 自动基准待补 | 9.2、15.4 |
 | P0 | CI 与性能/UI 回归 | 有测试/baseline，但无 CI、性能门槛和自动 UI 截图 | 11、15.4 |
 | P1 | HDR 参考能力 | display-relative EDR；没有参考白/绝对 nits 模式 | 4.6、5.1 |
 | P1 | 浏览功能 | 无对比/幻灯片/历史/书签；网格明确只做单选 | 3.2、3.3 |
@@ -1768,17 +1768,19 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 
 **1. 大图内存与首帧延迟**
 
-- 现状：JXL 已有 8192 长边代理和格点采样；ImageIO 的 JPEG/HEIC/AVIF/WebP 仍全尺寸解码，48MP/8K 图容易瞬时占用大量内存。
-- 下一步：
-  - 给 ImageIO 路径加 `CGImageSourceCreateThumbnailAtIndex` / subsampling 预览，先出低分辨率画面；
-  - 放大到 100% 或用户请求时再读全尺寸，保留可取消 token；
-  - 给解码缓存、RAW/JXL 峰值加内存压力策略；
-  - 建立 48MP/8K 图的首帧时间、峰值 RSS、连续翻图基准。
+- 已完成（静态 ImageIO）：
+  - 单帧、超过 16MP 的 JPEG/HEIC/AVIF/WebP/TIFF 等先按长边 ≤4096 的 2 的幂次 `kCGImageSourceSubsampleFactor` 解出代理；解码仍在后台串行队列，主线程只接收结果。
+  - 代理图片带 `proxyFactor` 元数据；选 1:1、双击到 1:1，或手动滚轮/按钮放大到 100% 时，再按设置的上限请求全尺寸；纹理替换时保留当前缩放/平移。
+  - 全尺寸请求复用 `DecodeScheduler` 的取消 token：换图、清空和连续翻图都会丢弃旧结果；大图预取只取代理，不提前把全尺寸压进缓存。
+  - 实测 11648×8736（101MP）JPEG，Debug 构建、1200×800 窗口：代理 2912×2184，进程 footprint 约 215MB，代理解码约 1.0s；切到 1:1 后全尺寸代理 5824×4368，footprint 约 333MB，额外约 0.9s。主线程只做纹理交换，首帧不阻塞。
+- 仍待：
+  - UltraHDR JPEG、RAW 和动画没有可配置的输出缩放，仍由各自解码器全尺寸输出；大图预取时应跳过或改用 ImageIO 预览，避免后台峰值。
+  - 内存压力策略（系统内存警告时主动裁缓存）和 48MP/8K 自动性能门槛仍未做。
 - 验收：8K 图首帧不阻塞主线程，预览内存显著低于全尺寸解码；100% 时仍能按需取全尺寸。
 
 **2. CI 与性能/UI 回归**
 
-- 现状：本地有 137 个测试和 24 个 baseline fixtures，但没有 CI、内存/CPU 性能门槛，也没有自动 UI 截图回归。
+- 现状：本地有 138 个测试和 24 个 baseline fixtures，但没有 CI、内存/CPU 性能门槛，也没有自动 UI 截图回归。
 - 下一步：
   - GitHub Actions 跑 macOS 15/26 矩阵：测试、Release、TSan/ASan、baseline 解码；
   - 截图回归覆盖工具栏溢出、网格、侧栏宽度、胶片条死区等关键布局；
@@ -1838,7 +1840,7 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 2. 再根据用户方向选 P1：专业用户优先参考 HDR；普通用户优先对比/幻灯片/错误提示。
 3. P2 与 P1 并行小步做，不做大爆炸重构。
 
-> 基线状态：当前测试 137 个（1 个真实 RAW 跳过），fixtures 24 个（约 29MB）；所有 P0/P1/P2 项在实现后都应先进入本路线图和 baseline/CI 验收，再标记完成。
+> 基线状态：当前测试 138 个（1 个真实 RAW 跳过），fixtures 24 个（约 29MB）；所有 P0/P1/P2 项在实现后都应先进入本路线图和 baseline/CI 验收，再标记完成。
 
 ---
 

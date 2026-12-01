@@ -342,7 +342,7 @@ final class ImageViewController: NSViewController {
         )
     }
 
-    func display(_ loaded: LoadedImage, fileName: String) {
+    func display(_ loaded: LoadedImage, fileName: String, resetView: Bool = true) {
         previewView.isHidden = true
         previewView.image = nil
         messageLabel.isHidden = true
@@ -353,7 +353,8 @@ final class ImageViewController: NSViewController {
         currentHistogram = nil
         updateHeadroom()
         scheduleHistogram(for: loaded.image, contentHeadroom: contentHeadroom)
-        renderer?.setImage(loaded.image, metadata: loaded.metadata)
+        // 大图代理升级到全尺寸时不能重置缩放/平移，否则用户刚切到 1:1 会被弹回适应窗口。
+        renderer?.setImage(loaded.image, metadata: loaded.metadata, resetView: resetView)
         metalView.setNeedsDisplay(metalView.bounds)
 
         configurePlayback(for: loaded, fileName: fileName)

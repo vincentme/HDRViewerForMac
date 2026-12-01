@@ -38,6 +38,9 @@ final class MainViewController: NSViewController {
     private var pendingOpenImageURL: URL?
     /// 当前显示的图片由解码编排器持有，视图层只读。
     private var currentImage: ImageItem? { decode.currentItem }
+    /// 当前画面是否只是大图代理；1:1 或放大到 100% 时升级全尺寸。
+    private var currentImageIsProxy = false
+    private var lastDisplayedItem: ImageItem?
     private lazy var contentContainer = ContentContainerViewController(
         imageViewController: imageViewController,
         filmstripViewController: filmstripViewController,
@@ -245,18 +248,36 @@ final class MainViewController: NSViewController {
             self?.zoomPercent = percent
             guard let self else { return }
             self.updateStatus(count: self.browserViewController.allItems.count)
+            // 适应窗口时若代理被上采样，percent 也可能 ≥100；只有用户确实
+            // 手动放大过（zoom ≠ 模式锚点）才升级，避免大屏上一出图就解全尺寸。
+            if percent >= 100, self.imageViewController.isImageZoomed {
+                self.decode.requestFullResolution()
+            }
         }
         imageViewController.onDoubleClickImage = { [weak self] in
             self?.toggleFitActual(persist: true)
         }
-        decode.onDisplay = { [weak self] item, loaded in
+        decode.onDisplay = { [weak self] item, loaded, isPreview in
             guard let self else { return }
-            self.imageViewController.display(loaded, fileName: item.displayPath)
+            let isUpgrade = !isPreview
+                && self.currentImageIsProxy
+                && self.lastDisplayedItem?.isSameFile(as: item) == true
+            self.currentImageIsProxy = isPreview
+            self.lastDisplayedItem = item
+            self.imageViewController.display(
+                loaded,
+                fileName: item.displayPath,
+                resetView: !isUpgrade
+            )
             self.metadataPanel.update(
                 fileName: item.displayPath,
                 metadata: loaded.metadata,
                 fileURL: item.url
             )
+            // 如果偏好就是 1:1，代理出图后立即补全尺寸。
+            if isPreview, self.imageViewController.currentZoomMode == .actual {
+                self.decode.requestFullResolution()
+            }
         }
         decode.onFailure = { [weak self] item, error in
             guard let self else { return }
@@ -506,6 +527,9 @@ final class MainViewController: NSViewController {
         if persist { ViewPreferences.zoomMode = mode }
         imageViewController.setZoomMode(mode)
         onZoomModeChange?(mode)
+        if mode == .actual {
+            decode.requestFullResolution()
+        }
     }
 
     /// Return 的循环切换；菜单、工具栏、G/E 统一走 `setViewMode`。
@@ -1037,6 +1061,10 @@ final class MainViewController: NSViewController {
             }
         }
 
+        if currentImage?.isSameFile(as: item) != true {
+            currentImageIsProxy = false
+            lastDisplayedItem = nil
+        }
         remember(item)
         selectInBrowsers(item)
         updateBackdrop(for: item)

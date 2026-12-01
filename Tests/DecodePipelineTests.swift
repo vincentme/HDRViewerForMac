@@ -110,6 +110,37 @@ final class DecodePipelineTests: XCTestCase {
         )
     }
 
+    // MARK: - ImageIO 大图代理
+
+    func testImageIOSubsamplesWhenMaxDimensionIsSmallerThanSource() throws {
+        let width = 512
+        let height = 256
+        let cgImage = try XCTUnwrap(TestAssetFactory.makeCGImage(
+            pixels: TestAssetFactory.bandedPixels(
+                colors: [.gray128, .red],
+                width: width,
+                height: height
+            ),
+            width: width,
+            height: height,
+            colorSpace: TestColorSpaces.srgb
+        ))
+        let url = directory.appendingPathComponent("proxy.jpg")
+        XCTAssertTrue(TestAssetFactory.write(cgImage: cgImage, to: url, type: .jpeg, quality: 0.95))
+
+        let preview = try DecodePipeline.decode(url: url, maxDimension: 128)
+        XCTAssertEqual(preview.metadata.width, width)
+        XCTAssertEqual(preview.metadata.height, height)
+        XCTAssertEqual(preview.metadata.proxyFactor, 4)
+        XCTAssertEqual(Int(preview.image.extent.width), 128)
+        XCTAssertEqual(Int(preview.image.extent.height), 64)
+
+        let full = try DecodePipeline.decode(url: url, maxDimension: 0)
+        XCTAssertEqual(full.metadata.proxyFactor, 1)
+        XCTAssertEqual(Int(full.image.extent.width), width)
+        XCTAssertEqual(Int(full.image.extent.height), height)
+    }
+
     // MARK: - HEIC
 
     func testHEICDecodesWithOrientation() throws {

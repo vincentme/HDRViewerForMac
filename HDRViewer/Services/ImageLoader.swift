@@ -58,9 +58,24 @@ final class ImageLoader {
         return loaded
     }
 
+    /// 已缓存的代理图；预取/上次浏览可直接复用。
+    func takePreview(item: ImageItem) -> LoadedImage? {
+        assertMainThread()
+        let key = Self.previewCacheKey(for: item)
+        guard let loaded = cache.immediateImage(for: key) else { return nil }
+
+        scheduler.cancelCurrentUserRequest()
+        NSLog("[HDRViewer] preview memory hit \(item.displayPath)")
+        return loaded
+    }
+
     // MARK: - 用户请求
 
-    func load(item: ImageItem, completion: @escaping (Result<LoadedImage, Error>) -> Void) {
+    func load(
+        item: ImageItem,
+        maxDimension: Int = DecodePreferences.maxDecodeDimension,
+        completion: @escaping (Result<LoadedImage, Error>) -> Void
+    ) {
         assertMainThread()
         let key = Self.cacheKey(for: item)
         let generation = scheduler.beginUserRequest(key: key)
@@ -76,8 +91,53 @@ final class ImageLoader {
             item: item,
             key: key,
             generation: generation,
+            maxDimension: maxDimension,
             completion: completion
         )
+    }
+
+    /// 大图首帧：固定按预览尺寸解码，不写全尺寸缓存。
+    func loadPreview(item: ImageItem, completion: @escaping (Result<LoadedImage, Error>) -> Void) {
+        assertMainThread()
+        let key = Self.previewCacheKey(for: item)
+        let generation = scheduler.beginUserRequest(key: key)
+
+        if let loaded = cache.immediateImage(for: key) {
+            NSLog("[HDRViewer] preview cache hit \(item.displayPath)")
+            completion(.success(loaded))
+            return
+        }
+
+        scheduler.load(
+            item: item,
+            key: key,
+            generation: generation,
+            maxDimension: DecodePreferences.previewMaxDimension,
+            completion: completion
+        )
+    }
+
+    func loadFull(item: ImageItem, completion: @escaping (Result<LoadedImage, Error>) -> Void) {
+        load(item: item, maxDimension: DecodePreferences.maxDecodeDimension, completion: completion)
+    }
+
+    /// 只对静态 ImageIO 大图做两阶段；“大”按像素数而不是文件大小判断。
+    static func shouldUseProxy(for item: ImageItem) -> Bool {
+        let ext = item.url.pathExtension.lowercased()
+        guard ext != "jxl", !RawImageDecoder.supportedExtensions.contains(ext) else {
+            return false
+        }
+
+        guard let source = CGImageSourceCreateWithURL(item.url as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+              CGImageSourceGetCount(source) == 1
+        else { return false }
+
+        let pixels = width * height
+        return pixels > DecodePreferences.proxyPixelThreshold
+            && max(width, height) > DecodePreferences.previewMaxDimension
     }
 
     // MARK: - 预取
@@ -90,16 +150,29 @@ final class ImageLoader {
         var requests: [DecodeScheduler.PrefetchRequest] = []
 
         for item in items {
-            let key = Self.cacheKey(for: item)
+            let maxDimension = Self.shouldUseProxy(for: item)
+                ? DecodePreferences.previewMaxDimension
+                : DecodePreferences.maxDecodeDimension
+            let key = maxDimension == DecodePreferences.previewMaxDimension
+                ? Self.previewCacheKey(for: item)
+                : Self.cacheKey(for: item)
 
             // 已在槽位里：刷新 LRU，避免被这次新插入的图挤掉。
             if cache.touchLarge(key: key) { continue }
             guard !cache.contains(key: key) else { continue }
 
-            let estimatedBytes = Self.estimatedDecodedBytes(for: item.url) ?? Int.max
+            // 预取大图时只预取低分辨率代理，避免把整张 48MP 图提前压进缓存。
+            let estimatedBytes = Self.estimatedDecodedBytes(
+                for: item.url,
+                maxDimension: maxDimension
+            ) ?? Int.max
             guard estimatedBytes <= cache.maxLargeItemCost else { continue }
 
-            requests.append(DecodeScheduler.PrefetchRequest(item: item, key: key))
+            requests.append(DecodeScheduler.PrefetchRequest(
+                item: item,
+                key: key,
+                maxDimension: maxDimension
+            ))
         }
 
         scheduler.prefetch(items: requests, keepingKey: keepKey)
@@ -122,14 +195,18 @@ final class ImageLoader {
         item.identity.cacheKey
     }
 
+    private static func previewCacheKey(for item: ImageItem) -> String {
+        "\(item.identity.cacheKey)|preview\(DecodePreferences.previewMaxDimension)"
+    }
+
     /// 只读文件头估算解码后的字节数，避免预取超大图。
-    private static func estimatedDecodedBytes(for url: URL) -> Int? {
+    private static func estimatedDecodedBytes(for url: URL, maxDimension: Int) -> Int? {
         if url.pathExtension.lowercased() == "jxl" {
             guard let size = JXLImageDecoder.imageSize(url: url) else { return nil }
             let factor = JXLImageDecoder.proxyFactor(
                 width: size.width,
                 height: size.height,
-                maxDimension: DecodePreferences.maxDecodeDimension
+                maxDimension: maxDimension
             )
             return (size.width / factor) * (size.height / factor) * 8
         }
@@ -139,7 +216,21 @@ final class ImageLoader {
               let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
               let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue
         else { return nil }
-        return width * height * 8
+        let factor: Int
+        if maxDimension > 0 {
+            let longest = max(width, height)
+            if longest > maxDimension {
+                let ratio = Double(longest) / Double(maxDimension)
+                var powerOfTwo = 1
+                while Double(powerOfTwo) < ratio { powerOfTwo <<= 1 }
+                factor = powerOfTwo
+            } else {
+                factor = 1
+            }
+        } else {
+            factor = 1
+        }
+        return (width / factor) * (height / factor) * 8
     }
 
     #if DEBUG

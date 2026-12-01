@@ -24,6 +24,7 @@ final class DecodeScheduler {
     struct PrefetchRequest {
         let item: ImageItem
         let key: String
+        let maxDimension: Int
     }
 
     /// 解码成功、仍在主线程：上层写缓存。
@@ -73,6 +74,7 @@ final class DecodeScheduler {
         item: ImageItem,
         key: String,
         generation: UInt64,
+        maxDimension: Int = DecodePreferences.maxDecodeDimension,
         completion: @escaping (Result<LoadedImage, Error>) -> Void
     ) {
         assertMainThread()
@@ -96,7 +98,14 @@ final class DecodeScheduler {
         }
         jobs[key] = Job(task: task, isPrefetch: false, callbacks: [callback])
         userJobKey = key
-        scheduleDecode(item: item, key: key, task: task, isPrefetch: false, on: userQueue)
+        scheduleDecode(
+            item: item,
+            key: key,
+            task: task,
+            maxDimension: maxDimension,
+            isPrefetch: false,
+            on: userQueue
+        )
     }
 
     /// 作废当前用户请求；缓存命中时用来停掉不再需要的在途解码。
@@ -124,6 +133,7 @@ final class DecodeScheduler {
                 item: request.item,
                 key: request.key,
                 task: task,
+                maxDimension: request.maxDimension,
                 isPrefetch: true,
                 on: prefetchQueue
             )
@@ -161,6 +171,7 @@ final class DecodeScheduler {
         item: ImageItem,
         key: String,
         task: DecodeTask,
+        maxDimension: Int,
         isPrefetch: Bool,
         on queue: DispatchQueue
     ) {
@@ -177,7 +188,11 @@ final class DecodeScheduler {
             guard !task.isCancelled else { return }
 
             let result = Result {
-                try DecodePipeline.decode(url: item.url, isCancelled: { task.isCancelled })
+                try DecodePipeline.decode(
+                    url: item.url,
+                    isCancelled: { task.isCancelled },
+                    maxDimension: maxDimension
+                )
             }
             DispatchQueue.main.async {
                 self.finishDecode(key: key, task: task, item: item, result: result)
