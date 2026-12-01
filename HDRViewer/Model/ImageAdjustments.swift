@@ -3,7 +3,7 @@ import Foundation
 /// 基础观感调整；保存和实时显示共用同一套参数与数学。
 ///
 /// 顺序与 Lightroom 基本面板一致：曝光、对比度、高光、阴影、白点、黑点。
-struct ImageAdjustments: Equatable {
+struct ImageAdjustments: Equatable, Codable {
     /// 曝光，单位 EV。
     var exposure: Float
     var contrast: Float

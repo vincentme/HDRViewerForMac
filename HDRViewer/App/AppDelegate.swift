@@ -215,6 +215,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         true
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        AdjustmentStore.shared.flush()
+    }
+
     @objc private func showAboutPanel(_ sender: Any?) {
         let info = Bundle.main.infoDictionary ?? [:]
         func value(_ key: String) -> String {

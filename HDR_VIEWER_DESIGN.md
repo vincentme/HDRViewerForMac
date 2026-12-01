@@ -1785,7 +1785,7 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 
 **2. CI 与性能/UI 回归**
 
-- 现状：本地有 143 个测试和 24 个 baseline fixtures，但没有 CI、内存/CPU 性能门槛，也没有自动 UI 截图回归。
+- 现状：本地有 144 个测试和 24 个 baseline fixtures，但没有 CI、内存/CPU 性能门槛，也没有自动 UI 截图回归。
 - 下一步：
   - GitHub Actions 跑 macOS 15/26 矩阵：测试、Release、TSan/ASan、baseline 解码；
   - 截图回归覆盖工具栏溢出、网格、侧栏宽度、胶片条死区等关键布局；
@@ -1845,7 +1845,7 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 2. 再根据用户方向选 P1：专业用户优先参考 HDR；普通用户优先对比/幻灯片/错误提示。
 3. P2 与 P1 并行小步做，不做大爆炸重构。
 
-> 基线状态：当前测试 143 个（1 个真实 RAW 跳过），fixtures 24 个（约 29MB）；所有 P0/P1/P2 项在实现后都应先进入本路线图和 baseline/CI 验收，再标记完成。
+> 基线状态：当前测试 144 个（1 个真实 RAW 跳过），fixtures 24 个（约 29MB）；所有 P0/P1/P2 项在实现后都应先进入本路线图和 baseline/CI 验收，再标记完成。
 
 ### 15.9 SDR→HDR（GMNet）方案
 
@@ -1860,7 +1860,7 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 - `strength=0` 严格回退 SDR，`strength=1` 峰值约为 SDR 白的 5 倍；只对 SDR 静态图启用，HDR/RAW/动画保持原路径。全局开关默认关闭、跨启动保持，强度 10% 一档、默认 50%；不对屏幕 headroom 自动选强度。
 - 全局开关开启时，已解码/预取的邻图会在独立的低优先级队列后台生成 gain map，只写缓存，不切换当前画面；选中预取完成的图片时直接命中，避免 SDR→HDR 闪烁。8K 源图先限制为 4096 长边代理，小图也统一使用 2048×2048 square 模型。
 - 「设置 → 预取与内存压力」可分别关闭图片预取、SDR→HDR 邻图预取和自动暂停策略；系统警告时取消在途预取，严重压力时同时释放 gain map 缓存。gain map 缓存当前为 32 张 / 512MB；关闭 SDR→HDR 开关不丢缓存，再次打开直接命中，需要释放时用「清理 SDR→HDR 缓存」。
-- 查看器已支持曝光/对比度/高光/阴影/白点/黑点基础调整（默认折叠、双击左侧名称重置、右侧数值可输入、悬停 ↑/↓ 微调）；保存支持 16-bit BT.2020 PQ PNG（包含当前 gain map/adjustments）以及 SDR PNG/JPEG，ISO 21496-1 gain map / AVIF / Ultra HDR 容器导出仍单独立项。直方图缓存小尺寸线性底图，调整只重算 bin，会按当前 gain map、adjustments 与 strength 更新；HUD 调试区显示 SDR→HDR 推理耗时/缓存状态。
+- 查看器已支持曝光/对比度/高光/阴影/白点/黑点基础调整（默认折叠、双击左侧名称重置、右侧数值可输入、悬停 ↑/↓ 微调）；调整参数按 `ImageIdentity.cacheKey` 持久化到 Application Support，切换/重启后恢复。保存支持 16-bit BT.2020 PQ PNG（包含当前 gain map/adjustments）以及 SDR PNG/JPEG，ISO 21496-1 gain map / AVIF / Ultra HDR 容器导出仍单独立项。直方图缓存小尺寸线性底图，调整只重算 bin，会按当前 gain map、adjustments 与 strength 更新；HUD 调试区显示 SDR→HDR 推理耗时/缓存状态。
 
 ---
 

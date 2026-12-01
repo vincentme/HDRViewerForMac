@@ -16,6 +16,7 @@ final class MainViewController: NSViewController {
     private let scanner = FolderScanner()
     private let decode = DecodeCoordinator()
     private let sdrToHDR = SDRToHDRController()
+    private let adjustmentStore = AdjustmentStore.shared
     private let recentFolders = RecentFoldersStore()
     private let folderWatcher = FolderWatcher()
     private var sidebarSplitItem: NSSplitViewItem?
@@ -277,7 +278,11 @@ final class MainViewController: NSViewController {
             self?.setSDRToHDRStrength(strength)
         }
         metadataPanel.onImageAdjustmentsChange = { [weak self] adjustments in
-            self?.imageViewController.setAdjustments(adjustments)
+            guard let self else { return }
+            self.imageViewController.setAdjustments(adjustments)
+            if let item = self.currentImage {
+                self.adjustmentStore.set(adjustments, for: item)
+            }
         }
         sdrToHDR.onGainMap = { [weak self] gainMap in
             guard let self else { return }
@@ -317,6 +322,9 @@ final class MainViewController: NSViewController {
             let isUpgrade = !isPreview
                 && self.currentImageIsProxy
                 && self.lastDisplayedItem?.isSameFile(as: item) == true
+            let restoredAdjustments = isUpgrade
+                ? self.imageViewController.adjustments
+                : self.adjustmentStore.adjustments(for: item)
             self.currentImageIsProxy = isPreview
             self.lastDisplayedItem = item
             self.currentLoadedImage = loaded
@@ -326,6 +334,9 @@ final class MainViewController: NSViewController {
                 resetView: !isUpgrade,
                 resetAdjustments: !isUpgrade
             )
+            if !isUpgrade, restoredAdjustments != .identity {
+                self.imageViewController.setAdjustments(restoredAdjustments)
+            }
             self.metadataPanel.update(
                 fileName: item.displayPath,
                 metadata: loaded.metadata,
@@ -1269,6 +1280,7 @@ final class MainViewController: NSViewController {
             guard let self else { return }
             do {
                 try FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
+                self.adjustmentStore.remove(for: item)
                 self.showTransientStatus(L10n.t("已移到废纸篓", "Moved to Trash"))
                 self.refresh()
             } catch {
