@@ -16,13 +16,13 @@
 ## 系统要求
 
 - macOS 15.0 或更新
-- Apple Silicon（当前 Release 包为 arm64；Intel 需要自行构建 universal，见下）
+- Apple Silicon（当前 Release 包为 arm64）
 
 ## 安装
 
 1. 从 [Releases](../../releases) 下载 `HDRViewer-<版本>-macos15-arm64.zip`
 2. 解压，把 `HDRViewer.app` 拖进 `/Applications`
-3. 首次打开会被 Gatekeeper 拦截——应用以 ad-hoc 签名分发、未做公证：
+3. 首次打开会被 Gatekeeper 拦截——应用以 ad-hoc 签名分发：
    - 打开「系统设置 → 隐私与安全性」，在底部点「仍要打开」；或
    - 终端执行 `xattr -dr com.apple.quarantine /Applications/HDRViewer.app`
 
@@ -131,8 +131,8 @@ HDRVIEWER_TEST_SAMPLES=~/Pictures/2025/04 xcrun xctest \
 
 ## 已知限制
 
-- 未开启 App Sandbox、未公证：发布形态是 GitHub 直发，不走 Mac App Store
-- 仅 arm64：Intel 需要 `x86_64-osx-min15` triplet + `lipo` 出 universal
+- 未开启 App Sandbox：发布形态是 GitHub 直发的 ad-hoc 签名包，不走 Mac App Store
+- 仅 arm64：当前不提供 Intel 预编译包
 - RAW 的内容 headroom 固定按 4.0 估计，没有按实际高光统计
 - float TIFF 经 ImageIO 解码后不带色彩空间，按线性直通
 - 超过 8192 长边的 JXL 默认按整数倍代理解码（不分配全尺寸缓冲），100% 查看会略软，可在设置里切回全尺寸
