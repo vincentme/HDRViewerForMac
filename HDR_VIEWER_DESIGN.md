@@ -1759,6 +1759,7 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 | P0 | CI 与性能/UI 回归 | 有测试/baseline，但无 CI、性能门槛和自动 UI 截图 | 11、15.4 |
 | P1 | HDR 参考能力 | display-relative EDR；没有参考白/绝对 nits 模式 | 4.6、5.1 |
 | P1 | 浏览功能 | 无对比/幻灯片/历史/书签；网格明确只做单选 | 3.2、3.3 |
+| P1 | SDR→HDR（GMNet） | 方案评审中；推理后端与 Core ML/ONNX 转换 spike 未做 | 15.9 |
 | P1 | 错误与可发现性 | 错误提示偏少；快捷键无速查；可访问性未系统补齐 | 10、3.3 |
 | P2 | Swift 6 并发 | 大量 GCD + token + dispatchPrecondition | 9.1 |
 | P2 | 控制器拆分 | `MainViewController` 约 1078 行，`ImageViewController`/`BrowserViewController` 各约 640 行 | 9 |
@@ -1845,6 +1846,19 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 3. P2 与 P1 并行小步做，不做大爆炸重构。
 
 > 基线状态：当前测试 138 个（1 个真实 RAW 跳过），fixtures 24 个（约 29MB）；所有 P0/P1/P2 项在实现后都应先进入本路线图和 baseline/CI 验收，再标记完成。
+
+### 15.9 SDR→HDR（GMNet）方案
+
+> 状态：方案评审中，尚未实现。完整的模型约束、后端对比、渲染/强度设计、缓存、测试和风险见 [SDR_TO_HDR_PLAN.md](SDR_TO_HDR_PLAN.md)。
+
+方案要点：
+
+- 使用 GMNet `G_realworld.pth`（203 nit SDR 白、1015 nit 峰值，`Qmax≈2.32`）；只增强亮度，不改变色相/饱和度。
+- 正式目标运行时为 **Core ML**；ONNX 用于导出/数值对拍和后备；MLX 不作为首版运行时，因为它不是模型交换格式，需要移植网络。
+- 复用 P0 的 ≤4096 长边代理生成半分辨率 gain map；不直接对 8K 全尺寸推理。
+- gain map 在 Metal shader 中按 `2^(gain·Qmax·strength)` 应用；slider 只改 uniform 和 `contentHeadroom`，不重新推理。
+- `strength=0` 严格回退 SDR，`strength=1` 峰值约为 SDR 白的 5 倍；只对 SDR 静态图启用，HDR/RAW/动画保持原路径。
+- 首版只做查看；ISO 21496-1 gain map / AVIF / Ultra HDR 导出单独立项。
 
 ---
 
