@@ -1,4 +1,5 @@
 import AppKit
+import FinderSync
 
 final class MainWindowController: NSWindowController {
     let mainViewController = MainViewController()
@@ -134,6 +135,10 @@ final class MainWindowController: NSWindowController {
 
     @objc func focusSearch(_ sender: Any?) {
         mainViewController.focusSearch()
+    }
+
+    @objc func showFinderExtensionSettings(_ sender: Any?) {
+        FIFinderSyncController.showExtensionManagementInterface()
     }
 
     func openFolder(at url: URL) {

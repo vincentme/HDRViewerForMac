@@ -616,6 +616,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         prefetchItem.submenu = prefetchMenu
         settingsMenu.addItem(prefetchItem)
+        settingsMenu.addItem(.separator())
+
+        let finderExtensionItem = NSMenuItem(
+            title: L10n.t("Finder 扩展…", "Finder Extension…"),
+            action: #selector(MainWindowController.showFinderExtensionSettings(_:)),
+            keyEquivalent: ""
+        )
+        finderExtensionItem.target = openFolderTarget
+        settingsMenu.addItem(finderExtensionItem)
         settingsMenuItem.submenu = settingsMenu
 
         let debugMenuItem = NSMenuItem(title: L10n.t("调试", "Debug"), action: nil, keyEquivalent: "")

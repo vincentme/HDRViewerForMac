@@ -20,6 +20,7 @@
 - 网格支持「全部 / 年 / 月」日期分组、逐组折叠和触控板捏合切换分组颗粒；日期优先级为 EXIF 拍摄时间 → 文件修改时间 → 创建时间。
 - 网格分组按需读取 EXIF，默认平铺不读取；读取最多 4 路并发，切目录会取消旧任务。
 - 网格支持按文件名即时筛选；`Cmd+F` 在网格中聚焦筛选框，在单张模式中聚焦目录搜索。
+- Finder 右键集成（需启用 Finder 扩展）：文件夹或 Finder 空白处可直接「在 HDR Viewer 中打开」。
 
 ### 编辑与保存
 
@@ -58,6 +59,7 @@
 3. 首次打开会被 Gatekeeper 拦截——应用以 ad-hoc 签名分发：
    - 打开「系统设置 → 隐私与安全性」，在底部点「仍要打开」；或
    - 终端执行 `xattr -dr com.apple.quarantine /Applications/HDRViewer.app`
+4. 可选 Finder 右键集成：菜单「设置 → Finder 扩展…」打开系统扩展管理，启用 **HDR Viewer Finder**；之后在 Finder 中右键文件夹或窗口空白处，可选择「在 HDR Viewer 中打开」。
 
 压缩包内附 `LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md` 与 `Licenses/`。
 
@@ -70,6 +72,7 @@
 | 打开文件夹 | 菜单「文件 → 打开文件夹…」（`Cmd+O`） |
 | 命令行打开 | `HDRViewer.app/Contents/MacOS/HDRViewer ~/Pictures` 或 `... ~/Pictures/photo.jpg` |
 | Finder 打开 | 拖文件夹/图片到 Dock 图标，或 `open -a "HDR Viewer" ~/Pictures` |
+| Finder 右键打开文件夹 | 启用「设置 → Finder 扩展…」后，右键文件夹或空白处 →「在 HDR Viewer 中打开」 |
 | 打开单张 | Finder 右键图片 →「打开方式」→「HDR Viewer」；以父目录为列表并选中该图 |
 | 上一张 / 下一张 | `←` / `→`；`Cmd+[` / `Cmd+]` 等价 |
 | 切换单张 / 网格 | `E` / `G`，或菜单「查看 → 视图模式」 |

@@ -35,6 +35,9 @@ targets:
     platform: macOS
     dependencies:
       - sdk: CoreML.framework
+      - sdk: FinderSync.framework
+      - target: HDRViewerFinder
+        embed: true
     sources:
       - path: HDRViewer
     info:
@@ -159,6 +162,35 @@ targets:
             done
             codesign --force --sign "$IDENTITY" "$TARGET_BUILD_DIR/$WRAPPER_NAME"
           fi
+
+  HDRViewerFinder:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: HDRViewerFinder
+    dependencies:
+      - sdk: FinderSync.framework
+    info:
+      path: HDRViewerFinder/Info.plist
+      properties:
+        CFBundleDisplayName: HDR Viewer Finder
+        CFBundlePackageType: XPC!
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.FinderSync
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).FinderSync"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yunlu.HDRViewer.Finder
+        PRODUCT_NAME: HDRViewerFinder
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: HDRViewerFinder/Info.plist
+        CODE_SIGN_ENTITLEMENTS: HDRViewerFinder/HDRViewerFinder.entitlements
+        ENABLE_APP_SANDBOX: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
 
   HDRViewerTests:
     type: bundle.unit-test

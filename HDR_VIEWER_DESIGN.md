@@ -29,6 +29,7 @@
 ### 0.1 当前实现快照
 
 - 浏览：单张 EDR 预览、网格、递归目录树、FSEvents 增量、胶片条、动画、HUD、直方图、EXIF。
+- Finder：内置 Finder Sync 扩展，支持从 Finder 文件夹/空白处右键打开目录。
 - 网格：平铺/年/月分组、组折叠、文件名/拍摄/创建/修改日期/大小排序、正反序、捏合缩放、文件名筛选与 `Cmd+F`、每张图调整参数持久化。
 - 编辑：曝光/对比度/高光/阴影/白点/黑点；HDR/PQ PNG 与 SDR PNG/JPEG 导出；支持另存为/另存为后删除原图（二次确认）；右键可复制当前图像或文件 URL；解码失败可重试。
 - SDR→HDR：Core ML GMNet、gain map、11 档强度、邻图预取、HUD 耗时；gain map 只做内存缓存。
@@ -1477,6 +1478,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | Xcode 工程 | 完成 | Swift 5、AppKit 纯代码 UI；部署目标 macOS 15.0 |
 | 本地文件夹浏览 | 完成 | 始终递归扫描子目录；目录树按层级展示，胶片条只显示当前目录的直接图片 |
 | 单文件打开 | 完成 | Finder「打开方式」/命令行传图片文件时，以父目录为根扫描，扫描完成后选中该文件并切到单张；`Info.plist` 注册 `public.image`、JXL 与常见 RAW 为 Viewer |
+| Finder 右键扩展 | 完成 | 内嵌 `HDRViewerFinder` Finder Sync 扩展，注册根目录并在文件夹/Finder 空白处提供「在 HDR Viewer 中打开」；主 App 的「设置 → Finder 扩展…」打开系统扩展管理 |
 | 扫描规则 | 完成 | 跳过隐藏文件、package、符号链接；递归模式显示相对路径；自然排序 |
 | ImageIO 解码 | 完成 | `kCGImageSourceDecodeToHDR`；macOS 26+ 开启 `kCGComputeHDRStats` |
 | JXL 解码 | 完成 | libjxl，4 worker 线程；保留原始 PQ/HLG；全量解码后由 Core Image 缩放到最长边 8192 |
@@ -1684,7 +1686,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 
 - **格式覆盖**：JXL、RAW（`CIRAWFilter`）、Ultra HDR JPEG、EXR、Radiance、JPEG 2000 已接入；DPX/Cineon、PFM、DICOM、FITS 等未接入。Ultra HDR 的 HEIF/AVIF 容器仍走 ImageIO。
 - **预览构图**：fit 模式把图像完整放进胶片条上方可见区域（底部 inset 自动归零）；fill 与 1:1 保持整窗构图，图像可经过胶片条下方。
-- **浏览与焦点**：支持右键复制图像/文件、另存为、另存为并删除原图、目录搜索、网格文件名筛选和 `Cmd+F`；仍不做多选和拖放。目录记忆只在本次运行内有效；键盘焦点仍需要点击在目录树/网格/胶片条之间切换。
+- **浏览与焦点**：支持右键复制图像/文件、另存为、另存为并删除原图、目录搜索、网格文件名筛选和 `Cmd+F`；Finder Sync 扩展需用户在「设置 → Finder 扩展…」中启用；仍不做多选和拖放。目录记忆只在本次运行内有效；键盘焦点仍需要点击在目录树/网格/胶片条之间切换。
 - **网格**：仅单选；当前目录的直接图片；支持文件名筛选和排序/分组。分组日期解析需要遍历目录元数据，超大目录最好使用平铺模式；分组默认关闭，解析最多 4 路并发、切目录取消，但仍不是磁盘级索引。
 - **EXIF**：仅 ImageIO 路径（JPEG/HEIC/TIFF/WebP/AVIF 等）可读；JXL、RAW、Ultra HDR 暂无拍摄参数。快门时间按 `1/N s` 取整，长曝光显示小数。
 - **大图代理**：JXL 按 8192 长边一次性代理解码；静态 ImageIO 大图（单帧 >16MP）两阶段：≤4096 代理，1:1/100% 再按设置解全尺寸。Ultra HDR JPEG、RAW、动画仍由各自解码器决定尺寸，未走两阶段。
