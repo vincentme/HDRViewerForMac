@@ -1,7 +1,9 @@
-# GMNet 模型 Spike 结果
+# GMNet 模型 Spike 结果（历史归档）
 
-> 状态：spike 已完成（2026-12-01）；查看器初版已接入 Core ML + gain map + 强度滑杆。
-> 完整方案见 [SDR_TO_HDR_PLAN.md](SDR_TO_HDR_PLAN.md)。
+> 这是 **2026-12-01** 的模型转换/性能实验记录，不是当前功能状态。
+> 当前已交付范围、运行时约束和待办以 [SDR_TO_HDR_PLAN.md](SDR_TO_HDR_PLAN.md) 为准；
+> 架构与验收以 [HDR_VIEWER_DESIGN.md](HDR_VIEWER_DESIGN.md) 为准。
+> 保留本文件是为了复现实验、核对数值和解释转换脚本里的两个关键改写。
 
 ---
 
@@ -136,17 +138,13 @@ failed assertion: shape for TensorData is not static
 
 ---
 
-## 6. 后续
+## 6. 归档后落地结果
 
-- ~~将转换脚本整理进仓库~~ 已加入 `scripts/gmnet_export.py`；App 模型放在 `HDRViewer/Resources/GMNet.mlpackage`。
-- App 初版已实现：
-  - 4096 长边 SDR 代理 → 2048 模型输入；
-  - gain map → `R16Float` 纹理；
-  - shader `2^(gain*Qmax*strength)`；
-  - `contentHeadroom = 2^(Qmax*strength)`；
-  - strength slider、缓存、取消、SDR 回退。
-- App 初版已在 4096×2560 源图上验证：Debug 首轮约 1.4s，Release 约 0.55s（模型输入 2048×1280）。
-- 全局开关默认关闭、跨启动保持；强度 10% 一档、默认 50%；开关开启时已解码/预取的邻图会在低优先级队列后台生成 gain map。
-- Metal 侧注意：`CIContext.render` 写入源纹理时会上下翻转；gain map 直接按 CGImage 顶部行上传，shader 采样时需 `v = 1 - uv.y`。测试 `testGainMapVFlipMatchesCIContextTexture` 覆盖这一点。
-- 若要支持小图低延迟，评估 1024×1024 固定模型或 enumerated shapes。
-- 用实际 4K/8K 素材验证 Core ML 输出与 Python 参考在最终 tone-mapped 画面上的差异。
+以下只作为 spike 结论与后续实现之间的索引，当前状态请看 [SDR_TO_HDR_PLAN.md](SDR_TO_HDR_PLAN.md)：
+
+- 转换脚本已加入 `scripts/gmnet_export.py`；App 模型在 `HDRViewer/Resources/GMNet.mlpackage`。
+- App 已接入：4096 长边 SDR 代理 → 2048 模型输入；gain map 写 `R16Float` 纹理；shader `2^(gain·Qmax·strength)`；`contentHeadroom = 2^(Qmax·strength)`；strength、缓存、取消、SDR 回退和 HUD 耗时。
+- 4096×2560 源图实测：Debug 首轮约 1.4s，Release 约 0.55s（模型输入 2048×1280）。
+- 全局开关默认关闭、跨启动保持；强度 10% 一档、默认 50%；邻图在低优先级队列后台生成。
+- Metal 侧注意：`CIContext.render` 写入源纹理时上下翻转；gain map 直接按 CGImage 顶部行上传，shader 采样需 `v = 1 - uv.y`。`testGainMapVFlipMatchesCIContextTexture` 覆盖。
+- 后续若优化小图延迟，再评估 1024×1024 模型或 enumerated shapes。

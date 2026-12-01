@@ -1,14 +1,17 @@
 # HDR Viewer for macOS 技术方案
 
-> 版本：0.1（Draft）
+> 版本：0.1
 >
-> 日期：2026-11-29
+> 更新：2026-12-01
 >
 > 目标平台：macOS 15+（设计和当前源码构建均为 15.0）
 >
 > 核心输出色彩空间：`extendedLinearITUR_2020`
+>
+> **文档角色**：实现架构、格式/算法设计、验收结果和路线图的权威文档。
+> 用户操作与构建发布见 [README.md](README.md)；SDR→HDR 的当前状态见 [SDR_TO_HDR_PLAN.md](SDR_TO_HDR_PLAN.md)；模型实验数据见 [SDR_TO_HDR_SPIKE.md](SDR_TO_HDR_SPIKE.md)。完整导航见 [DOCS.md](DOCS.md)。
 
-## 0. 摘要
+## 0. 摘要与当前快照
 
 本文档描述一个 macOS 原生 HDR 图像浏览器的完整技术方案。
 
@@ -23,6 +26,15 @@
 
 代价是：在只覆盖 P3 的 Mac 面板上，系统会把 BT.2020 映射到面板色域，超出部分由 ColorSync 处理。对浏览器类应用这是可接受的；如果要做色彩关键型比对，再在输出前自己做一次到显示器色彩空间的转换。
 
+### 0.1 当前实现快照
+
+- 浏览：单张 EDR 预览、网格、递归目录树、FSEvents 增量、胶片条、动画、HUD、直方图、EXIF。
+- 网格：平铺/年/月分组、组折叠、文件名/拍摄/创建/修改日期/大小排序、正反序、捏合缩放、每张图调整参数持久化。
+- 编辑：曝光/对比度/高光/阴影/白点/黑点；HDR/PQ PNG 与 SDR PNG/JPEG 导出。
+- SDR→HDR：Core ML GMNet、gain map、11 档强度、邻图预取、HUD 耗时；gain map 只做内存缓存。
+- 测试：147 个（1 个真实 RAW 跳过），24 个 baseline fixtures。
+- 当前主要缺口集中在 CI/性能回归、gain map 容器导出、UltraHDR/RAW 两阶段代理、参考白/绝对亮度模式；详见 15.8。
+
 ---
 
 ## 1. 目标与非目标
@@ -34,7 +46,7 @@
 - 支持多帧/动画：GIF、APNG、animated WebP、animated AVIF、animated JXL、HEICS、multi-page TIFF、MPO。
 - 支持 RAW：DNG（含 Apple ProRAW）、CR2/CR3、NEF、ARW、RAF、ORF、RW2、PEF、SRW 等（取决于解码器覆盖）。
 - 可选专业/领域格式：DPX/Cineon、PSD（合成图）、JPEG XR、DICOM、FITS；不阻塞主流程。
-- 本地文件夹浏览：只支持用户选择的本地文件夹，提供“仅当前文件夹”和“包含所有子目录”两种范围模式。
+- 本地文件夹浏览：只支持用户选择的本地文件夹，始终递归扫描子目录；目录树展示层级，胶片条/网格显示当前目录的直接图片。
 - 支持 HDR：
   - PQ（SMPTE ST 2084 / BT.2100）
   - HLG（BT.2100）
@@ -46,7 +58,7 @@
 
 ### 1.2 非目标
 
-- 图像编辑（调色、修复、导出）。
+- 复杂图像编辑（图层、蒙版、修复、批量调色）；当前只提供基础六项调整和单张导出。
 - 视频播放。
 - 跨平台。Windows/Linux 版本不在本文档范围内。
 - 完整的色彩管理 SDK。ICC 解析、LUT 转换优先交给 ColorSync/Core Image。
@@ -165,13 +177,13 @@
 - 递归模式下，列表项显示相对于根目录的路径，避免同名文件无法区分。
 - 枚举在后台进行，结果增量返回，可取消；不要在主线程遍历大目录。
 - 无权限的子目录跳过并计数，不中断整个枚举。
-- 排序默认按文件名自然排序；可切换修改时间/拍摄时间。
+- 目录树/胶片条默认按文件名自然排序；网格提供文件名/拍摄日期/创建日期/修改日期/文件大小排序与正反序，详见 3.4 和 15.1。
 - 树里只展示目录（根目录也是一个节点）：图片不再出现在树里，统一放进胶片条。
 - 目录徽标是本目录**直接**包含的图片数，与胶片条一致；含子目录的总数只用于胶片条的空状态提示。
 - 选中目录后胶片条换成该目录的直接图片，并自动选中「该目录上次查看的那张」；从没看过就选第一张。
 - Finder「打开方式」/命令行传单张图片：以父目录为根扫描，扫描完成后优先选中该文件并切到单张；`Info.plist` 以 `LSHandlerRank = Alternate` 注册 `public.image`、JXL 和常见 RAW UTI，不抢系统默认图片查看器。
 - 不启用 App Sandbox（发布形态是 GitHub 直发，见 12.4），根文件夹直接持久化路径；若将来上架 Mac App Store，改为 security-scoped bookmark，根目录内的子目录随根授权可读。
-- 首版用“手动刷新”；文件系统监听（FSEvents）作为后续增强。
+- FSEvents 增量更新已启用；`Cmd+R` 保留为手动刷新兜底。
 
 ### 3.3 键盘与鼠标约定
 
@@ -206,9 +218,9 @@
 | 背景样式 | 跟随主题（默认，深色炭灰 / 浅色暖灰）/ 白色 / 灰色 / 黑色 / 自定义（NSColorPanel 选色，持久化） |
 | 缩略图尺寸 | 小 / 中（跟随条高，默认）/ 大 |
 
-四项显示偏好写入 `ViewPreferences`（UserDefaults），启动时应用到视图。
+显示与网格偏好写入 `ViewPreferences`（UserDefaults），启动时应用：视图模式、缩放适配、背景样式、缩略图尺寸、直方图模式，以及网格的「全部 / 年 / 月」、排序键和正反序。
 
-「设置」菜单另有：外观（跟随系统 / 浅色 / 深色，写入 `HDRViewer.appearance`，默认跟随系统）、内存缓存上限、大图解码。
+「设置」菜单另有：外观（跟随系统 / 浅色 / 深色，写入 `HDRViewer.appearance`，默认跟随系统）、内存缓存上限、大图解码、预取与内存压力。
 
 ### 3.5 窗口布局
 
@@ -1447,15 +1459,17 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 
 ---
 
-## 15. 实现进展（M0）
+## 15. 实现状态、验证与路线图
 
-> 更新时间：2026-11-30
+> 更新时间：2026-12-01
 >
-> 代码位置：`hdviewer_mac/HDRViewer/`
+> 代码位置：`hdviewer_mac/HDRViewer/`；工程由 `project.yml` 生成。
 >
-> 工程：`hdviewer_mac/HDRViewer.xcodeproj`（由 `project.yml` 生成）
+> 阅读顺序：先看 0.1 当前快照；15.1–15.3 是交付、验证和修复档案；15.4 是当前限制；
+> 15.5 是历史里程碑；15.8 是仍未完成的路线图；15.9 是 SDR→HDR 摘要。
+> SDR 的完整现状见 [SDR_TO_HDR_PLAN.md](SDR_TO_HDR_PLAN.md)，模型实验数据见 [SDR_TO_HDR_SPIKE.md](SDR_TO_HDR_SPIKE.md)。
 
-### 15.1 已完成
+### 15.1 交付记录
 
 | 模块 | 状态 | 说明 |
 |---|---|---|
@@ -1519,7 +1533,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 中英双语 | 完成 | 新增 `L10n`：系统首选中文显示中文，其他语言回退英文；菜单、工具栏、目录栏、胶片条、HUD、inspector、提示与解码错误全部接入；`-AppleLanguages` 验证中文 / 英文 / 法语回退 |
 | 目录搜索与禅模式 | 完成 | 左栏搜索框定位目录；F 用本地事件监听一键收起 / 恢复左右侧栏，文本输入时放行；启动时按显式偏好恢复信息面板，避免禅模式退出后右栏消失 |
 
-### 15.2 已验证
+### 15.2 验证记录
 
 - 递归扫描 `/tmp/hdrviewer-test`：5 张全部进入目录树，树里只显示目录。
 - Apple gain map JPEG：解码为 10-bit、content headroom 8.0；Core Image 输出最大线性值 4.07，确认 HDR 未被截断。
@@ -1618,7 +1632,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 ```
 
-### 15.3 已修复问题
+### 15.3 修复档案
 
 | 问题 | 根因 | 修复 |
 |---|---|---|
@@ -1667,80 +1681,43 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 
 ### 15.4 当前限制
 
-- **预览构图**：fit 模式把图像完整放进胶片条上方的可见区域（底部安全边随胶片条隐藏/折叠/无图自动归零）；fill 与 1:1 仍按整窗构图——裁切与自由平移语义下，图像内容经过胶片条下方属预期行为。
-- **格式覆盖**：JXL、RAW（`CIRAWFilter`）、Ultra HDR JPEG、EXR、Radiance、JPEG 2000 已接入；DPX/Cineon、PFM、DICOM、FITS 等仍未接入。Ultra HDR 的 HEIF/AVIF 容器仍走 ImageIO。
-- **界面（第 2 期）**：「上次那张」只在本次运行内记忆，退出后丢失；树徽标只显示本目录张数，含子目录总数仅用于胶片条空状态；只有子目录的目录胶片条为空；键盘焦点仍需点击切换（目录树 ↔ 胶片条），统一焦点模型在第 4 期。
-- **EXIF**：只有 ImageIO 路径（JPEG/HEIC/TIFF/WebP/AVIF 等）能取到 EXIF；JXL、RAW、Ultra HDR 走各自解码器，目前不解析拍摄参数。快门时间按 `1/N s` 取整，低于 1 秒的长曝光按小数显示。
-- **界面（第 1 期）**：胶片条折叠状态尚未持久化（高度与隐藏状态已在第 4 期持久化）。
-- **界面**：侧边栏支持展开/折叠与选中跟随，但还没有拖放、右键菜单、多选，展开状态也只保存在本次运行内（未写入磁盘）；工具栏已统一且无居中标题——左侧「目录栏开关 | 打开簇 [📁|🕐▾]」，右侧「状态(张数·缩放%) / 缩放簇 [适应|1:1|填充|−|+] / 胶片条 / HUD(柱状图图标) / 信息面板」；两个簇都是单胶囊分段控件——**macOS 26 Liquid Glass 工具栏相邻项与 NSToolbarItemGroup 子项都各自渲染成独立圆胶囊，真分组只能用分段控件**（打开簇段 1 用 `setShowsMenuIndicator + setMenu` 挂最近菜单；缩放簇 −/+ 为动作段，点击后恢复当前模式段高亮）。刷新不在工具栏——自动刷新（FSEvents 增量）是主路径，兜底走「文件 → 刷新 ⌘R」。
-- **大图代理**：JXL 仍按长边 8192 一次性代理解码；静态 ImageIO 大图（单帧、>16MP）走两阶段：先按长边 ≤4096 的 2 的幂次 subsampling 出首帧，用户选 1:1 或手动放大到 100% 时再按「设置 → 大图解码」的上限解码全尺寸（默认 8192，0 表示不限制）。代理阶段不会自动预取全尺寸，预取也只取代理。代理缩放比例写在元数据里，面板显示「代理 1/N (W×H)」；放大到 1:1 时替换纹理但不重置缩放/平移。当前 UltraHDR JPEG、RAW 和动画仍不走两阶段，它们由各自解码器决定输出尺寸。
-- **显示验证**：tone mapping 的数值行为已用离线 Metal 渲染覆盖；SDR/HDR 实机、EDR 开关与换屏行为仍需人工按 5.5 的清单验证，因为 `NSScreen` 的 headroom 无法在测试进程里伪造。
-- **动画**：ImageIO 容器（HEICS、动画 AVIF/WebP、GIF、APNG、多页 TIFF）与 JXL 动画都支持，默认打开即循环播放；HEIC/AVIF/WebP 的动画素材无法用系统 API 生成，测试用 GIF/APNG/HEICS 覆盖同一解码路径。JXL 动画帧全部驻留内存（上限 1GB，超出截断），ImageIO 容器则按需解码。每帧都会重建 `rgba16Float` 纹理，4K 动画的每帧上传开销尚未优化。
-- **JXL**：动画/多帧未做；缩略图由系统 Quick Look 异步生成，失败时回退占位图。77MP 全量解码约 1.2 秒（4 worker 线程），单张峰值缓冲约 617MB；预取 2 路并发加用户解码时最多 3 份缓冲，约 1.8GB。纹理最长边 8192，覆盖 6K 显示。解码输入按 1MB 分块喂给 libjxl，配合 `JxlDecoderReleaseInput` 才能在解码途中响应取消。
-- **RAW**：content headroom 暂按 4.0 估计，尚未按实际高光统计；`CIRAWFilter` 的解码质量/速度依赖系统版本。
-- **增益图**：JPEG Ultra HDR 用 libultrahdr；HEIC/AVIF 的 ISO 21496-1 增益图已自融合（ImageIO 读元数据 + Core Image 取增益图），并有系统生成的 golden 覆盖；拿不到增益图或元数据不完整时仍回退 ImageIO 的 HDR 解码。
-- **依赖分发**：libjxl / libultrahdr 已用源码编到 `minos 15.0` 并嵌入 `Contents/Frameworks`，App 只引用 `@rpath`，不依赖 `/opt/homebrew`。当前只编了 arm64，Release 以 ad-hoc 签名分发。`scripts/package-release.sh` 负责构建、架构/签名校验与许可收集。
-- **浏览体验**：目录改名依赖 FSEvents 同时给出旧、新两条事件，且该目录在本次扫描时被记录过；跨卷移动会换文件 ID，退化成「删除 + 子树补扫」。缩略图磁盘缓存只支持全量清理，没有按文件夹清理的入口。
-- **浏览性能**：内存缓存总预算可配，默认「自动」= 物理内存的 1/4（限制 2–8GB），也可固定 2/4/8/16GB；约 1/4 给 `NSCache`、其余给大图 LRU。每张按 `宽×高×8` 估算，不是硬性内存上限；77MP JXL 每张约 589MB，自动 8GB 时最多约 12 张。预算调大后 RSS 会相应升高，16GB 物理内存的机器不建议选 16GB。预取窗口为前进 3 张 + 后退 1 张，最多 2 路并发；按 0.3 秒/张连续切换时仍可能短暂落后，由 Quick Look 预览兜底。JXL 无 alpha 时本想降到 3 通道省内存，但 Core Image 没有 3×half 的 `CIFormat`（`kCIFormatRGBXh` 仍是 4 通道），该优化未做。
-- **沙盒**：不启用 App Sandbox。发布形态是 GitHub 直发、不进 MAS，沙盒只会带来 bookmark 授权链路；根目录访问已收成单一入口，将来上架再补。
-- **Metal Toolchain**：当前命令行 `xcrun metal` 仍报缺失，shader 使用 `device.makeLibrary(source:)` 运行时编译；工程不依赖 `.metal` 编译阶段。
-- **扫描**：首次打开和手动刷新仍是一次性全量扫描；`ScanTask` 已支持取消，暂未做进度 UI。
-- **测试**：已有 `GainMapFusionTests`（元数据、融合数学、内核 golden 值）与 `DecodePipelineTests`（26 个用例，覆盖 PNG/JPEG/HEIC/AVIF 增益图/float TIFF/JXL/Ultra HDR/EXR/Radiance/JP2 与纹理回读，并验证 ImageIO subsampling 的尺寸/proxyFactor）。仍未覆盖：DPX/PFM（格式尚未接入）、动画与多帧、以及自动化的 4K/8K 内存峰值门槛。
-- **float TIFF**：ImageIO 能解出 32 位浮点与正确像素，但返回的 `CGImage` 不带色彩空间（`properties` 里仍有 `ProfileName = sRGB IEC61966-2.1 Linear`）。当前 Core Image 按「无标记」直通，数值上等价于线性，但属于依赖系统默认行为；要严格色彩管理需要按 `ProfileName` 自行附加 profile。
+- **格式覆盖**：JXL、RAW（`CIRAWFilter`）、Ultra HDR JPEG、EXR、Radiance、JPEG 2000 已接入；DPX/Cineon、PFM、DICOM、FITS 等未接入。Ultra HDR 的 HEIF/AVIF 容器仍走 ImageIO。
+- **预览构图**：fit 模式把图像完整放进胶片条上方可见区域（底部 inset 自动归零）；fill 与 1:1 保持整窗构图，图像可经过胶片条下方。
+- **浏览与焦点**：支持右键文件操作、目录搜索和禅模式；仍不做多选、拖放和过滤。目录记忆只在本次运行内有效；键盘焦点仍需要点击在目录树/网格/胶片条之间切换。
+- **网格**：仅单选；当前目录的直接图片；分组日期解析需要遍历目录元数据，超大目录最好使用平铺模式。分组默认关闭，解析最多 4 路并发、切目录取消，但仍不是磁盘级索引。
+- **EXIF**：仅 ImageIO 路径（JPEG/HEIC/TIFF/WebP/AVIF 等）可读；JXL、RAW、Ultra HDR 暂无拍摄参数。快门时间按 `1/N s` 取整，长曝光显示小数。
+- **大图代理**：JXL 按 8192 长边一次性代理解码；静态 ImageIO 大图（单帧 >16MP）两阶段：≤4096 代理，1:1/100% 再按设置解全尺寸。Ultra HDR JPEG、RAW、动画仍由各自解码器决定尺寸，未走两阶段。
+- **显示验证**：tone mapping 数值已由离线 Metal 测试覆盖；SDR/HDR 实机、EDR 开关和换屏仍需要按 5.5 人工清单验证（测试进程无法伪造 `NSScreen` headroom）。
+- **动画**：ImageIO 容器和 JXL 动画都支持，JXL 动画帧全部驻留内存（上限 1GB，超出截断）；ImageIO 容器按需逐帧解码。每帧重建 `rgba16Float` 纹理，4K 动画上传开销未优化。
+- **JXL**：77MP 全量解码约 1.2 秒（4 worker），单张峰值约 617MB；预取 2 路 + 用户解码最多约 1.8GB。纹理最长边 8192。
+- **RAW**：content headroom 固定按 4.0 估算，未按实际高光统计；`CIRAWFilter` 质量和速度依赖系统版本。
+- **增益图**：JPEG Ultra HDR 用 libultrahdr；HEIC/AVIF 的 ISO 21496-1 自融合已覆盖；拿不到元数据或内核时回退 ImageIO。gain map 自融合目前以单通道为主，多通道元数据仍可完善。
+- **依赖与分发**：libjxl / libultrahdr 以 `minos 15.0` 动态链接并嵌入 `Contents/Frameworks`；当前只编 arm64、ad-hoc 签名、不启用 App Sandbox。缩略图磁盘缓存只有全量清理，没有按文件夹清理。
+- **浏览性能**：内存缓存默认物理内存 1/4（2–8GB），按 `宽×高×8` 估算而非硬上限；预取前进 3 + 后退 1，最多 2 路并发；连续快速切换仍可能落到 Quick Look 预览。
+- **扫描**：首次打开和手动刷新仍是一次性全量扫描；`ScanTask` 可取消，但没有进度 UI。FSEvents 是日常增量路径。
+- **测试**：现有 147 个测试（1 个 RAW 跳过）覆盖解码、色彩、gain map、网格排序/分组、导出等；未覆盖 DPX/PFM、自动 4K/8K 内存峰值门槛和完整 UI 截图回归。
+- **float TIFF**：ImageIO 解出 32-bit 浮点但 `CGImage` 不带色彩空间；当前按线性直通，严格色彩管理需要按 `ProfileName` 补 profile。
+- **SDR→HDR**：仅 SDR 单帧；gain map 只做内存缓存（32 张 / 512MB），不跨启动持久化；保存是 PQ PNG/SDR PNG/JPEG，暂不写 ISO 21496-1/AVIF/Ultra HDR 容器。
+- **调整参数**：持久化在 Application Support，按文件身份 + 修改时间区分；解码缓存和 gain map 不持久化。
 
+### 15.5 历史里程碑
 
-### 15.5 下一步
+15.1 已经记录了实际交付项；这里只保留 2026-11 到 12 月的阶段结论，避免把已完成的 backlog 当成当前待办：
 
-> 发布形态定为 GitHub 直发（源码 + arm64 预编译包），不进入 Mac App Store，不启用 App Sandbox（见 12.4）。完整 P0 / P1 / P2 改进路线图见 15.8。
+- M0–M5 基础浏览、HDR/EDR、gain map、JXL/RAW、界面与打包均已落地。
+- 大图两阶段、FSEvents 增量、缩略图磁盘缓存、动画/帧缓存、HDR 显示验证矩阵已完成。
+- 网格排序/分组、基础调整与持久化、SDR→HDR、HDR/SDR 保存已完成。
+- 当前真正待办集中在 15.8：CI/性能门槛、gain map 容器导出、UltraHDR/RAW 两阶段、参考白/绝对亮度模式。
 
-1. ~~补解码管线集成测试~~ **已完成**：`DecodePipelineTests` 用运行时生成的 32×32 / 64×64 素材做 golden，覆盖 JXL、HEIC、JPEG、float TIFF、Ultra HDR、EXR、Radiance、JP2 与纹理路径，校验线性 BT.2020 数值、headroom、方向与色彩空间；RAW 走 `HDRVIEWER_TEST_SAMPLES` 的真实素材回归。
-2. ~~用 ImageIO 接入 EXR、Radiance HDR 和 JPEG 2000~~ **已完成**：三者都走 ImageIO，扩展名由 UTI 自动进白名单；实测 EXR 为 32-bit float + 线性、Radiance 为 16-bit half float + 线性、JP2 为 8-bit sRGB，`contentHeadroom` 恒为 0，已由 `HeadroomEstimator` 按峰值补齐。测试素材由 ImageIO 写 EXR/JP2、手写 Radiance。
-3. ~~补 README 与 arm64 Release 打包~~ **已完成**：`README.md` 写清安装与 Gatekeeper 放行、命令行/Finder 打开、格式矩阵、构建/测试/打包；`scripts/package-release.sh` 一条命令产出 `dist/HDRViewer-<版本>-macos15-arm64.zip`（6.0MB app / 2.2MB zip），内含 `Licenses/` 与 `THIRD_PARTY_NOTICES.md`。
-4. ~~补 HEIF/AVIF 增益图的端到端 golden~~ **已完成**：用 ImageIO 的 `kCGImageDestinationEncodeToISOGainmap` 现场生成 HEIC/AVIF（float 图 + `CGImageCreateCopyWithContentHeadroom` 标记 headroom），覆盖元数据解析、增益图取像素与 GPU 融合，并与 ImageIO 的 HDR 解码逐带对照；不引入第三方样本，也不需要 libheif。
-5. ~~支持多帧/动画（JXL、HEIC、AVIF、WebP 与多页图像）~~ **已完成**：ImageIO 容器逐帧按需解码 + JXL 动画顺序解码；播放条支持播放/暂停、拖动、逐帧（空格 / `,` / `.`）；`FrameCache` 按字节预算 LRU 并预取下一帧。
-6. ~~建立 HDR 显示验证矩阵~~ **已完成**：`ToneMapPipeline` 抽出后，9 个离线渲染用例覆盖内容/显示 headroom 组合、保色相与单调性；实机项整理成 5.5 的人工清单。
-7. ~~大图内存专项~~ **已完成（JXL）**：`JxlDecoderSetImageOutCallback` 可以完全跳过全尺寸输出缓冲，按整数倍格点降采样后单张峰值从 701MB 降到 270MB，三张驻留从 2697MB 降到 1151MB；JXL 未采用「代理 + 空闲全解码」的两段式方案，静态 ImageIO 大图则另走「≤4096 代理 + 1:1 全尺寸」两阶段（见 15.8.1）。
-8. ~~确定并补上仓库的 LICENSE~~ **已完成**：采用 Apache-2.0，补 `LICENSE` 全文与 `NOTICE` 署名，README、打包脚本、12.5 节同步；剩余可选事项是给 README 加截图或 demo。
-9. ~~界面第 2 期：树只留文件夹，胶片条接入缩略图与逐目录记忆~~ **已完成**：树只保留目录（含根节点），胶片条显示当前目录的直接图片，`FolderMemory` 按 URL → fileID → 原索引兜底恢复上次查看的图片。
-10. ~~界面第 3 期：EXIF 解析与复制~~ **已完成**：`ExifSummary` 从 ImageIO 属性提取拍摄参数，追加「拍摄」分组；面板支持一键复制全部与逐行右键复制。
-11. ~~界面第 4 期（焦点与布局部分）~~ **已完成**：统一焦点到目录树，←/→ 有图切图、无图折叠，Return 展开；两条内部边界可拖动，信息面板与胶片条可从「浏览」菜单隐藏，高度与隐藏状态持久化。播放条并入胶片条仍待做。
-12. ~~工具栏快捷控制与缩放快捷键~~ **已完成**：工具栏新增「缩放适配」分段控件（适应 / 1:1 / 填充，菜单 / 快捷键切换时经 `onZoomModeChange` 回调同步选中段）与胶片条开关按钮（图标随显示状态切换，目录无图时禁用，状态经 `onLayoutChange` 回调同步）；「查看 → 缩放适配」三项加 ⌘1 / ⌘2 / ⌘3（按菜单顺序对应适应 / 1:1 / 填充）。
-13. ~~自由缩放交互补全~~ **已完成**：「放大 ⌘+」「缩小 ⌘−」菜单项（每步 ×1.25，以视图中心为锚点）；滚轮/捏合缩放以指针为锚点（`anchoredPan` 数学：中心平移 d·(1−f)，d = 锚点 − 图像中心，fit 模式计入底部让位）；状态栏显示相对 1:1 的缩放百分比（renderer draw 时经 `onZoomPercentChange` 回调）；图像区双击在适应 ↔ 1:1 间切换（已放大时先回到当前模式锚点）。拉伸（非等比）模式经评估不做——破坏几何形状，专业查看器均无此模式。
-14. PFM / DPX：PFM 解析成本低（`PF\n` + 行序标记 + 32-bit float），自研即可直达线性管线；DPX/Cineon 是 10-bit log，需要 OpenImageIO 或自建 log→linear，放在专业格式可选后端里做。
 ### 15.6 复现构建
 
-```bash
-brew install cmake ninja pkg-config
-cd hdviewer_mac
-./scripts/build-deps.sh
-xcodegen generate
-xcodebuild -project HDRViewer.xcodeproj -scheme HDRViewer \
-  -configuration Debug -derivedDataPath build build CODE_SIGNING_ALLOWED=NO
-xcodebuild test -project HDRViewer.xcodeproj -scheme HDRViewer \
-  -configuration Debug -derivedDataPath build
-open build/Build/Products/Debug/HDRViewer.app
-```
+构建、测试和 Release 打包以 [README.md](README.md) 的「从源码构建 / 构建、测试、打包」为准；这里不重复命令和环境说明。
 
-`scripts/build-deps.sh` 使用 vcpkg triplet `arm64-osx-min15`，输出到 `vendor/`（已被 `.gitignore` 忽略）。构建时 Xcode 会把 vendor dylib 拷进 `Contents/Frameworks`，并用 `@rpath` 加载。
+核心约束：
 
-测试 bundle 同样会链接 libjxl / libultrahdr，其 post-build 脚本把 dylib 拷进 `HDRViewerTests.xctest/Contents/Frameworks`，并按 `@loader_path/../Frameworks` 查找。真实 RAW 素材不在仓库里，按需通过环境变量指定样本目录：
-
-```bash
-HDRVIEWER_TEST_SAMPLES=~/Pictures/2025/04 xcrun xctest \
-  build/Build/Products/Debug/HDRViewerTests.xctest
-```
-
-发布包：
-
-```bash
-./scripts/package-release.sh                 # 输出 dist/HDRViewer-<版本>-macos15-arm64.zip
-VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
-```
-
-脚本会构建 Release、逐个校验 Mach-O 的 arm64 切片、`codesign --verify --deep --strict`、
-把 vendor 里的第三方许可收进 `Licenses/`，最后用 `ditto -c -k` 压缩（zip 根目录直接是
-`HDRViewer.app`、`Licenses/`、`THIRD_PARTY_NOTICES.md`），并打印体积与 SHA256。
-
+- 依赖由 `scripts/build-deps.sh` 编译到 `vendor/`，部署目标 15.0；
+- 工程由 `xcodegen generate` 生成，不手改 `.xcodeproj`；
+- Release 用 `scripts/package-release.sh` 产出 arm64 zip 并校验签名/许可。
 
 ### 15.7 版本管理
 
@@ -1776,12 +1753,12 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
   - 实测 11648×8736（101MP）JPEG，Debug 构建、1200×800 窗口：代理 2912×2184，进程 footprint 约 215MB，代理解码约 1.0s；切到 1:1 后全尺寸代理 5824×4368，footprint 约 333MB，额外约 0.9s。主线程只做纹理交换，首帧不阻塞。
 - 仍待：
   - UltraHDR JPEG、RAW 和动画没有可配置的输出缩放，仍由各自解码器全尺寸输出；大图预取时应跳过或改用 ImageIO 预览，避免后台峰值。
-  - 内存压力策略（系统内存警告时主动裁缓存）和 48MP/8K 自动性能门槛仍未做。
+  - 系统内存压力已接入预取暂停和 gain map 缓存裁剪；解码缓存尚未强制裁剪；48MP/8K 自动性能门槛仍未做。
 - 验收结果（静态 ImageIO）：
   - ✅ 大图首帧在后台解码，主线程只做纹理交换，不阻塞 UI；
   - ✅ 代理内存显著低于全尺寸：101MP JPEG 代理 2912×2184 / 约 215MB，全尺寸 5824×4368 / 约 333MB；
   - ✅ 1:1 或手动放大到 100% 能按需升级全尺寸，并保留缩放/平移；
-  - ⏳ UltraHDR/RAW/动画、系统内存压力响应、自动 8K/48MP 基准仍待补。
+  - ⏳ UltraHDR/RAW/动画两阶段、解码缓存压力裁剪、自动 8K/48MP 基准仍待补。
 
 **2. CI 与性能/UI 回归**
 
@@ -1841,28 +1818,21 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 
 #### 15.8.4 排序建议
 
-1. 先完成 P0 的大图内存 + CI，避免在未验证的构建上继续堆功能。
-2. 再根据用户方向选 P1：专业用户优先参考 HDR；普通用户优先对比/幻灯片/错误提示。
+1. P0 的静态 ImageIO 两阶段已完成；下一步补 CI、性能门槛和 UltraHDR/RAW 代理。
+2. P1 根据用户方向选择：参考 HDR、对比/幻灯片、错误提示、gain map 导出。
 3. P2 与 P1 并行小步做，不做大爆炸重构。
 
 > 基线状态：当前测试 147 个（1 个真实 RAW 跳过），fixtures 24 个（约 29MB）；所有 P0/P1/P2 项在实现后都应先进入本路线图和 baseline/CI 验收，再标记完成。
 
-### 15.9 SDR→HDR（GMNet）方案
+### 15.9 SDR→HDR（GMNet）摘要
 
-> 状态：查看、基础调整与 HDR PQ PNG 保存已接入；App 内可用 inspector 开关 + 强度滑杆；gain map 容器导出/性能验收未完成。模型转换/性能结果见 [SDR_TO_HDR_SPIKE.md](SDR_TO_HDR_SPIKE.md)，完整方案见 [SDR_TO_HDR_PLAN.md](SDR_TO_HDR_PLAN.md)。
+> 详细方案、运行时约束和待办见 [SDR_TO_HDR_PLAN.md](SDR_TO_HDR_PLAN.md)；模型转换/性能实验见 [SDR_TO_HDR_SPIKE.md](SDR_TO_HDR_SPIKE.md)。
 
-方案要点：
-
-- 使用 GMNet `G_realworld.pth`（203 nit SDR 白、1015 nit 峰值，`Qmax≈2.32`）；只增强亮度，不改变色相/饱和度。
-- 正式运行时为 **Core ML**；spike 已验证改写 adaptive pool / 动态 depthwise 卷积后，float32 固定 2048×2048 模型可在约 0.17–0.28s 完成 2048 级推理；ONNX 仅用于导出/数值对拍，MLX 不作为首版运行时。
-- 复用 P0 的 ≤4096 长边代理生成半分辨率 gain map；不直接对 8K 全尺寸推理。App 模型为 `HDRViewer/Resources/GMNet.mlpackage`，转换脚本为 `scripts/gmnet_export.py`。
-- gain map 在 Metal shader 中按 `2^(gain·Qmax·strength)` 应用；slider 只改 uniform 和 `contentHeadroom`，不重新推理。`SDRToHDRInference` 负责 Core ML 预处理/推理，`SDRToHDRController` 负责状态、缓存和取消。
-- `strength=0` 严格回退 SDR，`strength=1` 峰值约为 SDR 白的 5 倍；只对 SDR 静态图启用，HDR/RAW/动画保持原路径。全局开关默认关闭、跨启动保持，强度 10% 一档、默认 50%；不对屏幕 headroom 自动选强度。
-- 全局开关开启时，已解码/预取的邻图会在独立的低优先级队列后台生成 gain map，只写缓存，不切换当前画面；选中预取完成的图片时直接命中，避免 SDR→HDR 闪烁。8K 源图先限制为 4096 长边代理，小图也统一使用 2048×2048 square 模型。
-- 「设置 → 预取与内存压力」可分别关闭图片预取、SDR→HDR 邻图预取和自动暂停策略；系统警告时取消在途预取，严重压力时同时释放 gain map 缓存。gain map 缓存当前为 32 张 / 512MB；关闭 SDR→HDR 开关不丢缓存，再次打开直接命中，需要释放时用「清理 SDR→HDR 缓存」。
-- 查看器已支持曝光/对比度/高光/阴影/白点/黑点基础调整（默认折叠、双击左侧名称重置、右侧数值可输入、悬停 ↑/↓ 微调）；调整参数按 `ImageIdentity.cacheKey` 持久化到 Application Support，切换/重启后恢复。保存支持 16-bit BT.2020 PQ PNG（包含当前 gain map/adjustments）以及 SDR PNG/JPEG，ISO 21496-1 gain map / AVIF / Ultra HDR 容器导出仍单独立项。直方图缓存小尺寸线性底图，调整只重算 bin，会按当前 gain map、adjustments 与 strength 更新；HUD 调试区显示 SDR→HDR 推理耗时/缓存状态。
-
----
+- 运行时：Core ML float32 + 固定 2048×2048；`G_realworld`，只增强亮度，不改色相。
+- 渲染：半分辨率单通道 gain map，Metal 中 `rgb *= 2^(gain · Qmax · strength)`；strength 0 严格回退 SDR，1 约 5×。
+- UI/缓存：全局开关默认关闭、跨启动保持；强度 11 档、默认 50%；邻图预取；gain map 内存缓存 32 张 / 512MB。
+- 保存：HDR 16-bit BT.2020 PQ PNG、SDR PNG/JPEG；暂不写 gain map 容器。
+- 未完成：gain map 容器导出、4K/8K 实机性能/色彩验收、小图 1024 模型评估。
 
 ## 附录 A：API 速查
 
