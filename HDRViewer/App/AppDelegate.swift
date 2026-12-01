@@ -278,12 +278,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         fileMenu.addItem(openItem)
 
         let saveItem = NSMenuItem(
-            title: L10n.t("保存图像…", "Save Image…"),
+            title: L10n.t("另存为…", "Save As…"),
             action: #selector(MainWindowController.saveImage(_:)),
             keyEquivalent: "s"
         )
         saveItem.target = openFolderTarget
         fileMenu.addItem(saveItem)
+
+        let saveAndDeleteItem = NSMenuItem(
+            title: L10n.t("另存为并删除原图…", "Save As and Delete Original…"),
+            action: #selector(MainWindowController.saveImageAndDeleteOriginal(_:)),
+            keyEquivalent: ""
+        )
+        saveAndDeleteItem.target = openFolderTarget
+        fileMenu.addItem(saveAndDeleteItem)
         fileMenu.addItem(.separator())
 
         let clearCacheItem = NSMenuItem(

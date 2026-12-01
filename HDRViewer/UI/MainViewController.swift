@@ -1212,6 +1212,18 @@ final class MainViewController: NSViewController {
             menu.addItem(gridItem)
             menu.addItem(.separator())
         }
+        let copyImageItem = contextItem(
+            title: L10n.t("复制图像", "Copy Image"),
+            action: #selector(copyImage(_:)),
+            item: item
+        )
+        copyImageItem.isEnabled = currentImage?.isSameFile(as: item) == true
+        menu.addItem(copyImageItem)
+        menu.addItem(contextItem(
+            title: L10n.t("复制文件", "Copy File"),
+            action: #selector(copyFile(_:)),
+            item: item
+        ))
         menu.addItem(contextItem(
             title: L10n.t("复制文件名", "Copy File Name"),
             action: #selector(copyFileName(_:)),
@@ -1230,12 +1242,19 @@ final class MainViewController: NSViewController {
         menu.addItem(.separator())
 
         let saveItem = contextItem(
-            title: L10n.t("保存图像…", "Save Image…"),
+            title: L10n.t("另存为…", "Save As…"),
             action: #selector(saveImageFromContextMenu(_:)),
             item: item
         )
         saveItem.isEnabled = currentImage?.isSameFile(as: item) == true
         menu.addItem(saveItem)
+        let replaceItem = contextItem(
+            title: L10n.t("另存为并删除原图…", "Save As and Delete Original…"),
+            action: #selector(saveImageAndDeleteOriginalFromContextMenu(_:)),
+            item: item
+        )
+        replaceItem.isEnabled = currentImage?.isSameFile(as: item) == true
+        menu.addItem(replaceItem)
         menu.addItem(contextItem(
             title: L10n.t("移到废纸篓…", "Move to Trash…"),
             action: #selector(deleteImage(_:)),
@@ -1265,6 +1284,16 @@ final class MainViewController: NSViewController {
         setViewMode(.grid)
     }
 
+    @objc private func copyImage(_ sender: NSMenuItem) {
+        copyCurrentImageToPasteboard()
+    }
+
+    @objc private func copyFile(_ sender: NSMenuItem) {
+        guard let item = item(from: sender) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.writeObjects([item.url as NSURL])
+    }
+
     @objc private func copyFileName(_ sender: NSMenuItem) {
         guard let item = item(from: sender) else { return }
         NSPasteboard.general.clearContents()
@@ -1277,13 +1306,51 @@ final class MainViewController: NSViewController {
         NSPasteboard.general.setString(item.url.path, forType: .string)
     }
 
+    /// 把当前画面的调整/HDR 结果转成 SDR PNG 放到剪贴板；PNG 是先经
+    /// ImageExportService 导出再读取，确保和保存的文件使用同一套色彩数学。
+    func copyCurrentImageToPasteboard() {
+        guard currentImage != nil else { return }
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HDRViewerClipboard-\(UUID().uuidString)")
+            .appendingPathExtension("png")
+        showTransientStatus(L10n.t("正在复制图像…", "Copying image…"))
+        imageViewController.exportCurrentImage(to: tempURL, format: .sdrPNG) { [weak self] result in
+            guard let self else { return }
+            defer { try? FileManager.default.removeItem(at: tempURL) }
+            switch result {
+            case .success:
+                guard let data = try? Data(contentsOf: tempURL) else {
+                    self.showTransientStatus(L10n.t("复制图像失败", "Copy image failed"))
+                    return
+                }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setData(data, forType: .png)
+                self.showTransientStatus(L10n.t("已复制图像", "Copied image"))
+            case .failure(let error):
+                let alert = NSAlert()
+                alert.messageText = L10n.t("复制图像失败", "Copy Image Failed")
+                alert.informativeText = error.localizedDescription
+                alert.alertStyle = .warning
+                alert.runModal()
+            }
+        }
+    }
+
     @objc private func revealInFinder(_ sender: NSMenuItem) {
         guard let item = item(from: sender) else { return }
         NSWorkspace.shared.activateFileViewerSelecting([item.url])
     }
 
     @objc private func saveImageFromContextMenu(_ sender: NSMenuItem) {
-        saveCurrentImage()
+        saveCurrentImage(deleteOriginal: false)
+    }
+
+    @objc private func saveImageAndDeleteOriginalFromContextMenu(_ sender: NSMenuItem) {
+        saveCurrentImage(deleteOriginal: true)
+    }
+
+    func saveCurrentImageAndDeleteOriginal() {
+        saveCurrentImage(deleteOriginal: true)
     }
 
     @objc private func deleteImage(_ sender: NSMenuItem) {
@@ -1324,10 +1391,13 @@ final class MainViewController: NSViewController {
     }
 
     /// 保存当前正在显示的图片，包括调整和 SDR→HDR gain map。
-    func saveCurrentImage() {
+    /// `deleteOriginal` 在成功保存副本后询问是否把原图移到废纸篓。
+    func saveCurrentImage(deleteOriginal: Bool = false) {
         guard let item = currentImage, let window = view.window else { return }
         let panel = NSSavePanel()
-        panel.title = L10n.t("保存图像", "Save Image")
+        panel.title = deleteOriginal
+            ? L10n.t("另存为并删除原图", "Save As and Delete Original")
+            : L10n.t("另存为", "Save As")
         panel.canCreateDirectories = true
         panel.allowedContentTypes = [.png, .jpeg]
 
@@ -1362,6 +1432,9 @@ final class MainViewController: NSViewController {
                 switch result {
                 case .success:
                     self.showTransientStatus(L10n.t("已保存 \(url.lastPathComponent)", "Saved \(url.lastPathComponent)"))
+                    if deleteOriginal {
+                        self.confirmDeleteOriginal(item: item, savedURL: url)
+                    }
                 case .failure(let error):
                     let alert = NSAlert()
                     alert.messageText = L10n.t("保存失败", "Save Failed")
@@ -1370,6 +1443,56 @@ final class MainViewController: NSViewController {
                     alert.runModal()
                 }
             }
+        }
+    }
+
+    private func confirmDeleteOriginal(item: ImageItem, savedURL: URL) {
+        let original = item.url.resolvingSymlinksInPath().standardizedFileURL
+        let saved = savedURL.resolvingSymlinksInPath().standardizedFileURL
+        guard original != saved else {
+            let alert = NSAlert()
+            alert.messageText = L10n.t("原图未被删除", "Original Was Not Deleted")
+            alert.informativeText = L10n.t(
+                "新文件保存到了原图路径；为避免误删刚保存的文件，已保留原图。",
+                "The new file was saved over the original path, so the original was kept to avoid deleting the new file."
+            )
+            alert.alertStyle = .warning
+            alert.runModal()
+            return
+        }
+
+        let alert = NSAlert()
+        alert.messageText = L10n.t("保存完成，删除原图？", "Saved. Delete the original?")
+        alert.informativeText = L10n.t(
+            "新文件：\(savedURL.lastPathComponent)\n原图：\(item.url.lastPathComponent)\n删除后可在废纸篓中恢复。",
+            "New file: \(savedURL.lastPathComponent)\nOriginal: \(item.url.lastPathComponent)\nIt can be recovered from the Trash."
+        )
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: L10n.t("移到废纸篓", "Move to Trash"))
+        alert.addButton(withTitle: L10n.t("保留原图", "Keep Original"))
+
+        let delete = { [weak self] in
+            guard let self else { return }
+            do {
+                try FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
+                self.adjustmentStore.remove(for: item)
+                self.showTransientStatus(L10n.t("已删除原图", "Original deleted"))
+                self.refresh()
+            } catch {
+                let errorAlert = NSAlert()
+                errorAlert.messageText = L10n.t("无法删除原图", "Could Not Delete Original")
+                errorAlert.informativeText = error.localizedDescription
+                errorAlert.alertStyle = .warning
+                errorAlert.runModal()
+            }
+        }
+
+        if let window = view.window {
+            alert.beginSheetModal(for: window) { response in
+                if response == .alertFirstButtonReturn { delete() }
+            }
+        } else if alert.runModal() == .alertFirstButtonReturn {
+            delete()
         }
     }
 
