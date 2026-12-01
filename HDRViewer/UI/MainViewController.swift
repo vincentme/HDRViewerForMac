@@ -1324,7 +1324,10 @@ final class MainViewController: NSViewController {
                     return
                 }
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setData(data, forType: .png)
+                guard NSPasteboard.general.setData(data, forType: .png) else {
+                    self.showTransientStatus(L10n.t("复制图像失败", "Copy image failed"))
+                    return
+                }
                 self.showTransientStatus(L10n.t("已复制图像", "Copied image"))
             case .failure(let error):
                 let alert = NSAlert()
@@ -1425,6 +1428,19 @@ final class MainViewController: NSViewController {
             let format = formats[max(0, min(popup.indexOfSelectedItem, formats.count - 1))]
             if url.pathExtension.lowercased() != format.fileExtension {
                 url = url.deletingPathExtension().appendingPathExtension(format.fileExtension)
+            }
+            if deleteOriginal,
+               url.resolvingSymlinksInPath().standardizedFileURL
+                    == item.url.resolvingSymlinksInPath().standardizedFileURL {
+                let alert = NSAlert()
+                alert.messageText = L10n.t("请选择不同的保存位置", "Choose a Different Location")
+                alert.informativeText = L10n.t(
+                    "“另存为并删除原图”不能覆盖原图路径；请先把副本保存到其他文件，再删除原图。",
+                    "“Save As and Delete Original” cannot overwrite the original path. Save the copy to another file first."
+                )
+                alert.alertStyle = .warning
+                alert.runModal()
+                return
             }
             self.showTransientStatus(L10n.t("正在保存…", "Saving…"))
             self.imageViewController.exportCurrentImage(to: url, format: format) { [weak self] result in
