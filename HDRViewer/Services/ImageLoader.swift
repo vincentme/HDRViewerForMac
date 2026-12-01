@@ -202,6 +202,23 @@ final class ImageLoader {
         cache.pin(key: nil)
     }
 
+    /// 系统内存压力下优先保留当前图，裁掉非当前图的大图缓存。
+    func trimMemoryCache(level: MemoryPressureLevel, keeping item: ImageItem?) {
+        assertMainThread()
+        guard level != .normal else { return }
+
+        var keys = Set<String>()
+        if let item {
+            keys.insert(Self.cacheKey(for: item))
+            keys.insert(Self.previewCacheKey(for: item))
+        }
+        let fraction = level == .critical ? 0 : 0.5
+        cache.trimNonCurrent(toFraction: fraction, keeping: keys)
+        NSLog(
+            "[HDRViewer] memory pressure \(level == .critical ? "critical" : "warning") trim cache to \(Int(fraction * 100))%"
+        )
+    }
+
     private static func cacheKey(for item: ImageItem) -> String {
         item.identity.cacheKey
     }

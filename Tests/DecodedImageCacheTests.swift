@@ -82,6 +82,30 @@ final class DecodedImageCacheTests: XCTestCase {
         XCTAssertEqual(cache.immediateImage(for: "same")?.metadata.width, 6000)
     }
 
+    func testTrimNonCurrentKeepsCurrentAndDropsOldLargeEntries() {
+        let cache = DecodedImageCache(totalBytes: 2 * 1024 * 1024 * 1024)
+        let image = loaded(side: 6000)  // 288MB
+
+        for key in ["a", "b", "c", "d", "e"] {
+            XCTAssertEqual(cache.store(image, key: key), .large)
+        }
+        cache.pin(key: "e")
+        cache.trimNonCurrent(toFraction: 0.1, keeping: ["e"])
+
+        XCTAssertNotNil(cache.immediateImage(for: "e"))
+        XCTAssertNil(cache.immediateImage(for: "a"))
+        XCTAssertNil(cache.immediateImage(for: "b"))
+        XCTAssertNil(cache.immediateImage(for: "c"))
+        XCTAssertNil(cache.immediateImage(for: "d"))
+    }
+
+    func testCriticalTrimClearsSmallCache() {
+        let cache = DecodedImageCache(totalBytes: 1024 * 1024 * 1024)
+        cache.store(loaded(side: 1024), key: "small")
+        cache.trimNonCurrent(toFraction: 0, keeping: [])
+        XCTAssertFalse(cache.contains(key: "small"))
+    }
+
     func testApplyBudgetClearsCache() {
         let cache = DecodedImageCache(totalBytes: 1024 * 1024 * 1024)
         cache.store(loaded(side: 1024), key: "a")

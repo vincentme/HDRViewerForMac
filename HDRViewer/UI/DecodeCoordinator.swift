@@ -90,6 +90,10 @@ final class DecodeCoordinator {
         loader.applyMemoryBudget()
     }
 
+    func trimMemoryCache(level: MemoryPressureLevel, keeping item: ImageItem?) {
+        loader.trimMemoryCache(level: level, keeping: item)
+    }
+
     // MARK: - 解码
 
     private func load(_ item: ImageItem) {

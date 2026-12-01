@@ -302,7 +302,15 @@ final class MainViewController: NSViewController {
             self?.sdrToHDR.prefetch(loaded: loaded, item: item)
         }
         MemoryPressureMonitor.shared.onChange = { [weak self] level in
-            guard let self, PrefetchPreferences.autoPauseOnMemoryPressure else { return }
+            guard let self else { return }
+
+            // 缓存裁剪不依赖“自动暂停预取”开关；先保护当前图，再处理预取策略。
+            self.decode.trimMemoryCache(level: level, keeping: self.currentImage)
+            if level == .critical {
+                self.sdrToHDR.cancelPrefetch(trimCache: true)
+            }
+
+            guard PrefetchPreferences.autoPauseOnMemoryPressure else { return }
             switch level {
             case .warning, .critical:
                 self.decode.cancelPrefetch()

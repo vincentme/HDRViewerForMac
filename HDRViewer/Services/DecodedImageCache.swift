@@ -104,6 +104,23 @@ final class DecodedImageCache {
         currentLargeKey = nil
     }
 
+    /// 系统内存压力下裁掉非当前图的大图缓存；`fraction == 0` 时同时清空小图
+    /// NSCache。当前正在显示的图像已经上传为 Metal 纹理，清掉缓存条目是安全的。
+    func trimNonCurrent(toFraction fraction: Double, keeping keys: Set<String>) {
+        let target = Int(Double(largeCacheLimit) * min(max(fraction, 0), 1))
+        if fraction <= 0 {
+            cache.removeAllObjects()
+        }
+        var total = largeEntries.reduce(0) { $0 + $1.cost }
+        while total > target {
+            guard let index = largeEntries.firstIndex(where: {
+                !keys.contains($0.key) && $0.key != currentLargeKey
+            }) else { break }
+            total -= largeEntries[index].cost
+            largeEntries.remove(at: index)
+        }
+    }
+
     func contains(key: String) -> Bool {
         cache.object(forKey: key as NSString) != nil
             || largeEntries.contains { $0.key == key }
