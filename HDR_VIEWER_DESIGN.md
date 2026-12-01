@@ -29,11 +29,12 @@
 ### 0.1 当前实现快照
 
 - 浏览：单张 EDR 预览、网格、递归目录树、FSEvents 增量、胶片条、动画、HUD、直方图、EXIF。
-- 网格：平铺/年/月分组、组折叠、文件名/拍摄/创建/修改日期/大小排序、正反序、捏合缩放、每张图调整参数持久化。
-- 编辑：曝光/对比度/高光/阴影/白点/黑点；HDR/PQ PNG 与 SDR PNG/JPEG 导出。
+- 网格：平铺/年/月分组、组折叠、文件名/拍摄/创建/修改日期/大小排序、正反序、捏合缩放、文件名筛选与 `Cmd+F`、每张图调整参数持久化。
+- 编辑：曝光/对比度/高光/阴影/白点/黑点；HDR/PQ PNG 与 SDR PNG/JPEG 导出；解码失败可重试。
 - SDR→HDR：Core ML GMNet、gain map、11 档强度、邻图预取、HUD 耗时；gain map 只做内存缓存。
-- 测试：147 个（1 个真实 RAW 跳过），24 个 baseline fixtures。
-- 当前主要缺口集中在 CI/性能回归、gain map 容器导出、UltraHDR/RAW 两阶段代理、参考白/绝对亮度模式；详见 15.8。
+- 稳定性：系统内存压力下裁剪非当前图解码缓存；CI workflow 已加入仓库。
+- 测试：149 个（1 个真实 RAW 跳过），24 个 baseline fixtures。
+- 当前主要缺口集中在 CI 实跑验证、性能门槛、gain map 容器导出、UltraHDR/RAW 两阶段代理、参考白/绝对亮度模式；详见 15.8。
 
 ---
 
@@ -1683,8 +1684,8 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 
 - **格式覆盖**：JXL、RAW（`CIRAWFilter`）、Ultra HDR JPEG、EXR、Radiance、JPEG 2000 已接入；DPX/Cineon、PFM、DICOM、FITS 等未接入。Ultra HDR 的 HEIF/AVIF 容器仍走 ImageIO。
 - **预览构图**：fit 模式把图像完整放进胶片条上方可见区域（底部 inset 自动归零）；fill 与 1:1 保持整窗构图，图像可经过胶片条下方。
-- **浏览与焦点**：支持右键文件操作、目录搜索和禅模式；仍不做多选、拖放和过滤。目录记忆只在本次运行内有效；键盘焦点仍需要点击在目录树/网格/胶片条之间切换。
-- **网格**：仅单选；当前目录的直接图片；分组日期解析需要遍历目录元数据，超大目录最好使用平铺模式。分组默认关闭，解析最多 4 路并发、切目录取消，但仍不是磁盘级索引。
+- **浏览与焦点**：支持右键文件操作、目录搜索、网格文件名筛选和 `Cmd+F`；仍不做多选和拖放。目录记忆只在本次运行内有效；键盘焦点仍需要点击在目录树/网格/胶片条之间切换。
+- **网格**：仅单选；当前目录的直接图片；支持文件名筛选和排序/分组。分组日期解析需要遍历目录元数据，超大目录最好使用平铺模式；分组默认关闭，解析最多 4 路并发、切目录取消，但仍不是磁盘级索引。
 - **EXIF**：仅 ImageIO 路径（JPEG/HEIC/TIFF/WebP/AVIF 等）可读；JXL、RAW、Ultra HDR 暂无拍摄参数。快门时间按 `1/N s` 取整，长曝光显示小数。
 - **大图代理**：JXL 按 8192 长边一次性代理解码；静态 ImageIO 大图（单帧 >16MP）两阶段：≤4096 代理，1:1/100% 再按设置解全尺寸。Ultra HDR JPEG、RAW、动画仍由各自解码器决定尺寸，未走两阶段。
 - **显示验证**：tone mapping 数值已由离线 Metal 测试覆盖；SDR/HDR 实机、EDR 开关和换屏仍需要按 5.5 人工清单验证（测试进程无法伪造 `NSScreen` headroom）。
@@ -1695,7 +1696,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 - **依赖与分发**：libjxl / libultrahdr 以 `minos 15.0` 动态链接并嵌入 `Contents/Frameworks`；当前只编 arm64、ad-hoc 签名、不启用 App Sandbox。缩略图磁盘缓存只有全量清理，没有按文件夹清理。
 - **浏览性能**：内存缓存默认物理内存 1/4（2–8GB），按 `宽×高×8` 估算而非硬上限；预取前进 3 + 后退 1，最多 2 路并发；连续快速切换仍可能落到 Quick Look 预览。
 - **扫描**：首次打开和手动刷新仍是一次性全量扫描；`ScanTask` 可取消，但没有进度 UI。FSEvents 是日常增量路径。
-- **测试**：现有 147 个测试（1 个 RAW 跳过）覆盖解码、色彩、gain map、网格排序/分组、导出等；未覆盖 DPX/PFM、自动 4K/8K 内存峰值门槛和完整 UI 截图回归。
+- **测试**：现有 149 个测试（1 个 RAW 跳过）覆盖解码、色彩、gain map、网格排序/分组、缓存裁剪和导出等；未覆盖 DPX/PFM、自动 4K/8K 内存峰值门槛和完整 UI 截图回归。
 - **float TIFF**：ImageIO 解出 32-bit 浮点但 `CGImage` 不带色彩空间；当前按线性直通，严格色彩管理需要按 `ProfileName` 补 profile。
 - **SDR→HDR**：仅 SDR 单帧；gain map 只做内存缓存（32 张 / 512MB），不跨启动持久化；保存是 PQ PNG/SDR PNG/JPEG，暂不写 ISO 21496-1/AVIF/Ultra HDR 容器。
 - **调整参数**：持久化在 Application Support，按文件身份 + 修改时间区分；解码缓存和 gain map 不持久化。
@@ -1732,8 +1733,8 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 
 | 级别 | 方向 | 当前缺口 | 参考 |
 |---|---|---|---|
-| P0 | 大图内存与首帧 | **部分完成**：静态 ImageIO 大图两阶段已完成；UltraHDR/RAW 仍全尺寸，内存压力策略和 8K 自动基准待补 | 9.2、15.4 |
-| P0 | CI 与性能/UI 回归 | 有测试/baseline，但无 CI、性能门槛和自动 UI 截图 | 11、15.4 |
+| P0 | 大图内存与首帧 | **部分完成**：静态 ImageIO 大图两阶段、内存压力裁剪已完成；UltraHDR/RAW 仍全尺寸，8K 自动基准待补 | 9.2、15.4 |
+| P0 | CI 与性能/UI 回归 | GitHub Actions workflow 已加入，尚未在远端实跑建立性能门槛/自动 UI 截图 | 11、15.4 |
 | P1 | HDR 参考能力 | display-relative EDR；没有参考白/绝对 nits 模式 | 4.6、5.1 |
 | P1 | 浏览功能 | 无对比/幻灯片/历史/书签；网格明确只做单选 | 3.2、3.3 |
 | P1 | SDR→HDR（GMNet） | 查看、基础调整与 HDR PQ PNG 保存已接入；gain map 容器导出/性能验收未做 | 15.9 |
@@ -1753,18 +1754,18 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
   - 实测 11648×8736（101MP）JPEG，Debug 构建、1200×800 窗口：代理 2912×2184，进程 footprint 约 215MB，代理解码约 1.0s；切到 1:1 后全尺寸代理 5824×4368，footprint 约 333MB，额外约 0.9s。主线程只做纹理交换，首帧不阻塞。
 - 仍待：
   - UltraHDR JPEG、RAW 和动画没有可配置的输出缩放，仍由各自解码器全尺寸输出；大图预取时应跳过或改用 ImageIO 预览，避免后台峰值。
-  - 系统内存压力已接入预取暂停和 gain map 缓存裁剪；解码缓存尚未强制裁剪；48MP/8K 自动性能门槛仍未做。
+  - 系统内存压力已接入预取暂停、解码缓存裁剪和 gain map 缓存裁剪；48MP/8K 自动性能门槛仍未做。
 - 验收结果（静态 ImageIO）：
   - ✅ 大图首帧在后台解码，主线程只做纹理交换，不阻塞 UI；
   - ✅ 代理内存显著低于全尺寸：101MP JPEG 代理 2912×2184 / 约 215MB，全尺寸 5824×4368 / 约 333MB；
   - ✅ 1:1 或手动放大到 100% 能按需升级全尺寸，并保留缩放/平移；
-  - ⏳ UltraHDR/RAW/动画两阶段、解码缓存压力裁剪、自动 8K/48MP 基准仍待补。
+  - ⏳ UltraHDR/RAW/动画两阶段、自动 8K/48MP 基准仍待补。
 
 **2. CI 与性能/UI 回归**
 
-- 现状：本地有 147 个测试和 24 个 baseline fixtures，但没有 CI、内存/CPU 性能门槛，也没有自动 UI 截图回归。
+- 现状：本地有 149 个测试和 24 个 baseline fixtures；`.github/workflows/ci.yml` 已在仓库中，但还没有远端运行结果、性能门槛和自动 UI 截图。
 - 下一步：
-  - GitHub Actions 跑 macOS 15/26 矩阵：测试、Release、TSan/ASan、baseline 解码；
+  - 先让 GitHub Actions 在 macOS 15 跑通测试和 Release，再扩到 macOS 26、TSan/ASan、baseline 解码；
   - 截图回归覆盖工具栏溢出、网格、侧栏宽度、胶片条死区等关键布局；
   - 性能基准记录 8K/48MP 解码、缩略图吞吐、网格滚动；
   - baseline 现约 29MB，其中 DNG 24MB；长期公开仓库考虑 Git LFS 或更小的 RAW 样本。
@@ -1822,7 +1823,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 2. P1 根据用户方向选择：参考 HDR、对比/幻灯片、错误提示、gain map 导出。
 3. P2 与 P1 并行小步做，不做大爆炸重构。
 
-> 基线状态：当前测试 147 个（1 个真实 RAW 跳过），fixtures 24 个（约 29MB）；所有 P0/P1/P2 项在实现后都应先进入本路线图和 baseline/CI 验收，再标记完成。
+> 基线状态：当前测试 149 个（1 个真实 RAW 跳过），fixtures 24 个（约 29MB）；CI workflow 已加入但尚未远端实跑；所有 P0/P1/P2 项在实现后都应先进入本路线图和 baseline/CI 验收，再标记完成。
 
 ### 15.9 SDR→HDR（GMNet）摘要
 

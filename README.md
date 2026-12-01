@@ -19,6 +19,7 @@
 - 网格默认平铺，按文件名升序；支持按文件名 / 拍摄日期 / 创建日期 / 修改日期 / 文件大小排序和正反序。
 - 网格支持「全部 / 年 / 月」日期分组、逐组折叠和触控板捏合切换分组颗粒；日期优先级为 EXIF 拍摄时间 → 文件修改时间 → 创建时间。
 - 网格分组按需读取 EXIF，默认平铺不读取；读取最多 4 路并发，切目录会取消旧任务。
+- 网格支持按文件名即时筛选；`Cmd+F` 在网格中聚焦筛选框，在单张模式中聚焦目录搜索。
 
 ### 编辑与保存
 
@@ -28,6 +29,7 @@
 - `Cmd+S` 或右键「保存图像…」保存当前编辑；支持 HDR PNG（16-bit BT.2020 PQ）、SDR PNG、SDR JPEG。
 - 保存包含当前 SDR→HDR gain map、strength 和基础调整；当前不写 AVIF/Ultra HDR 的 gain map 容器。
 - 右键菜单支持复制文件名/路径、Finder 中显示、移到废纸篓、保存；单图模式可直接切换到网格。
+- 解码失败会显示错误和“重试”按钮；系统内存压力时优先保留当前图，并裁剪非当前图的解码缓存。
 
 ### SDR→HDR
 
@@ -71,6 +73,7 @@
 | 上一张 / 下一张 | `←` / `→`；`Cmd+[` / `Cmd+]` 等价 |
 | 切换单张 / 网格 | `E` / `G`，或菜单「查看 → 视图模式」 |
 | 网格内导航 | 方向键；Return/Esc 返回单张；双击打开 |
+| 查找 / 筛选 | `Cmd+F`：网格聚焦文件名筛选，单张模式聚焦目录搜索 |
 | 目录导航 | `⌥↑` / `⌥↓`；点击目录树或使用搜索框 |
 | 折叠 / 展开目录 | `⌥Return`、点击三角，或目录无图片时的 `←` / `→` |
 | 重新扫描 | `Cmd+R` |
@@ -86,6 +89,7 @@
 | 缩略图尺寸 | 菜单「查看 → 缩略图尺寸」：小 / 中 / 大 |
 | 网格分组 | 网格顶部「全部 / 年 / 月」或触控板捏合 |
 | 网格排序 | 网格顶部排序菜单 + ↑/↓ |
+| 网格筛选 | 网格顶部筛选框，按文件名/相对路径即时过滤 |
 | 折叠 / 展开胶片条 | 点击标题栏右侧箭头 |
 | 隐藏 / 显示目录栏 | `Ctrl+Cmd+S`、工具栏按钮或「查看」菜单 |
 | 隐藏 / 显示信息面板 | 工具栏按钮或「查看 → 显示信息面板」 |
@@ -158,7 +162,10 @@ python3 scripts/gmnet_export.py \
 xcodebuild -project HDRViewer.xcodeproj -scheme HDRViewer -configuration Debug build
 
 # 测试
-xcodebuild test -project HDRViewer.xcodeproj -scheme HDRViewer -derivedDataPath build  # 147 tests
+xcodebuild test -project HDRViewer.xcodeproj -scheme HDRViewer -derivedDataPath build  # 149 tests
+
+# 编辑菜单 Cmd+F：网格筛选文件名 / 单张搜索目录
+# CI：.github/workflows/ci.yml 在 macOS 15 上跑依赖构建、测试和 Release 编译
 
 # Release 包
 ./scripts/package-release.sh                 # dist/HDRViewer-<版本>-macos15-arm64.zip
