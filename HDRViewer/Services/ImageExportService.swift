@@ -133,7 +133,6 @@ final class ImageExportService {
 
         let gainScale = (gainMap?.qmax ?? 0) * min(max(strength, 0), 1)
         let clamped = adjustments.clamped()
-        let exposureBoost = exp2(clamped.exposure)
         let isHDR = format == .hdrPNG
         let toneMap = !isHDR
 
@@ -148,9 +147,8 @@ final class ImageExportService {
                             pixels[index + 1],
                             pixels[index + 2]
                         )
-                        let rgb = applyAdjustments(
-                            input,
-                            exposure: exposureBoost,
+                        let rgb = clamped.applying(
+                            to: input,
                             gain: gainValue(
                                 atX: x,
                                 y: y,
@@ -158,9 +156,7 @@ final class ImageExportService {
                                 height: height,
                                 gainMap: gainMap,
                                 values: values
-                            ) * gainScale,
-                            shadows: clamped.shadows,
-                            highlights: clamped.highlights
+                            ) * gainScale
                         )
                         let q = SIMD3<Float>(
                             pqEncode(max(rgb.x, 0) * 203),
@@ -205,9 +201,8 @@ final class ImageExportService {
                             pixels[index + 1],
                             pixels[index + 2]
                         )
-                        var rgb = applyAdjustments(
-                            input,
-                            exposure: exposureBoost,
+                        var rgb = clamped.applying(
+                            to: input,
                             gain: gainValue(
                                 atX: x,
                                 y: y,
@@ -215,9 +210,7 @@ final class ImageExportService {
                                 height: height,
                                 gainMap: gainMap,
                                 values: values
-                            ) * gainScale,
-                            shadows: clamped.shadows,
-                            highlights: clamped.highlights
+                            ) * gainScale
                         )
                         if toneMap {
                             rgb = toneMapToSDR(rgb)
@@ -251,22 +244,6 @@ final class ImageExportService {
             }
             try write(cgImage: image, format: format, to: url)
         }
-    }
-
-    private func applyAdjustments(
-        _ input: SIMD3<Float>,
-        exposure: Float,
-        gain: Float,
-        shadows: Float,
-        highlights: Float
-    ) -> SIMD3<Float> {
-        var rgb = input * exposure
-        rgb *= exp2(gain)
-        let luma = max(0.2627 * rgb.x + 0.6780 * rgb.y + 0.0593 * rgb.z, 1e-6)
-        let shadowMask = 1 - smoothstep(0, 0.75, luma)
-        let highlightMask = smoothstep(0.5, 1.5, luma)
-        let adjust = min(max(1 + shadows * 0.5 * shadowMask + highlights * 0.5 * highlightMask, 0.1), 4)
-        return rgb * adjust
     }
 
     private func gainValue(
@@ -313,11 +290,6 @@ final class ImageExportService {
         let c3: Float = 2392 / 4096 * 32
         let y = powf(min(max(nits, 0), 10000) / 10000, m1)
         return powf((c1 + c2 * y) / (1 + c3 * y), m2)
-    }
-
-    private func smoothstep(_ edge0: Float, _ edge1: Float, _ x: Float) -> Float {
-        let t = min(max((x - edge0) / (edge1 - edge0), 0), 1)
-        return t * t * (3 - 2 * t)
     }
 
     private func makeCGImage(

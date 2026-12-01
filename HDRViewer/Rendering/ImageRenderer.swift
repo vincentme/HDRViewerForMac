@@ -296,11 +296,9 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
 
     private func updateImageHeadroom() {
         let gainHeadroom = gainMapTexture == nil ? 1 : max(powf(2, gainScale), 1)
-        let exposureHeadroom = powf(2, adjustments.exposure)
-        let highlightHeadroom = 1 + max(adjustments.highlights, 0) * 0.5
         imageHeadroom = max(
             1,
-            max(baseImageHeadroom, gainHeadroom) * exposureHeadroom * highlightHeadroom
+            max(baseImageHeadroom, gainHeadroom) * adjustments.headroomMultiplier
         )
     }
 

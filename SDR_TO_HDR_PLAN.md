@@ -337,7 +337,7 @@ contentHeadroom = exp2(qmax * strength)
 
 已确定：
 
-- 查看 + 基础曝光/高光/暗部编辑；保存支持 HDR PQ PNG 和 SDR PNG/JPEG，暂不写 gain map 容器。
+- 查看 + 基础曝光/对比度/高光/阴影/白点/黑点编辑；保存支持 HDR PQ PNG 和 SDR PNG/JPEG，暂不写 gain map 容器。
 - 开关是**全局设置**，默认关闭但跨启动保持；不是每张图独立记忆。
 - strength 为 10% 一档共 11 档，默认 50%。
 - 不做“自动按屏幕 headroom 选强度”，只保留手动 slider。

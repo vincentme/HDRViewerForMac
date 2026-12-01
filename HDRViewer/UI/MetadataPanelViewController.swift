@@ -168,7 +168,6 @@ final class MetadataPanelViewController: NSViewController {
             adjustmentsControl.topAnchor.constraint(equalTo: sdrToHDRControl.bottomAnchor, constant: 4),
             adjustmentsControl.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
             adjustmentsControl.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
-            adjustmentsControl.heightAnchor.constraint(equalToConstant: 92),
 
             scrollView.topAnchor.constraint(equalTo: adjustmentsControl.bottomAnchor, constant: 8),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),

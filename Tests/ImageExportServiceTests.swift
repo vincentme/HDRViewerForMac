@@ -46,7 +46,14 @@ final class ImageExportServiceTests: XCTestCase {
             orientation: .up,
             gainMap: gainMap,
             strength: 0.5,
-            adjustments: ImageAdjustments(exposure: 1, shadows: 0.2, highlights: -0.1),
+            adjustments: ImageAdjustments(
+                exposure: 1,
+                contrast: 0.2,
+                highlights: -0.1,
+                shadows: 0.2,
+                whites: 0.1,
+                blacks: -0.1
+            ),
             format: .hdrPNG,
             to: gainHDRURL
         ) { result in

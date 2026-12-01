@@ -118,11 +118,18 @@ final class ToneMapPipeline {
             var transform = SIMD4<Float>(offset.x, offset.y, 0, 0)
             // x = gainScale（Qmax * strength）；yzw 预留。
             var gainParams = SIMD4<Float>(gainScale, 0, 0, 0)
-            // x = exposure EV，y = shadows，z = highlights。
+            // x = exposure EV，y = contrast，z = highlights，w = shadows。
             var adjustParams = SIMD4<Float>(
                 adjustments.exposure,
-                adjustments.shadows,
+                adjustments.contrast,
                 adjustments.highlights,
+                adjustments.shadows
+            )
+            // x = whites，y = blacks。
+            var adjustParams2 = SIMD4<Float>(
+                adjustments.whites,
+                adjustments.blacks,
+                0,
                 0
             )
 
@@ -132,6 +139,7 @@ final class ToneMapPipeline {
             encoder.setFragmentBytes(&params, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
             encoder.setFragmentBytes(&gainParams, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
             encoder.setFragmentBytes(&adjustParams, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+            encoder.setFragmentBytes(&adjustParams2, length: MemoryLayout<SIMD4<Float>>.stride, index: 3)
             encoder.setFragmentTexture(input, index: 0)
             encoder.setFragmentTexture(gainMap ?? fallbackGainTexture, index: 1)
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
@@ -182,7 +190,8 @@ final class ToneMapPipeline {
                                   texture2d<float> gainMap [[texture(1)]],
                                   constant float4 &params [[buffer(0)]],
                                   constant float4 &gainParams [[buffer(1)]],
-                                  constant float4 &adjustParams [[buffer(2)]]) {
+                                  constant float4 &adjustParams [[buffer(2)]],
+                                  constant float4 &adjustParams2 [[buffer(3)]]) {
         constexpr sampler imageSampler(coord::normalized, filter::linear, address::clamp_to_edge);
         float4 sample = image.sample(imageSampler, in.uv);
         float3 rgb = sample.rgb;
@@ -193,12 +202,27 @@ final class ToneMapPipeline {
         float gain = gainMap.sample(imageSampler, float2(in.uv.x, 1.0 - in.uv.y)).r;
         rgb *= exp2(gain * gainParams.x);
 
-        // 基础高光/暗部调整：在亮度域做掩码，整体乘回 RGB，避免偏色。
-        float adjustedLuma = max(dot(rgb, float3(0.2627, 0.6780, 0.0593)), 1e-6);
-        float shadowMask = 1.0 - smoothstep(0.0, 0.75, adjustedLuma);
-        float highlightMask = smoothstep(0.5, 1.5, adjustedLuma);
+        // contrast 以 18% 灰为支点；高光/阴影/白点/黑点在亮度域做掩码，
+        // 再整体乘回 RGB，避免偏色。顺序与 ImageAdjustments 保持一致。
+        float sourceLuma = max(dot(rgb, float3(0.2627, 0.6780, 0.0593)), 1e-6);
+        float contrastFactor = exp2(adjustParams.y * 0.6);
+        float adjustedLuma = max(
+            (sourceLuma - 0.18) * contrastFactor + 0.18,
+            0.0
+        );
+        rgb *= adjustedLuma / sourceLuma;
+
+        float luma = max(adjustedLuma, 1e-6);
+        float shadowMask = 1.0 - smoothstep(0.0, 0.75, luma);
+        float highlightMask = smoothstep(0.5, 1.5, luma);
+        float whiteMask = smoothstep(0.75, 1.5, luma);
+        float blackMask = 1.0 - smoothstep(0.0, 0.25, luma);
         float adjust = clamp(
-            1.0 + adjustParams.y * 0.5 * shadowMask + adjustParams.z * 0.5 * highlightMask,
+            1.0
+                + adjustParams.w * 0.5 * shadowMask
+                + adjustParams.z * 0.5 * highlightMask
+                + adjustParams2.x * 0.6 * whiteMask
+                + adjustParams2.y * 0.6 * blackMask,
             0.1,
             4.0
         );

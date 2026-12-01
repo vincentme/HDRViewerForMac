@@ -375,7 +375,6 @@ final class ImageViewController: NSViewController {
         let gainWidth = gainMap?.width ?? 0
         let gainHeight = gainMap?.height ?? 0
         let gainScale = (gainMap?.qmax ?? 0) * min(max(strength, 0), 1)
-        let exposureBoost = exp2(adjustments.exposure)
 
         func accumulate(gainValues: UnsafeBufferPointer<UInt16>?) {
             for y in 0..<height {
@@ -384,31 +383,21 @@ final class ImageViewController: NSViewController {
                     let alpha = pixels[index + 3]
                     guard alpha > 0 else { continue }
 
-                    var r = max(pixels[index], 0) * exposureBoost
-                    var g = max(pixels[index + 1], 0) * exposureBoost
-                    var b = max(pixels[index + 2], 0) * exposureBoost
-
+                    let base = SIMD3<Float>(
+                        max(pixels[index], 0),
+                        max(pixels[index + 1], 0),
+                        max(pixels[index + 2], 0)
+                    )
+                    var gain: Float = 0
                     if let gainValues, gainWidth > 0, gainHeight > 0, gainScale > 0 {
                         let gx = min(gainWidth - 1, max(0, Int(Float(x) / Float(width) * Float(gainWidth))))
                         let gy = min(gainHeight - 1, max(0, Int(Float(y) / Float(height) * Float(gainHeight))))
-                        let gain = Float(Float16(bitPattern: gainValues[gy * gainWidth + gx]))
-                        let boost = exp2(gain * gainScale)
-                        r *= boost
-                        g *= boost
-                        b *= boost
+                        gain = Float(Float16(bitPattern: gainValues[gy * gainWidth + gx])) * gainScale
                     }
-
-                    let adjustedLuma = max(0.2627 * r + 0.6780 * g + 0.0593 * b, 1e-6)
-                    let shadowMask = 1 - smoothstep(0, 0.75, adjustedLuma)
-                    let highlightMask = smoothstep(0.5, 1.5, adjustedLuma)
-                    let adjust = min(max(
-                        1 + adjustments.shadows * 0.5 * shadowMask
-                            + adjustments.highlights * 0.5 * highlightMask,
-                        0.1
-                    ), 4)
-                    r *= adjust
-                    g *= adjust
-                    b *= adjust
+                    let adjusted = adjustments.applying(to: base, gain: gain)
+                    let r = adjusted.x
+                    let g = adjusted.y
+                    let b = adjusted.z
 
                     redBins[binIndex(for: r)] += 1
                     greenBins[binIndex(for: g)] += 1
@@ -535,9 +524,7 @@ final class ImageViewController: NSViewController {
         let gain = sdrToHDRGainMap.map {
             max(powf(2, $0.qmax * sdrToHDRStrength), 1)
         } ?? 1
-        let exposure = powf(2, adjustments.exposure)
-        let highlights = 1 + max(adjustments.highlights, 0) * 0.5
-        contentHeadroom = max(1, max(base, gain) * exposure * highlights)
+        contentHeadroom = max(1, max(base, gain) * adjustments.headroomMultiplier)
         let hasOverride = sdrToHDRGainMap != nil || !adjustments.isIdentity
         hud.setContentHeadroomOverride(hasOverride ? contentHeadroom : nil)
         return contentHeadroom
@@ -830,12 +817,6 @@ final class ImageViewController: NSViewController {
         notifyStats()
         renderer?.clear()
         metalView.setNeedsDisplay(metalView.bounds)
-    }
-
-    private func smoothstep(_ edge0: Float, _ edge1: Float, _ x: Float) -> Float {
-        guard edge0 != edge1 else { return x < edge0 ? 0 : 1 }
-        let t = min(max((x - edge0) / (edge1 - edge0), 0), 1)
-        return t * t * (3 - 2 * t)
     }
 }
 

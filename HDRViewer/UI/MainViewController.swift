@@ -1162,12 +1162,14 @@ final class MainViewController: NSViewController {
 
     private func showImageContextMenu(for item: ImageItem, event: NSEvent) {
         let menu = NSMenu()
-        menu.addItem(contextItem(
-            title: L10n.t("在单张视图打开", "Open in Loupe"),
-            action: #selector(openImageFromContextMenu(_:)),
-            item: item
-        ))
-        menu.addItem(.separator())
+        if viewMode == .grid {
+            menu.addItem(contextItem(
+                title: L10n.t("在单张视图打开", "Open in Loupe"),
+                action: #selector(openImageFromContextMenu(_:)),
+                item: item
+            ))
+            menu.addItem(.separator())
+        }
         menu.addItem(contextItem(
             title: L10n.t("复制文件名", "Copy File Name"),
             action: #selector(copyFileName(_:)),

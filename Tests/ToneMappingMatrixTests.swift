@@ -177,7 +177,7 @@ final class ToneMappingMatrixTests: XCTestCase {
             [(0.25, 0.25, 0.25)],
             displayHeadroom: 4,
             contentHeadroom: 1,
-            adjustments: ImageAdjustments(exposure: 1, shadows: 0, highlights: 0)
+            adjustments: ImageAdjustments(exposure: 1)
         )
         XCTAssertEqual(exposure[0].0, 0.5, accuracy: 2e-3)
 
@@ -185,9 +185,17 @@ final class ToneMappingMatrixTests: XCTestCase {
             [(0.05, 0.05, 0.05)],
             displayHeadroom: 4,
             contentHeadroom: 1,
-            adjustments: ImageAdjustments(exposure: 0, shadows: 1, highlights: 0)
+            adjustments: ImageAdjustments(shadows: 1)
         )
         XCTAssertGreaterThan(shadow[0].0, 0.05)
+
+        let contrast = try render(
+            [(0.5, 0.5, 0.5)],
+            displayHeadroom: 4,
+            contentHeadroom: 1,
+            adjustments: ImageAdjustments(contrast: 1)
+        )
+        XCTAssertGreaterThan(contrast[0].0, 0.5)
     }
 
     /// 阈值判断与 shader 的 `params.w` 保持一致。

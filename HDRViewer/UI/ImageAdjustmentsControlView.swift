@@ -1,91 +1,83 @@
 import AppKit
 
-/// Inspector 的基础图像调整：曝光 / 暗部 / 高光。实时更新 shader，保存时复用。
+/// Inspector 的基础图像调整：曝光 / 对比度 / 高光 / 阴影 / 白点 / 黑点。
+/// 默认折叠；双击滑块重置单项，鼠标悬停在某行时可用 ↑/↓ 微调。
 final class ImageAdjustmentsControlView: NSView {
     var onChange: ((ImageAdjustments) -> Void)?
 
-    private let titleLabel = NSTextField(labelWithString: L10n.t("调整", "Adjust"))
+    private static let headerHeight: CGFloat = 18
+    private static let expandedHeight: CGFloat = 147
+
+    private let headerButton = NSButton()
     private let resetButton = NSButton(title: L10n.t("重置", "Reset"), target: nil, action: nil)
-    private let exposureSlider = NSSlider(value: 0, minValue: -3, maxValue: 3, target: nil, action: nil)
-    private let shadowsSlider = NSSlider(value: 0, minValue: -1, maxValue: 1, target: nil, action: nil)
-    private let highlightsSlider = NSSlider(value: 0, minValue: -1, maxValue: 1, target: nil, action: nil)
-    private let exposureValue = NSTextField(labelWithString: "0.0 EV")
-    private let shadowsValue = NSTextField(labelWithString: "0%")
-    private let highlightsValue = NSTextField(labelWithString: "0%")
+    private let rowsStack = NSStackView()
+    private var rows: [AdjustmentRow] = []
+    private var expanded = false
     private var updating = false
+    private var heightConstraint: NSLayoutConstraint!
+    private var keyMonitor: Any?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
+        translatesAutoresizingMaskIntoConstraints = false
 
-        titleLabel.font = .systemFont(ofSize: 11, weight: .semibold)
-        titleLabel.textColor = .secondaryLabelColor
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        headerButton.isBordered = false
+        headerButton.bezelStyle = .inline
+        headerButton.alignment = .left
+        headerButton.imagePosition = .imageLeading
+        headerButton.target = self
+        headerButton.action = #selector(toggleExpanded)
+        headerButton.translatesAutoresizingMaskIntoConstraints = false
+        headerButton.toolTip = L10n.t("展开调整", "Expand adjustments")
 
         resetButton.isBordered = false
         resetButton.bezelStyle = .inline
         resetButton.font = .systemFont(ofSize: 10)
         resetButton.contentTintColor = .linkColor
         resetButton.target = self
-        resetButton.action = #selector(reset)
+        resetButton.action = #selector(resetAll)
         resetButton.translatesAutoresizingMaskIntoConstraints = false
 
-        for slider in [exposureSlider, shadowsSlider, highlightsSlider] {
-            slider.isContinuous = true
-            slider.target = self
-            slider.action = #selector(sliderChanged)
-            slider.translatesAutoresizingMaskIntoConstraints = false
+        rowsStack.orientation = .vertical
+        rowsStack.alignment = .width
+        rowsStack.distribution = .fill
+        rowsStack.spacing = 2
+        rowsStack.translatesAutoresizingMaskIntoConstraints = false
+
+        let kinds: [AdjustmentRow.Kind] = [
+            .exposure, .contrast, .highlights, .shadows, .whites, .blacks
+        ]
+        for kind in kinds {
+            let row = AdjustmentRow(kind: kind)
+            row.onValueChanged = { [weak self] in self?.rowValueChanged() }
+            rows.append(row)
+            rowsStack.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: rowsStack.widthAnchor).isActive = true
         }
 
-        for field in [exposureValue, shadowsValue, highlightsValue] {
-            field.font = .monospacedDigitSystemFont(ofSize: 9.5, weight: .regular)
-            field.textColor = .secondaryLabelColor
-            field.alignment = .right
-            field.translatesAutoresizingMaskIntoConstraints = false
-        }
-
-        let exposureRow = makeRow(
-            title: L10n.t("曝光", "Exposure"),
-            slider: exposureSlider,
-            value: exposureValue
-        )
-        let shadowsRow = makeRow(
-            title: L10n.t("暗部", "Shadows"),
-            slider: shadowsSlider,
-            value: shadowsValue
-        )
-        let highlightsRow = makeRow(
-            title: L10n.t("高光", "Highlights"),
-            slider: highlightsSlider,
-            value: highlightsValue
-        )
-
-        addSubview(titleLabel)
+        addSubview(headerButton)
         addSubview(resetButton)
-        addSubview(exposureRow)
-        addSubview(shadowsRow)
-        addSubview(highlightsRow)
+        addSubview(rowsStack)
 
+        heightConstraint = heightAnchor.constraint(equalToConstant: Self.headerHeight)
         NSLayoutConstraint.activate([
-            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
-            titleLabel.topAnchor.constraint(equalTo: topAnchor),
+            heightConstraint,
+
+            headerButton.topAnchor.constraint(equalTo: topAnchor),
+            headerButton.leadingAnchor.constraint(equalTo: leadingAnchor),
+            headerButton.heightAnchor.constraint(equalToConstant: Self.headerHeight),
+            headerButton.trailingAnchor.constraint(equalTo: resetButton.leadingAnchor, constant: -6),
+
             resetButton.trailingAnchor.constraint(equalTo: trailingAnchor),
-            resetButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            resetButton.centerYAnchor.constraint(equalTo: headerButton.centerYAnchor),
 
-            exposureRow.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 5),
-            exposureRow.leadingAnchor.constraint(equalTo: leadingAnchor),
-            exposureRow.trailingAnchor.constraint(equalTo: trailingAnchor),
-
-            shadowsRow.topAnchor.constraint(equalTo: exposureRow.bottomAnchor, constant: 2),
-            shadowsRow.leadingAnchor.constraint(equalTo: leadingAnchor),
-            shadowsRow.trailingAnchor.constraint(equalTo: trailingAnchor),
-
-            highlightsRow.topAnchor.constraint(equalTo: shadowsRow.bottomAnchor, constant: 2),
-            highlightsRow.leadingAnchor.constraint(equalTo: leadingAnchor),
-            highlightsRow.trailingAnchor.constraint(equalTo: trailingAnchor),
-            highlightsRow.bottomAnchor.constraint(equalTo: bottomAnchor)
+            rowsStack.topAnchor.constraint(equalTo: headerButton.bottomAnchor, constant: 5),
+            rowsStack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            rowsStack.trailingAnchor.constraint(equalTo: trailingAnchor)
         ])
 
-        reset()
+        updateExpandedUI()
+        installKeyMonitor()
     }
 
     @available(*, unavailable)
@@ -93,73 +85,243 @@ final class ImageAdjustmentsControlView: NSView {
         fatalError("init(coder:) 未实现")
     }
 
+    deinit {
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+        }
+    }
+
     func setAdjustments(_ adjustments: ImageAdjustments) {
         let value = adjustments.clamped()
         updating = true
-        exposureSlider.doubleValue = Double(value.exposure)
-        shadowsSlider.doubleValue = Double(value.shadows)
-        highlightsSlider.doubleValue = Double(value.highlights)
-        updateLabels(value)
+        for row in rows {
+            row.setValue(value[keyPath: row.kind.keyPath])
+        }
         updating = false
     }
 
-    @objc private func sliderChanged() {
-        guard !updating else { return }
-        let value = currentValue()
-        updateLabels(value)
-        onChange?(value)
+    @objc private func toggleExpanded() {
+        expanded.toggle()
+        updateExpandedUI()
     }
 
-    @objc private func reset() {
+    @objc private func resetAll() {
         updating = true
-        exposureSlider.doubleValue = 0
-        shadowsSlider.doubleValue = 0
-        highlightsSlider.doubleValue = 0
+        for row in rows {
+            row.setValue(0)
+        }
         updating = false
-        setAdjustments(.identity)
         onChange?(.identity)
     }
 
+    private func updateExpandedUI() {
+        rowsStack.isHidden = !expanded
+        resetButton.isHidden = !expanded
+        heightConstraint.constant = expanded ? Self.expandedHeight : Self.headerHeight
+        headerButton.toolTip = expanded
+            ? L10n.t("收起调整", "Collapse adjustments")
+            : L10n.t("展开调整", "Expand adjustments")
+
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
+            .foregroundColor: NSColor.secondaryLabelColor
+        ]
+        headerButton.attributedTitle = NSAttributedString(
+            string: "\(expanded ? "▾" : "▸") \(L10n.t("调整", "Adjust"))",
+            attributes: attributes
+        )
+        headerButton.image = nil
+        headerButton.contentTintColor = .tertiaryLabelColor
+    }
+
+    private func rowValueChanged() {
+        guard !updating else { return }
+        onChange?(currentValue())
+    }
+
     private func currentValue() -> ImageAdjustments {
-        ImageAdjustments(
-            exposure: Float(exposureSlider.doubleValue),
-            shadows: Float(shadowsSlider.doubleValue),
-            highlights: Float(highlightsSlider.doubleValue)
-        ).clamped()
+        var value = ImageAdjustments.identity
+        for row in rows {
+            value[keyPath: row.kind.keyPath] = row.value
+        }
+        return value.clamped()
     }
 
-    private func updateLabels(_ value: ImageAdjustments) {
-        exposureValue.stringValue = String(format: "%+.1f EV", value.exposure)
-        shadowsValue.stringValue = "\(Int((value.shadows * 100).rounded()))%"
-        highlightsValue.stringValue = "\(Int((value.highlights * 100).rounded()))%"
+    private func installKeyMonitor() {
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self,
+                  self.expanded,
+                  let window = self.window,
+                  window.isKeyWindow,
+                  !self.isHiddenOrHasHiddenAncestor
+            else { return event }
+
+            let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
+            guard event.modifierFlags.intersection(blocked).isEmpty else { return event }
+            guard event.keyCode == 126 || event.keyCode == 125 else { return event }
+
+            let windowPoint = window.convertPoint(fromScreen: NSEvent.mouseLocation)
+            let point = self.convert(windowPoint, from: nil)
+            guard self.bounds.contains(point) else { return event }
+            guard let row = self.rows.first(where: {
+                $0.convert($0.bounds, to: self).contains(point)
+            }) else { return event }
+
+            row.adjust(
+                by: event.keyCode == 126 ? 1 : -1,
+                coarse: event.modifierFlags.contains(.shift)
+            )
+            return nil
+        }
+    }
+}
+
+private final class AdjustmentSlider: NSSlider {
+    var onDoubleClick: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2 {
+            onDoubleClick?()
+            return
+        }
+        super.mouseDown(with: event)
+    }
+}
+
+private final class AdjustmentRow: NSView {
+    enum Kind {
+        case exposure, contrast, highlights, shadows, whites, blacks
+
+        var title: String {
+            switch self {
+            case .exposure: return L10n.t("曝光", "Exposure")
+            case .contrast: return L10n.t("对比度", "Contrast")
+            case .highlights: return L10n.t("高光", "Highlights")
+            case .shadows: return L10n.t("阴影", "Shadows")
+            case .whites: return L10n.t("白点", "Whites")
+            case .blacks: return L10n.t("黑点", "Blacks")
+            }
+        }
+
+        var range: ClosedRange<Double> {
+            self == .exposure ? -3...3 : -1...1
+        }
+
+        var keyPath: WritableKeyPath<ImageAdjustments, Float> {
+            switch self {
+            case .exposure: return \.exposure
+            case .contrast: return \.contrast
+            case .highlights: return \.highlights
+            case .shadows: return \.shadows
+            case .whites: return \.whites
+            case .blacks: return \.blacks
+            }
+        }
+
+        var step: Double {
+            self == .exposure ? 0.1 : 0.01
+        }
+
+        var coarseStep: Double {
+            self == .exposure ? 1.0 : 0.1
+        }
+
+        var isExposure: Bool { self == .exposure }
     }
 
-    private func makeRow(title: String, slider: NSSlider, value: NSTextField) -> NSView {
-        let row = NSView()
-        row.translatesAutoresizingMaskIntoConstraints = false
-        let label = NSTextField(labelWithString: title)
-        label.font = .systemFont(ofSize: 10)
-        label.textColor = .secondaryLabelColor
-        label.translatesAutoresizingMaskIntoConstraints = false
+    let kind: Kind
+    var onValueChanged: (() -> Void)?
+    private let slider: AdjustmentSlider
+    private let valueLabel = NSTextField(labelWithString: "")
 
-        row.addSubview(label)
-        row.addSubview(slider)
-        row.addSubview(value)
+    init(kind: Kind) {
+        self.kind = kind
+        slider = AdjustmentSlider(
+            value: 0,
+            minValue: kind.range.lowerBound,
+            maxValue: kind.range.upperBound,
+            target: nil,
+            action: nil
+        )
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        toolTip = L10n.t(
+            "双击滑块重置此调整；鼠标悬停时用 ↑/↓ 调整（Shift 加速）",
+            "Double-click to reset; hover and use ↑/↓ to adjust (Shift for faster)"
+        )
+
+        let titleLabel = NSTextField(labelWithString: kind.title)
+        titleLabel.font = .systemFont(ofSize: 10)
+        titleLabel.textColor = .secondaryLabelColor
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        slider.isContinuous = true
+        slider.target = self
+        slider.action = #selector(sliderChanged)
+        slider.onDoubleClick = { [weak self] in
+            guard let self else { return }
+            self.setValue(0)
+            self.onValueChanged?()
+        }
+        slider.translatesAutoresizingMaskIntoConstraints = false
+
+        valueLabel.font = .monospacedDigitSystemFont(ofSize: 9.5, weight: .regular)
+        valueLabel.textColor = .secondaryLabelColor
+        valueLabel.alignment = .right
+        valueLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        addSubview(titleLabel)
+        addSubview(slider)
+        addSubview(valueLabel)
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: row.leadingAnchor),
-            label.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-            label.widthAnchor.constraint(equalToConstant: 44),
+            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
+            titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            titleLabel.widthAnchor.constraint(equalToConstant: 44),
 
-            slider.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 5),
-            slider.trailingAnchor.constraint(equalTo: value.leadingAnchor, constant: -5),
-            slider.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            slider.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 5),
+            slider.trailingAnchor.constraint(equalTo: valueLabel.leadingAnchor, constant: -5),
+            slider.centerYAnchor.constraint(equalTo: centerYAnchor),
 
-            value.trailingAnchor.constraint(equalTo: row.trailingAnchor),
-            value.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-            value.widthAnchor.constraint(equalToConstant: 48),
+            valueLabel.trailingAnchor.constraint(equalTo: trailingAnchor),
+            valueLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            valueLabel.widthAnchor.constraint(equalToConstant: 48),
 
-            row.heightAnchor.constraint(equalToConstant: 19)
+            heightAnchor.constraint(equalToConstant: 19)
         ])
-        return row
+        updateLabel()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) 未实现")
+    }
+
+    var value: Float { Float(slider.doubleValue) }
+
+    func setValue(_ value: Float) {
+        let clamped = min(max(Double(value), kind.range.lowerBound), kind.range.upperBound)
+        slider.doubleValue = clamped
+        updateLabel()
+    }
+
+    func adjust(by direction: Int, coarse: Bool) {
+        let delta = (coarse ? kind.coarseStep : kind.step) * Double(direction)
+        let next = min(max(slider.doubleValue + delta, kind.range.lowerBound), kind.range.upperBound)
+        slider.doubleValue = next
+        updateLabel()
+        onValueChanged?()
+    }
+
+    @objc private func sliderChanged() {
+        updateLabel()
+        onValueChanged?()
+    }
+
+    private func updateLabel() {
+        if kind.isExposure {
+            valueLabel.stringValue = String(format: "%+.1f EV", slider.doubleValue)
+        } else {
+            valueLabel.stringValue = "\(Int((slider.doubleValue * 100).rounded()))%"
+        }
     }
 }
