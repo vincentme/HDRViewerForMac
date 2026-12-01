@@ -13,6 +13,12 @@ final class ImageViewController: NSViewController {
         font: .systemFont(ofSize: 13),
         color: NSColor.white.withAlphaComponent(0.8)
     )
+    private let retryButton = NSButton(
+        title: L10n.t("重试", "Retry"),
+        target: nil,
+        action: nil
+    )
+    private var retryAction: (() -> Void)?
 
     private var renderer: ImageRenderer?
     private var lastMetadata: ImageMetadata?
@@ -134,6 +140,15 @@ final class ImageViewController: NSViewController {
         // 图像区背景恒为黑色，提示文字必须固定为浅色，否则在空状态下不可见。
         view.addSubview(messageLabel)
 
+        retryButton.isBordered = true
+        retryButton.bezelStyle = .rounded
+        retryButton.controlSize = .small
+        retryButton.target = self
+        retryButton.action = #selector(retryDecode)
+        retryButton.isHidden = true
+        retryButton.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(retryButton)
+
         NSLayoutConstraint.activate([
             metalView.topAnchor.constraint(equalTo: view.topAnchor),
             metalView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -155,7 +170,10 @@ final class ImageViewController: NSViewController {
 
             messageLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             messageLabel.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            messageLabel.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -80)
+            messageLabel.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -80),
+
+            retryButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            retryButton.topAnchor.constraint(equalTo: messageLabel.bottomAnchor, constant: 12)
         ])
 
         let playbackBottom = playbackBar.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16)
@@ -478,6 +496,8 @@ final class ImageViewController: NSViewController {
         previewView.isHidden = true
         previewView.image = nil
         messageLabel.isHidden = true
+        retryButton.isHidden = true
+        retryAction = nil
         hud.update(fileName: fileName, metadata: loaded.metadata)
         lastMetadata = loaded.metadata
         lastImage = loaded.image
@@ -811,11 +831,13 @@ final class ImageViewController: NSViewController {
         setPlaybackBarVisible(false)
         messageLabel.isHidden = false
         messageLabel.text = L10n.decoding(fileName)
+        retryButton.isHidden = true
+        retryAction = nil
         updateMessageColor()
         hud.isHidden = true
     }
 
-    func showMessage(_ text: String) {
+    func showMessage(_ text: String, retry: (() -> Void)? = nil) {
         stopPlayback()
         frameProvider = nil
         setPlaybackBarVisible(false)
@@ -823,6 +845,8 @@ final class ImageViewController: NSViewController {
         previewView.image = nil
         messageLabel.isHidden = false
         messageLabel.text = text
+        retryAction = retry
+        retryButton.isHidden = retry == nil
         updateMessageColor()
         hud.isHidden = true
         hud.setContentHeadroomOverride(nil)
@@ -838,6 +862,10 @@ final class ImageViewController: NSViewController {
         notifyStats()
     }
 
+    @objc private func retryDecode() {
+        retryAction?()
+    }
+
     func clear() {
         stopPlayback()
         frameProvider = nil
@@ -846,6 +874,8 @@ final class ImageViewController: NSViewController {
         previewView.image = nil
         messageLabel.isHidden = false
         messageLabel.text = L10n.t("选择一张图像", "Select an image")
+        retryButton.isHidden = true
+        retryAction = nil
         updateMessageColor()
         hud.isHidden = true
         hud.setContentHeadroomOverride(nil)

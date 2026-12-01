@@ -363,10 +363,15 @@ final class MainViewController: NSViewController {
             self.sdrToHDR.clear()
             self.currentLoadedImage = nil
             self.metadataPanel.clear()
-            self.imageViewController.showMessage(L10n.t(
-                "无法解码 \(item.displayPath)：\(error.localizedDescription)",
-                "Could not decode \(item.displayPath): \(error.localizedDescription)"
-            ))
+            self.imageViewController.showMessage(
+                L10n.t(
+                    "无法解码 \(item.displayPath)：\(error.localizedDescription)",
+                    "Could not decode \(item.displayPath): \(error.localizedDescription)"
+                ),
+                retry: { [weak self] in
+                    self?.decode.reloadCurrent()
+                }
+            )
         }
         decode.onLoading = { [weak self] item in
             self?.imageViewController.showLoading(fileName: item.displayPath)
