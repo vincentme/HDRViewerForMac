@@ -33,6 +33,11 @@ struct SDRToHDRGainMap {
 /// 模型固定为 2048×2048 float32；实际 SDR 内容按长边 1/2 缩小后放在
 /// 输入左上角，多余区域用边缘复制填充。输出裁回内容尺寸，再交给 Metal。
 final class SDRToHDRInference {
+    enum Priority {
+        case user
+        case prefetch
+    }
+
     static let qmax: Float = log2(1015.0 / 203.0)
     static let inputDimension = 2048
     static let conditionDimension = 256
@@ -40,9 +45,13 @@ final class SDRToHDRInference {
     private let model: MLModel?
     private let ciContext: CIContext
     private let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
-    private let queue = DispatchQueue(
-        label: "com.yunlu.HDRViewer.sdr2hdr",
+    private let userQueue = DispatchQueue(
+        label: "com.yunlu.HDRViewer.sdr2hdr.user",
         qos: .userInitiated
+    )
+    private let prefetchQueue = DispatchQueue(
+        label: "com.yunlu.HDRViewer.sdr2hdr.prefetch",
+        qos: .utility
     )
 
     init() {
@@ -76,6 +85,7 @@ final class SDRToHDRInference {
     func infer(
         image: CIImage,
         orientation: CGImagePropertyOrientation,
+        priority: Priority = .user,
         completion: @escaping (Result<SDRToHDRGainMap, Error>) -> Void
     ) {
         guard let model else {
@@ -83,6 +93,7 @@ final class SDRToHDRInference {
             return
         }
 
+        let queue = priority == .user ? userQueue : prefetchQueue
         queue.async { [ciContext] in
             do {
                 let result = try Self.run(

@@ -100,19 +100,26 @@ enum ViewPreferences {
         set { defaults.set(newValue.rawValue, forKey: viewModeKey) }
     }
 
-    /// SDR→HDR 默认关闭；只对 SDR 静态图生效。
+    /// SDR→HDR 是全局开关，默认开启；只对 SDR 静态图生效。
     static var sdrToHDREnabled: Bool {
-        get { defaults.object(forKey: sdrToHDREnabledKey) as? Bool ?? false }
+        get {
+            guard defaults.object(forKey: sdrToHDREnabledKey) != nil else { return true }
+            return defaults.bool(forKey: sdrToHDREnabledKey)
+        }
         set { defaults.set(newValue, forKey: sdrToHDREnabledKey) }
     }
 
-    /// GMNet 强度 0...1；0 严格回退 SDR。
+    /// GMNet 强度：11 档（0%、10%…100%），默认 50%；0 严格回退 SDR。
     static var sdrToHDRStrength: Float {
         get {
-            guard defaults.object(forKey: sdrToHDRStrengthKey) != nil else { return 1 }
-            return min(max(defaults.float(forKey: sdrToHDRStrengthKey), 0), 1)
+            guard defaults.object(forKey: sdrToHDRStrengthKey) != nil else { return 0.5 }
+            return quantizedSDRToHDRStrength(defaults.float(forKey: sdrToHDRStrengthKey))
         }
-        set { defaults.set(min(max(newValue, 0), 1), forKey: sdrToHDRStrengthKey) }
+        set { defaults.set(quantizedSDRToHDRStrength(newValue), forKey: sdrToHDRStrengthKey) }
+    }
+
+    static func quantizedSDRToHDRStrength(_ value: Float) -> Float {
+        min(max((value * 10).rounded() / 10, 0), 1)
     }
 
     private static var defaults: UserDefaults { .standard }

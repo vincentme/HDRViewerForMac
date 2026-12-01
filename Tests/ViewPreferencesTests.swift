@@ -39,4 +39,30 @@ final class ViewPreferencesTests: XCTestCase {
         UserDefaults.standard.set(99, forKey: viewModeKey)
         XCTAssertEqual(ViewPreferences.viewMode, .loupe)
     }
+
+    func testSDRToHDRDefaultsAndQuantization() {
+        let enabledKey = "HDRViewer.SDRToHDREnabled"
+        let strengthKey = "HDRViewer.SDRToHDRStrength"
+        let oldEnabled = UserDefaults.standard.object(forKey: enabledKey)
+        let oldStrength = UserDefaults.standard.object(forKey: strengthKey)
+        defer {
+            for (key, value) in [(enabledKey, oldEnabled), (strengthKey, oldStrength)] {
+                if let value {
+                    UserDefaults.standard.set(value, forKey: key)
+                } else {
+                    UserDefaults.standard.removeObject(forKey: key)
+                }
+            }
+        }
+
+        UserDefaults.standard.removeObject(forKey: enabledKey)
+        UserDefaults.standard.removeObject(forKey: strengthKey)
+        XCTAssertTrue(ViewPreferences.sdrToHDREnabled, "全局开关默认开启")
+        XCTAssertEqual(ViewPreferences.sdrToHDRStrength, 0.5, "强度默认 50%")
+
+        ViewPreferences.sdrToHDRStrength = 0.37
+        XCTAssertEqual(ViewPreferences.sdrToHDRStrength, 0.4, "强度应吸附到 10% 档位")
+        ViewPreferences.sdrToHDRStrength = 1.0
+        XCTAssertEqual(ViewPreferences.sdrToHDRStrength, 1.0)
+    }
 }

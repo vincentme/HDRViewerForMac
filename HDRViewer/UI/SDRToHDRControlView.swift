@@ -42,8 +42,11 @@ final class SDRToHDRControlView: NSView {
         slider.target = self
         slider.action = #selector(strengthChanged)
         slider.isContinuous = true
+        slider.numberOfTickMarks = 11
+        slider.allowsTickMarkValuesOnly = true
+        slider.tickMarkPosition = .below
         slider.translatesAutoresizingMaskIntoConstraints = false
-        slider.toolTip = L10n.t("调节 GMNet 高光强度", "Adjust GMNet highlight strength")
+        slider.toolTip = L10n.t("调节 GMNet 高光强度（10% 一档）", "Adjust GMNet strength in 10% steps")
 
         for label in [lowLabel, highLabel] {
             label.font = .monospacedDigitSystemFont(ofSize: 9, weight: .regular)
@@ -81,7 +84,7 @@ final class SDRToHDRControlView: NSView {
         ])
 
         setAvailable(false)
-        setStrength(1)
+        setStrength(ViewPreferences.sdrToHDRStrength)
         setStatus(nil)
     }
 
@@ -106,7 +109,7 @@ final class SDRToHDRControlView: NSView {
     }
 
     func setStrength(_ strength: Float) {
-        let value = Double(min(max(strength, 0), 1))
+        let value = Double(ViewPreferences.quantizedSDRToHDRStrength(strength))
         updating = true
         slider.doubleValue = value
         strengthLabel.stringValue = L10n.t(
@@ -130,7 +133,8 @@ final class SDRToHDRControlView: NSView {
 
     @objc private func strengthChanged() {
         guard !updating else { return }
-        setStrength(Float(slider.doubleValue))
-        onStrengthChanged?(Float(slider.doubleValue))
+        let value = ViewPreferences.quantizedSDRToHDRStrength(Float(slider.doubleValue))
+        setStrength(value)
+        onStrengthChanged?(value)
     }
 }

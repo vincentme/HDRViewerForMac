@@ -35,6 +35,7 @@ final class SDRToHDRController {
     private var enabled = ViewPreferences.sdrToHDREnabled
     private(set) var strength = ViewPreferences.sdrToHDRStrength
     private(set) var state: SDRToHDRState = .idle
+    private var prefetchInFlight: Set<String> = []
 
     private final class GainMapBox {
         let gainMap: SDRToHDRGainMap
@@ -139,8 +140,46 @@ final class SDRToHDRController {
     }
 
     func setStrength(_ strength: Float) {
-        self.strength = min(max(strength, 0), 1)
+        self.strength = ViewPreferences.quantizedSDRToHDRStrength(strength)
         ViewPreferences.sdrToHDRStrength = self.strength
+    }
+
+    /// 全局开关开启时，为已预取的邻图后台生成 gain map；不改变当前画面。
+    /// 预取使用独立低优先级队列，避免阻塞用户切到的当前图。
+    func prefetch(loaded: LoadedImage, item: ImageItem) {
+        guard enabled,
+              inference.isAvailable,
+              Self.supports(loaded),
+              currentItem?.isSameFile(as: item) != true
+        else { return }
+
+        let key = Self.cacheKey(for: item, loaded: loaded)
+        let keyString = key as String
+        guard cache.object(forKey: key) == nil, !prefetchInFlight.contains(keyString) else {
+            return
+        }
+        prefetchInFlight.insert(keyString)
+
+        inference.infer(
+            image: loaded.image,
+            orientation: loaded.metadata.orientation,
+            priority: .prefetch
+        ) { [weak self] result in
+            guard let self else { return }
+            self.prefetchInFlight.remove(keyString)
+            guard self.enabled else { return }
+
+            switch result {
+            case .success(let gainMap):
+                self.cache.setObject(
+                    GainMapBox(gainMap),
+                    forKey: key,
+                    cost: gainMap.data.count
+                )
+            case .failure(let error):
+                NSLog("[HDRViewer] GMNet prefetch failed: \(error.localizedDescription)")
+            }
+        }
     }
 
     func clear() {

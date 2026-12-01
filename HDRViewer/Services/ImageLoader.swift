@@ -9,6 +9,9 @@ final class ImageLoader {
     private let cache = DecodedImageCache()
     private let scheduler = DecodeScheduler()
 
+    /// 预取解码完成（主线程）；上层可据此后台生成 SDR→HDR gain map。
+    var onPrefetched: ((ImageItem, LoadedImage) -> Void)?
+
     init() {
         scheduler.onDecoded = { [weak self] loaded, item, key, isUser in
             guard let self else { return }
@@ -24,6 +27,7 @@ final class ImageLoader {
                 NSLog("[HDRViewer] loaded \(item.displayPath)")
             } else {
                 NSLog("[HDRViewer] prefetched \(item.displayPath)")
+                self.onPrefetched?(item, loaded)
             }
         }
         scheduler.onFailure = { item, error in
@@ -157,9 +161,12 @@ final class ImageLoader {
                 ? Self.previewCacheKey(for: item)
                 : Self.cacheKey(for: item)
 
-            // 已在槽位里：刷新 LRU，避免被这次新插入的图挤掉。
-            if cache.touchLarge(key: key) { continue }
-            guard !cache.contains(key: key) else { continue }
+            // 已在槽位里：刷新 LRU，并把已解码结果交给 SDR→HDR 预取。
+            // 用户可能在图片已经缓存后才打开全局开关，这条路径保证不会漏生成。
+            if let cached = cache.immediateImage(for: key) {
+                onPrefetched?(item, cached)
+                continue
+            }
 
             // 预取大图时只预取低分辨率代理，避免把整张 48MP 图提前压进缓存。
             let estimatedBytes = Self.estimatedDecodedBytes(

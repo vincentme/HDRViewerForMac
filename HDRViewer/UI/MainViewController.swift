@@ -279,6 +279,9 @@ final class MainViewController: NSViewController {
         sdrToHDR.onStateChange = { [weak self] _ in
             self?.updateSDRToHDRControl()
         }
+        decode.onPrefetched = { [weak self] item, loaded in
+            self?.sdrToHDR.prefetch(loaded: loaded, item: item)
+        }
         decode.onDisplay = { [weak self] item, loaded, isPreview in
             guard let self else { return }
             let isUpgrade = !isPreview
@@ -1125,6 +1128,11 @@ final class MainViewController: NSViewController {
 
     private func setSDRToHDREnabled(_ enabled: Bool) {
         sdrToHDR.setEnabled(enabled)
+        if enabled {
+            // 已经解码到内存的邻图不会再走 ImageLoader 的预取完成回调，
+            // 这里主动触发一次，让它们也补上 SDR→HDR gain map。
+            decode.prefetchNeighbors()
+        }
         updateSDRToHDRControl()
     }
 

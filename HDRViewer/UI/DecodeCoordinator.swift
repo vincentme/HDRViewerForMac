@@ -11,6 +11,8 @@ final class DecodeCoordinator {
     var onFailure: ((ImageItem, Error) -> Void)?
     var onLoading: ((ImageItem) -> Void)?
     var onPreview: ((NSImage?) -> Void)?
+    /// 邻图预取解码完成（主线程）；交给 SDR→HDR 控制器后台生成。
+    var onPrefetched: ((ImageItem, LoadedImage) -> Void)?
 
     private let loader: ImageLoader
     private let previewProvider: PreviewProvider
@@ -33,6 +35,9 @@ final class DecodeCoordinator {
     ) {
         self.loader = loader
         self.previewProvider = previewProvider
+        loader.onPrefetched = { [weak self] item, loaded in
+            self?.onPrefetched?(item, loaded)
+        }
     }
 
     /// 选中一张图并开始加载；调用方负责视图选中与底图。
@@ -72,6 +77,13 @@ final class DecodeCoordinator {
 
     func cancelPrefetch() {
         loader.cancelPrefetch()
+    }
+
+    /// 全局 SDR→HDR 开关从关变开时，用当前方向重新跑邻图预取；
+    /// 已解码的邻图会通过 onPrefetched 触发后台 gain map。
+    func prefetchNeighbors() {
+        guard let item = currentItem else { return }
+        prefetchAround(item)
     }
 
     func applyMemoryBudget() {
