@@ -35,6 +35,9 @@ final class SDRToHDRController {
     private var enabled = ViewPreferences.sdrToHDREnabled
     private(set) var strength = ViewPreferences.sdrToHDRStrength
     private(set) var state: SDRToHDRState = .idle
+    /// 当前图片最近一次 GMNet 推理耗时；缓存命中为 0。
+    private(set) var lastInferenceDuration: TimeInterval?
+    private(set) var lastInferenceWasCacheHit = false
     private var prefetchInFlight: Set<String> = []
     private var prefetchGeneration: UInt64 = 0
 
@@ -63,6 +66,10 @@ final class SDRToHDRController {
 
     func prepare(loaded: LoadedImage, item: ImageItem) {
         currentLoaded = loaded
+        if currentItem?.isSameFile(as: item) != true {
+            lastInferenceDuration = nil
+            lastInferenceWasCacheHit = false
+        }
         // 同一张图从代理升级到全尺寸时不需要重跑网络；已有的 gain map 仍适用。
         if enabled,
            state == .processing,
@@ -92,6 +99,8 @@ final class SDRToHDRController {
         let key = Self.cacheKey(for: item, loaded: loaded)
         if let cached = cache.object(forKey: key) {
             NSLog("[HDRViewer] GMNet cache hit \(item.displayPath)")
+            lastInferenceDuration = 0
+            lastInferenceWasCacheHit = true
             state = .ready
             onGainMap?(cached.gainMap)
             onStateChange?(state)
@@ -99,15 +108,19 @@ final class SDRToHDRController {
         }
         NSLog("[HDRViewer] GMNet cache miss \(item.displayPath)")
 
+        lastInferenceDuration = nil
+        lastInferenceWasCacheHit = false
         state = .processing
         onClear?()
         onStateChange?(state)
 
+        let startedAt = CFAbsoluteTimeGetCurrent()
         inference.infer(
             image: loaded.image,
             orientation: loaded.metadata.orientation
         ) { [weak self] result in
             guard let self else { return }
+            let elapsed = CFAbsoluteTimeGetCurrent() - startedAt
             switch result {
             case .success(let gainMap):
                 // 即使用户已经切走，结果仍然是这张图的合法 gain map；
@@ -121,6 +134,7 @@ final class SDRToHDRController {
                       self.currentItem?.isSameFile(as: item) == true else {
                     return
                 }
+                self.lastInferenceDuration = elapsed
                 self.state = .ready
                 self.onGainMap?(gainMap)
                 self.onStateChange?(self.state)
@@ -129,6 +143,7 @@ final class SDRToHDRController {
                       self.currentItem?.isSameFile(as: item) == true else {
                     return
                 }
+                self.lastInferenceDuration = elapsed
                 let message = error.localizedDescription
                 self.state = .failed(message)
                 NSLog("[HDRViewer] GMNet failed: \(message)")
@@ -149,6 +164,8 @@ final class SDRToHDRController {
             // 关闭开关只停用显示，不丢缓存；再次打开时直接复用已有的 gain map。
             // 用户要释放这部分内存时使用「设置 → 预取与内存压力 → 清理 SDR→HDR 缓存」。
             cancelPrefetch()
+            lastInferenceDuration = nil
+            lastInferenceWasCacheHit = false
             state = Self.supports(currentLoaded) && inference.isAvailable ? .idle : .unavailable
             onClear?()
             onStateChange?(state)
@@ -218,6 +235,8 @@ final class SDRToHDRController {
         cancelPrefetch(trimCache: true)
         currentItem = nil
         currentLoaded = nil
+        lastInferenceDuration = nil
+        lastInferenceWasCacheHit = false
         state = .idle
         onClear?()
         onStateChange?(state)

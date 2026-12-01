@@ -260,15 +260,15 @@ final class MainViewController: NSViewController {
         imageViewController.onDoubleClickImage = { [weak self] in
             self?.toggleFitActual(persist: true)
         }
-        imageViewController.onContextMenu = { [weak self] event in
-            guard let self, let item = self.currentImage else { return }
-            self.showImageContextMenu(for: item, event: event)
+        imageViewController.onContextMenu = { [weak self] _ in
+            guard let self, let item = self.currentImage else { return nil }
+            return self.imageContextMenu(for: item)
         }
-        filmstripViewController.onContextMenu = { [weak self] item, event in
-            self?.showImageContextMenu(for: item, event: event)
+        filmstripViewController.onContextMenu = { [weak self] item, _ in
+            self?.imageContextMenu(for: item)
         }
-        gridViewController.onContextMenu = { [weak self] item, event in
-            self?.showImageContextMenu(for: item, event: event)
+        gridViewController.onContextMenu = { [weak self] item, _ in
+            self?.imageContextMenu(for: item)
         }
         metadataPanel.onSDRToHDRToggle = { [weak self] enabled in
             self?.setSDRToHDREnabled(enabled)
@@ -1160,7 +1160,7 @@ final class MainViewController: NSViewController {
 
     // MARK: - 文件右键菜单 / 保存
 
-    private func showImageContextMenu(for item: ImageItem, event: NSEvent) {
+    private func imageContextMenu(for item: ImageItem) -> NSMenu {
         let menu = NSMenu()
         if viewMode == .grid {
             menu.addItem(contextItem(
@@ -1199,9 +1199,7 @@ final class MainViewController: NSViewController {
             action: #selector(deleteImage(_:)),
             item: item
         ))
-
-        let point = view.convert(event.locationInWindow, from: nil)
-        menu.popUp(positioning: nil, at: point, in: view)
+        return menu
     }
 
     private func contextItem(title: String, action: Selector, item: ImageItem) -> NSMenuItem {
@@ -1416,6 +1414,28 @@ final class MainViewController: NSViewController {
             strength: sdrToHDR.strength,
             status: status
         )
+
+        let percent = Int((sdrToHDR.strength * 100).rounded())
+        let debugInfo: String
+        switch sdrToHDR.state {
+        case .ready:
+            if sdrToHDR.lastInferenceWasCacheHit {
+                debugInfo = "SDR→HDR  \(percent)%  ·  \(L10n.t("缓存命中", "cache hit"))"
+            } else if let duration = sdrToHDR.lastInferenceDuration {
+                debugInfo = String(format: "SDR→HDR  %.2fs  ·  %d%%  ·  GMNet", duration, percent)
+            } else {
+                debugInfo = "SDR→HDR  \(percent)%  ·  \(L10n.t("就绪", "ready"))"
+            }
+        case .processing:
+            debugInfo = "SDR→HDR  \(L10n.t("生成中", "processing"))  ·  \(percent)%"
+        case .failed:
+            debugInfo = "SDR→HDR  \(L10n.t("失败", "failed"))  ·  \(percent)%"
+        case .unavailable:
+            debugInfo = "SDR→HDR  \(L10n.t("当前图片不支持", "unavailable"))"
+        case .idle:
+            debugInfo = "SDR→HDR  \(L10n.t("关闭", "off"))"
+        }
+        imageViewController.setSDRToHDRDebugInfo(debugInfo)
     }
 
     /// 清空当前图像，并作废在途解码、预览和底图回调。

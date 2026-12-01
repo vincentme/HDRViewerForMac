@@ -329,7 +329,7 @@ private final class FilmstripItem: ThumbnailBrowserItem {
 
 private final class FilmstripItemView: NSView {
     var onAppearanceChange: (() -> Void)?
-    var onContextMenu: ((NSEvent) -> Void)?
+    var onContextMenu: ((NSEvent) -> NSMenu?)?
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -338,6 +338,5 @@ private final class FilmstripItemView: NSView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         onContextMenu?(event)
-        return nil
     }
 }

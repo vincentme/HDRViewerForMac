@@ -381,11 +381,10 @@ private final class GridItem: ThumbnailBrowserItem {
 }
 
 private final class GridCellView: NSView {
-    var onContextMenu: ((NSEvent) -> Void)?
+    var onContextMenu: ((NSEvent) -> NSMenu?)?
 
     override func menu(for event: NSEvent) -> NSMenu? {
         onContextMenu?(event)
-        return nil
     }
 
     private var selected = false

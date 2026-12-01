@@ -153,7 +153,8 @@ final class ImageAdjustmentsControlView: NSView {
                   self.expanded,
                   let window = self.window,
                   window.isKeyWindow,
-                  !self.isHiddenOrHasHiddenAncestor
+                  !self.isHiddenOrHasHiddenAncestor,
+                  !(window.firstResponder is NSTextView)
             else { return event }
 
             let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
@@ -176,19 +177,7 @@ final class ImageAdjustmentsControlView: NSView {
     }
 }
 
-private final class AdjustmentSlider: NSSlider {
-    var onDoubleClick: (() -> Void)?
-
-    override func mouseDown(with event: NSEvent) {
-        if event.clickCount == 2 {
-            onDoubleClick?()
-            return
-        }
-        super.mouseDown(with: event)
-    }
-}
-
-private final class AdjustmentRow: NSView {
+private final class AdjustmentRow: NSView, NSTextFieldDelegate {
     enum Kind {
         case exposure, contrast, highlights, shadows, whites, blacks
 
@@ -231,12 +220,12 @@ private final class AdjustmentRow: NSView {
 
     let kind: Kind
     var onValueChanged: (() -> Void)?
-    private let slider: AdjustmentSlider
-    private let valueLabel = NSTextField(labelWithString: "")
+    private let slider: NSSlider
+    private let valueField = NSTextField(string: "")
 
     init(kind: Kind) {
         self.kind = kind
-        slider = AdjustmentSlider(
+        slider = NSSlider(
             value: 0,
             minValue: kind.range.lowerBound,
             maxValue: kind.range.upperBound,
@@ -246,45 +235,56 @@ private final class AdjustmentRow: NSView {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         toolTip = L10n.t(
-            "双击滑块重置此调整；鼠标悬停时用 ↑/↓ 调整（Shift 加速）",
-            "Double-click to reset; hover and use ↑/↓ to adjust (Shift for faster)"
+            "双击左侧名称重置；右侧数值可直接输入；悬停时用 ↑/↓ 调整（Shift 加速）",
+            "Double-click the name to reset; type the value; hover and use ↑/↓ to adjust (Shift for faster)"
         )
 
         let titleLabel = NSTextField(labelWithString: kind.title)
         titleLabel.font = .systemFont(ofSize: 10)
         titleLabel.textColor = .secondaryLabelColor
+        titleLabel.isSelectable = false
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        let resetClick = NSClickGestureRecognizer(target: self, action: #selector(resetFromTitle))
+        resetClick.numberOfClicksRequired = 2
+        titleLabel.addGestureRecognizer(resetClick)
 
         slider.isContinuous = true
         slider.target = self
         slider.action = #selector(sliderChanged)
-        slider.onDoubleClick = { [weak self] in
-            guard let self else { return }
-            self.setValue(0)
-            self.onValueChanged?()
-        }
         slider.translatesAutoresizingMaskIntoConstraints = false
 
-        valueLabel.font = .monospacedDigitSystemFont(ofSize: 9.5, weight: .regular)
-        valueLabel.textColor = .secondaryLabelColor
-        valueLabel.alignment = .right
-        valueLabel.translatesAutoresizingMaskIntoConstraints = false
+        valueField.font = .monospacedDigitSystemFont(ofSize: 9.5, weight: .regular)
+        valueField.textColor = .secondaryLabelColor
+        valueField.alignment = .right
+        valueField.isEditable = true
+        valueField.isSelectable = true
+        valueField.isBordered = false
+        valueField.isBezeled = false
+        valueField.drawsBackground = false
+        valueField.focusRingType = .none
+        valueField.usesSingleLineMode = true
+        valueField.controlSize = .small
+        valueField.delegate = self
+        valueField.target = self
+        valueField.action = #selector(commitValue)
+        valueField.translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(titleLabel)
         addSubview(slider)
-        addSubview(valueLabel)
+        addSubview(valueField)
         NSLayoutConstraint.activate([
             titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
             titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
             titleLabel.widthAnchor.constraint(equalToConstant: 44),
 
             slider.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 5),
-            slider.trailingAnchor.constraint(equalTo: valueLabel.leadingAnchor, constant: -5),
+            slider.trailingAnchor.constraint(equalTo: valueField.leadingAnchor, constant: -5),
             slider.centerYAnchor.constraint(equalTo: centerYAnchor),
 
-            valueLabel.trailingAnchor.constraint(equalTo: trailingAnchor),
-            valueLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-            valueLabel.widthAnchor.constraint(equalToConstant: 48),
+            valueField.trailingAnchor.constraint(equalTo: trailingAnchor),
+            valueField.centerYAnchor.constraint(equalTo: centerYAnchor),
+            valueField.widthAnchor.constraint(equalToConstant: 52),
+            valueField.heightAnchor.constraint(equalToConstant: 17),
 
             heightAnchor.constraint(equalToConstant: 19)
         ])
@@ -317,11 +317,46 @@ private final class AdjustmentRow: NSView {
         onValueChanged?()
     }
 
+    @objc private func resetFromTitle() {
+        let previous = slider.doubleValue
+        setValue(0)
+        if abs(previous) > 1e-6 {
+            onValueChanged?()
+        }
+    }
+
+    @objc private func commitValue() {
+        let cleaned = valueField.stringValue
+            .replacingOccurrences(of: "%", with: "")
+            .replacingOccurrences(of: "EV", with: "")
+            .replacingOccurrences(of: ",", with: ".")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let number = Double(cleaned) else {
+            updateLabel()
+            return
+        }
+        let previous = slider.doubleValue
+        setValue(Float(kind.isExposure ? number : number / 100))
+        if abs(slider.doubleValue - previous) > 1e-6 {
+            onValueChanged?()
+        } else {
+            updateLabel()
+        }
+    }
+
+    func controlTextDidBeginEditing(_ obj: Notification) {
+        (valueField.currentEditor() as? NSTextView)?.selectAll(nil)
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) {
+        commitValue()
+    }
+
     private func updateLabel() {
         if kind.isExposure {
-            valueLabel.stringValue = String(format: "%+.1f EV", slider.doubleValue)
+            valueField.stringValue = String(format: "%+.1f EV", slider.doubleValue)
         } else {
-            valueLabel.stringValue = "\(Int((slider.doubleValue * 100).rounded()))%"
+            valueField.stringValue = "\(Int((slider.doubleValue * 100).rounded()))%"
         }
     }
 }

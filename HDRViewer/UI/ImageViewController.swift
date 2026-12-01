@@ -36,7 +36,7 @@ final class ImageViewController: NSViewController {
         metalView.needsDisplay = true
     }
 
-    var onContextMenu: ((NSEvent) -> Void)?
+    var onContextMenu: ((NSEvent) -> NSMenu?)?
     var hasSDRToHDRGainMap: Bool { sdrToHDRGainMap != nil }
     var isHDRSource: Bool { max(lastMetadata?.contentHeadroom ?? 1, 1) > 1.01 }
 
@@ -70,6 +70,8 @@ final class ImageViewController: NSViewController {
     private var displayHeadroom: Float = 1
     private var potentialHeadroom: Float = 1
     private var histogramToken: UInt64 = 0
+    private var histogramBase: HistogramBase?
+    private var histogramWorkItem: DispatchWorkItem?
     private let histogramQueue = DispatchQueue(label: "com.yunlu.HDRViewer.histogram", qos: .userInitiated)
     private let histogramColorSpace = CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020)
     private lazy var histogramContext: CIContext? = {
@@ -290,8 +292,14 @@ final class ImageViewController: NSViewController {
         onInspectorStatsChanged?(currentHistogram, stats)
     }
 
+    private struct HistogramBase {
+        let width: Int
+        let height: Int
+        let pixels: [Float]
+    }
+
     /// 异步算一张小图的 log 亮度直方图；换图时用 token 丢弃旧结果。
-    /// 传入 gain map 时计算的是 SDR→HDR 后的分布，而不是原始 SDR。
+    /// 调整 slider 只重算 bin，不重复渲染 CIImage；高频拖动只保留最后一帧。
     private func scheduleHistogram(
         for image: CIImage,
         orientation: CGImagePropertyOrientation,
@@ -302,38 +310,52 @@ final class ImageViewController: NSViewController {
     ) {
         histogramToken &+= 1
         let token = histogramToken
-        histogramQueue.async { [weak self] in
+        histogramWorkItem?.cancel()
+
+        let cachedBase = histogramBase
+        let workItem = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            let histogram = self.makeHistogram(
-                from: image,
-                orientation: orientation,
+            let base: HistogramBase
+            if let cachedBase {
+                base = cachedBase
+            } else if let rendered = self.renderHistogramBase(from: image, orientation: orientation) {
+                base = rendered
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.histogramToken == token else { return }
+                    self.histogramBase = rendered
+                }
+            } else {
+                return
+            }
+
+            guard let histogram = self.makeHistogram(
+                from: base,
                 contentHeadroom: contentHeadroom,
                 gainMap: gainMap,
                 strength: strength,
                 adjustments: adjustments
-            )
-            DispatchQueue.main.async {
-                guard self.histogramToken == token else { return }
+            ) else { return }
+
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.histogramToken == token else { return }
                 self.currentHistogram = histogram
                 self.notifyStats()
             }
         }
+        histogramWorkItem = workItem
+        histogramQueue.asyncAfter(deadline: .now() + 0.03, execute: workItem)
     }
 
-    private func makeHistogram(
+    private func renderHistogramBase(
         from image: CIImage,
-        orientation: CGImagePropertyOrientation,
-        contentHeadroom: Float,
-        gainMap: SDRToHDRGainMap?,
-        strength: Float,
-        adjustments: ImageAdjustments
-    ) -> ImageHistogram? {
+        orientation: CGImagePropertyOrientation
+    ) -> HistogramBase? {
         guard let context = histogramContext, let colorSpace = histogramColorSpace else { return nil }
         let oriented = image.oriented(forExifOrientation: Int32(orientation.rawValue))
         let extent = oriented.extent
         guard extent.width > 0, extent.height > 0 else { return nil }
 
-        let maxDimension: CGFloat = 192
+        let maxDimension: CGFloat = 128
         let scale = min(1, maxDimension / max(extent.width, extent.height))
         let width = max(1, Int((extent.width * scale).rounded()))
         let height = max(1, Int((extent.height * scale).rounded()))
@@ -356,6 +378,20 @@ final class ImageViewController: NSViewController {
                 colorSpace: colorSpace
             )
         }
+        return HistogramBase(width: width, height: height, pixels: pixels)
+    }
+
+    private func makeHistogram(
+        from base: HistogramBase,
+        contentHeadroom: Float,
+        gainMap: SDRToHDRGainMap?,
+        strength: Float,
+        adjustments: ImageAdjustments
+    ) -> ImageHistogram? {
+        let width = base.width
+        let height = base.height
+        let pixels = base.pixels
+        guard width > 0, height > 0 else { return nil }
 
         let minEV: Float = -8
         let maxEV = max(Float(4), log2(max(contentHeadroom, 1)) + 0.5)
@@ -451,6 +487,9 @@ final class ImageViewController: NSViewController {
         if resetAdjustments {
             adjustments = .identity
         }
+        histogramToken &+= 1
+        histogramWorkItem?.cancel()
+        histogramBase = nil
         currentHistogram = nil
         _ = refreshContentHeadroom()
         updateHeadroom()
@@ -480,7 +519,6 @@ final class ImageViewController: NSViewController {
             strength: sdrToHDRStrength
         )
         _ = refreshContentHeadroom()
-        currentHistogram = nil
         scheduleCurrentHistogram()
         notifyStats()
         metalView.setNeedsDisplay(metalView.bounds)
@@ -491,7 +529,6 @@ final class ImageViewController: NSViewController {
         sdrToHDRStrength = ViewPreferences.quantizedSDRToHDRStrength(strength)
         renderer?.setSDRToHDRStrength(sdrToHDRStrength, qmax: gainMap.qmax)
         _ = refreshContentHeadroom()
-        currentHistogram = nil
         scheduleCurrentHistogram()
         notifyStats()
         metalView.setNeedsDisplay(metalView.bounds)
@@ -502,7 +539,6 @@ final class ImageViewController: NSViewController {
         sdrToHDRStrength = 0
         renderer?.clearSDRToHDR()
         _ = refreshContentHeadroom()
-        currentHistogram = nil
         scheduleCurrentHistogram()
         notifyStats()
         metalView.setNeedsDisplay(metalView.bounds)
@@ -512,7 +548,6 @@ final class ImageViewController: NSViewController {
         self.adjustments = adjustments.clamped()
         renderer?.setAdjustments(self.adjustments)
         _ = refreshContentHeadroom()
-        currentHistogram = nil
         scheduleCurrentHistogram()
         notifyStats()
         metalView.setNeedsDisplay(metalView.bounds)
@@ -693,6 +728,10 @@ final class ImageViewController: NSViewController {
         hud.isHidden = !visible || lastMetadata == nil
     }
 
+    func setSDRToHDRDebugInfo(_ info: String?) {
+        hud.setSDRToHDRDebugInfo(info)
+    }
+
     func setZoomMode(_ mode: ViewPreferences.ZoomMode) {
         renderer?.setZoomMode(mode)
         metalView.setNeedsDisplay(metalView.bounds)
@@ -792,6 +831,9 @@ final class ImageViewController: NSViewController {
         sdrToHDRGainMap = nil
         sdrToHDRStrength = 0
         contentHeadroom = 1
+        histogramToken &+= 1
+        histogramWorkItem?.cancel()
+        histogramBase = nil
         currentHistogram = nil
         notifyStats()
     }
@@ -813,6 +855,9 @@ final class ImageViewController: NSViewController {
         sdrToHDRStrength = 0
         adjustments = .identity
         contentHeadroom = 1
+        histogramToken &+= 1
+        histogramWorkItem?.cancel()
+        histogramBase = nil
         currentHistogram = nil
         notifyStats()
         renderer?.clear()
@@ -823,7 +868,7 @@ final class ImageViewController: NSViewController {
 /// 图像根视图：把外观切换转给控制器，用于重算跟随主题的画布。
 private final class CanvasRootView: NSView {
     var onAppearanceChange: (() -> Void)?
-    var onContextMenu: ((NSEvent) -> Void)?
+    var onContextMenu: ((NSEvent) -> NSMenu?)?
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -832,6 +877,5 @@ private final class CanvasRootView: NSView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         onContextMenu?(event)
-        return nil
     }
 }

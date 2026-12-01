@@ -11,6 +11,7 @@ final class MetadataHUDView: NSView {
     private var playbackFrame: Int?
     /// SDR→HDR 生成后的显示 headroom；nil 时使用原始 metadata。
     private var contentHeadroomOverride: Float?
+    private var sdrToHDRDebugInfo: String?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -64,6 +65,11 @@ final class MetadataHUDView: NSView {
         rebuildDetails()
     }
 
+    func setSDRToHDRDebugInfo(_ info: String?) {
+        sdrToHDRDebugInfo = info
+        rebuildDetails()
+    }
+
     func setDebugInfoVisible(_ visible: Bool) {
         showsDebugInfo = visible
         rebuildDetails()
@@ -103,6 +109,9 @@ final class MetadataHUDView: NSView {
         """
 
         if showsDebugInfo {
+            if let sdrToHDRDebugInfo {
+                text += "\n" + sdrToHDRDebugInfo
+            }
             text += "\n" + Self.debugDescription(metadata)
         }
 
