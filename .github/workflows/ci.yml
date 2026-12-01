@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    name: macOS 15 / Debug tests + Release build
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          brew install xcodegen cmake ninja pkg-config
+
+      - name: Cache native dependencies
+        uses: actions/cache@v4
+        with:
+          path: vendor
+          key: vendor-${{ runner.os }}-${{ hashFiles('scripts/build-deps.sh') }}
+
+      - name: Build native dependencies
+        run: ./scripts/build-deps.sh
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Unit tests
+        run: |
+          xcodebuild test \
+            -project HDRViewer.xcodeproj \
+            -scheme HDRViewer \
+            -configuration Debug \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Release build
+        run: |
+          xcodebuild build \
+            -project HDRViewer.xcodeproj \
+            -scheme HDRViewer \
+            -configuration Release \
+            -derivedDataPath build-release \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: |
+            build/Logs/Test
+            build-release/Build/Products/Release/HDRViewer.app
+          if-no-files-found: ignore
