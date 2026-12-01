@@ -215,13 +215,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         true
     }
 
+    @objc private func showAboutPanel(_ sender: Any?) {
+        let info = Bundle.main.infoDictionary ?? [:]
+        func value(_ key: String) -> String {
+            info[key] as? String ?? "unknown"
+        }
+
+        let version = value("CFBundleShortVersionString")
+        let build = value("CFBundleVersion")
+        let commit = value("BuildCommit")
+        let buildTime = value("BuildTime")
+        let appPath = Bundle.main.bundleURL.path
+
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        let credits = NSAttributedString(
+            string: """
+            \(L10n.t("版本", "Version")) \(version) (\(build))
+            Commit \(commit)
+            \(L10n.t("构建时间", "Built")) \(buildTime)
+            \(L10n.t("位置", "Location")) \(appPath)
+            """,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 11),
+                .foregroundColor: NSColor.secondaryLabelColor,
+                .paragraphStyle: paragraph
+            ]
+        )
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+    }
+
     private func buildMenu(openFolderTarget: MainWindowController) {
         let mainMenu = NSMenu()
 
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: L10n.t("关于 HDR Viewer", "About HDR Viewer"), action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        let aboutItem = NSMenuItem(
+            title: L10n.t("关于 HDR Viewer", "About HDR Viewer"),
+            action: #selector(showAboutPanel(_:)),
+            keyEquivalent: ""
+        )
+        aboutItem.target = self
+        appMenu.addItem(aboutItem)
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: L10n.t("退出 HDR Viewer", "Quit HDR Viewer"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appMenuItem.submenu = appMenu

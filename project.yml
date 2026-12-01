@@ -45,6 +45,9 @@ targets:
         LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        # 由 post-build 脚本在每次构建时覆盖为真实值。
+        BuildCommit: unknown
+        BuildTime: unknown
         CFBundleDocumentTypes:
           - CFBundleTypeName: Image
             CFBundleTypeRole: Viewer
@@ -129,6 +132,21 @@ targets:
               rm -f "$f"
             fi
           done
+
+          # 把构建时的 commit / 时间写入最终 App 的 Info.plist；About 面板读取。
+          # 如果工作区有未提交修改，commit 后加 -dirty，避免把测试构建误认成干净版本。
+          BUILD_COMMIT="$(git -C "$SRCROOT" rev-parse --short HEAD 2>/dev/null || true)"
+          [ -n "$BUILD_COMMIT" ] || BUILD_COMMIT="unknown"
+          if [ "$BUILD_COMMIT" != "unknown" ] && \
+             [ -n "$(git -C "$SRCROOT" status --porcelain 2>/dev/null)" ]; then
+            BUILD_COMMIT="${BUILD_COMMIT}-dirty"
+          fi
+          BUILD_TIME="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+          PLIST="$TARGET_BUILD_DIR/$WRAPPER_NAME/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :BuildCommit $BUILD_COMMIT" "$PLIST" 2>/dev/null || \
+            /usr/libexec/PlistBuddy -c "Add :BuildCommit string $BUILD_COMMIT" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :BuildTime $BUILD_TIME" "$PLIST" 2>/dev/null || \
+            /usr/libexec/PlistBuddy -c "Add :BuildTime string $BUILD_TIME" "$PLIST"
 
           # 本脚本排在 Xcode 的 CodeSign 之后，删掉副本后必须重新签名并把 bundle 重新封包，
           # 否则 _CodeSignature/CodeResources 会引用已删除的文件。

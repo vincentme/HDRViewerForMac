@@ -2001,6 +2001,7 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 - 已在 `hdviewer_mac` 初始化 git 仓库，默认分支 `main`。
 - `.gitignore` 忽略 `build/`、`DerivedData/`、`xcuserdata/`、`.DS_Store`、`*.xcresult`、`*.log`、`vendor/`。
 - 首次提交已完成；后续按功能增量提交。
+- 「关于 HDR Viewer」显示版本号、构建 Commit、UTC 构建时间和当前 `Bundle.main.bundleURL.path`；`project.yml` 的 post-build 脚本在签名前把 `BuildCommit` / `BuildTime` 写入最终 App 的 Info.plist，工作区有未提交修改时 Commit 带 `-dirty`。这样可以直接区分 Finder「打开方式」实际启动的是哪个构建副本。
 
 ### 15.8 改进路线图（P0 / P1 / P2）
 
