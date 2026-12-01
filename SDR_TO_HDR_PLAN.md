@@ -1,8 +1,9 @@
 # SDR → HDR（GMNet）集成方案
 
-> 状态：方案评审中，未实现。  
-> 目标：在 HDRViewer 内对 SDR 图片做一次 GMNet 推理，生成单通道 gain map，并在 Metal/EDR 管线里用强度滑杆实时调整，不重复推理。  
+> 状态：模型 spike 已完成（2026-12-01），App 尚未集成。
+> 目标：在 HDRViewer 内对 SDR 图片做一次 GMNet 推理，生成单通道 gain map，并在 Metal/EDR 管线里用强度滑杆实时调整，不重复推理。
 > 相关材料：
+> - [SDR_TO_HDR_SPIKE.md](SDR_TO_HDR_SPIKE.md)（本次模型转换/性能结果）
 > - `sdr2hdr/docs/sdr2hdr_notes.md`（GMNet / DeCoMix 评测笔记）
 > - `GMNet_git`（ICLR 2025, *Learning Gain Map for Inverse Tone Mapping*）
 > - HDRViewer 现有渲染与 tone mapping 设计：[HDR_VIEWER_DESIGN.md](HDR_VIEWER_DESIGN.md)
@@ -14,10 +15,10 @@
 1. GMNet 适合集成：权重约 7.4MB，MIT 授权，输出单通道 gain map，只改亮度、不改色相；强度控制是模型原生能力，不需要为每一档强度重新推理。
 2. 首版建议只做**查看**，不做导出。GMNet 的“SDR + gain map + Qmax”表示天然适合以后的 ISO 21496-1 导出，但导出链路不应阻塞查看器功能。
 3. 推理后端：
-   - **正式目标：Core ML**。macOS 原生、无额外运行时、可走 ANE/GPU。
-   - **验证与后备：ONNX Runtime**。适合先导出、对拍和测量，也是 Core ML 转换失败时的后备方案。
+   - **正式运行时：Core ML**。macOS 原生、无额外运行时、可走 ANE/GPU。
+   - **验证/导出：ONNX Runtime**。用于 Python 侧对拍和转换中间格式；spike 实测 CPU 约 5s，ONNX CoreML EP 输出不可信，不作为正式后备 runtime。
    - **MLX 不作为首版方案**。MLX 不是 ONNX 那种模型交换格式，需要把网络本身移植到 MLX Swift，且不走 ANE。
-4. 在 ONNX 与 MLX 二选一时选 **ONNX Runtime**；但仍建议先做“ONNX 对拍 + Core ML 转换”的 spike，再决定正式运行时。
+4. **Spike 已确认**：直接 ONNX/Core ML 转换会在 adaptive pool 处失败；把 adaptive pool 和动态 depthwise 卷积改写成静态图后，Core ML float32 可达到 `1e-6` 级对拍误差，2048×2048 square 输入约 **0.28s**（`ComputeUnit.ALL`）。ONNX 只保留作对拍/导出，ONNX Runtime CPU 约 5s，CoreML EP 输出错误；MLX 不进入首版。
 
 ---
 
@@ -61,47 +62,38 @@ strength = 1      → 峰值约为 SDR 白的 5 倍
 
 ## 3. 推理后端选择
 
-### 3.1 Core ML（正式目标）
+### 3.1 Core ML（已选正式目标）
 
-**优点**
+**Spike 结论**
 
-- 系统框架，不额外分发推理 runtime；模型可以编译为 `.mlmodelc`。
-- 可用 CPU / GPU / ANE，适合 macOS 15+、arm64 的 HDRViewer。
-- 模型只有约 7.4MB，float16 量化后包体更小。
-- 与现有 Swift/AppKit/Metal 工程集成成本低。
+- 直接转换失败：ONNX 在 `AdaptiveAvgPool2d(3)` 处报“output size not factor of input size”；Core ML 也不适合动态权重卷积。
+- 改写后转换成功：
+  - adaptive pool 3×3 用和 PyTorch 相同的窗口切片求均值，1×1 用全局均值；
+  - 动态 depthwise 卷积改成 9 个平移后的逐通道乘加（zero padding）。
+- float32 对拍误差约 `1.4e-6`；1280×2048 `ComputeUnit.ALL` 约 **0.168s**；固定 2048×2048 square 约 **0.275s**。
+- **必须使用 float32**：float16 的 gain 最大误差约 `0.07`，不能接受。
+- 固定形状模型可用；flexible shape 转换后运行时失败，因此首版用固定 2048×2048、pad/crop。
+- 模型约 7.4MB，Core ML 作为系统框架不需要额外 runtime。
 
-**风险**
+**剩余风险**
 
-GMNet 有两个对 Core ML 不友好的结构：
+- 图改写必须严格保持 adaptive pool 的窗口和 zero padding；否则边界会出现可见误差。
+- 小图也跑 2048×2048 会浪费算力，后续可评估 1024×1024 第二模型或 enumerated shapes。
 
-1. `mask_est` 前的动态 depthwise 卷积：卷积核由条件分支在运行时生成，Core ML 的静态卷积通常不接受动态权重。
-2. `AdaptiveAvgPool2d(3)` / `(1)`：Core ML 没有直接的 adaptive pool 算子。
+### 3.2 ONNX Runtime（仅对拍/导出，不作为正式 runtime）
 
-**建议处理**
+**Spike 结论**
 
-- 先尝试直接转换并记录失败点。
-- 若动态卷积是唯一阻塞，可改写成 9 个平移后的逐通道乘加（数学等价）。
-- 若 adaptive pool 阻塞，可尝试固定池化/reshape 的等价实现，并逐项对拍 PyTorch。
-- 只有在图改写后仍无法稳定转换时，才退回 ONNX Runtime。
+- 改写后 `torch.onnx.export` 成功；512×768 CPU 对拍 maxdiff `7.15e-7`。
+- 1280×2048 ONNX Runtime CPU 平均约 **4.99s**，明显慢于 Core ML 的 0.168s。
+- ONNX Runtime 的 CoreML Execution Provider 在本模型上能运行但输出错误（maxdiff `0.242`），不可用。
+- 因此 ONNX 保留作 Python 导出/逐层对拍和 CI 数值参考，不作为 App 的推理 runtime。
 
-### 3.2 ONNX Runtime（验证与后备）
-
-**优点**
-
-- 先用 `torch.onnx.export` 固化模型，Python 侧可以逐层对拍。
-- ONNX 的 Conv 支持动态权重输入（batch 固定为 1、group 固定为通道数时较容易验证）。
-- 有 CoreML Execution Provider 可尝试把部分子图放到 ANE/GPU，其余回退 CPU。
-
-**风险**
+**风险/注意**
 
 - 增加 C/C++ runtime 和动态库分发、签名、架构校验成本。
-- CoreML EP 遇到动态卷积或 adaptive pool 可能回退 CPU；必须实测 2048 输入下的延迟。
-- 引入 ONNX 后仍需自己写 Swift/Objective-C++ 桥接和预处理/后处理。
-
-**建议**
-
-- ONNX 作为模型导出、数值对拍和性能基线，不一定是最终交付 runtime。
 - 固定 batch=1、固定输入尺寸，优先降低导出与 runtime 的变量。
+- 不要把 ONNX Runtime 的 CoreML EP 结果当成 Core ML 原生结果；两者是不同路径。
 
 ### 3.3 MLX（不作为首版）
 
@@ -114,19 +106,20 @@ MLX 是 Apple Silicon 上的数组/推理框架，不是可交换的模型文件
 
 **结论**：除非团队明确要以 MLX 作为长期推理栈，否则首版不选 MLX。
 
-### 3.4 选型闸门
+### 3.4 选型闸门（已完成）
 
-在把后端写进 App 之前，先完成以下 spike：
+Spike 已完成，详细数据见 [SDR_TO_HDR_SPIKE.md](SDR_TO_HDR_SPIKE.md)。
 
-1. 导出 ONNX（batch=1，`sdr_half` 长边 ≤2048，`cond` 256×256）。
-2. 用同一张 SDR、同一权重对比 PyTorch 与 ONNX 的 gain map；记录最大绝对误差。
-3. 尝试 Core ML 转换；若失败，按第 3.1 节改写算子后再试。
-4. 在 2048 输入、4K/8K 源图代理上测 Core ML / ONNX Runtime 的延迟、峰值内存和首次加载时间。
-5. 通过后再决定正式 runtime；不通过则用 ONNX Runtime 作为后备。
+- ✅ 改写 adaptive pool + 动态 depthwise 卷积后，ONNX 导出成功；ONNX CPU 对拍 maxdiff `7.15e-7`。
+- ✅ Core ML 直接转换成功（改写后），float32 对拍 maxdiff `1.4e-6`。
+- ✅ 1280×2048 Core ML `ALL` 约 `0.168s`；固定 2048×2048 square 约 `0.275s`；MPS 约 `0.245s`。
+- ❌ float16 误差过大（maxdiff 约 `0.07`），不用。
+- ❌ flexible shape 运行时报错；首版使用固定形状。
+- ❌ ONNX Runtime CPU 约 `4.99s`，ONNX CoreML EP 输出错误；不作为正式 runtime。
 
-建议的对拍门槛（可按实际精度调整）：
+结论：**正式方案定为 Core ML float32 + 固定 2048×2048 square + pad/crop**。对拍门槛仍保留：
 
-- gain map 最大绝对误差 < `1e-3`；
+- gain map 最大绝对误差 < `1e-3`（spike 已达 `1e-6`）；
 - 最终线性 HDR 的可见差异只在 8-bit 输出量化级别以内；
 - `strength=0` 与原始 SDR 完全一致；
 - `strength=1` 的峰值落在约 1015 nit / 5× 相对范围内。
@@ -167,9 +160,10 @@ SDR 解码 / 现有 4096 代理
   - 输出 8-bit 或 16-bit gamma 图像，保持 0–1 范围；
   - **不要**把线性 BT.2020 纹理直接喂给模型。
 - 对 4096 长边代理：
-  - 模型输入为长边 ≤2048；
+  - 模型输入固定为 `(1,3,2048,2048)`，实际内容区域为长边 ≤2048；
   - `cond` 从同一张代理缩到 256×256；
-  - 模型输入高宽按 4 对齐，边缘使用 reflect padding，输出裁回。
+  - 实际区域用 reflect padding 补齐到 2048×2048，输出裁回实际尺寸；
+  - 默认使用 Core ML float32、`ComputeUnit.ALL`；不要用 float16，也不要使用未验证的 flexible shape。
 - 大于 4096 的原图仍走现有 P0 代理；首版不需要对全尺寸 8K 推理。
 
 ### 4.3 gain map 纹理
@@ -239,6 +233,7 @@ contentHeadroom = exp2(qmax * strength)
 ## 6. 性能、分辨率与扩展
 
 - 首版直接复用 P0 的 4096 长边代理 → 模型输入 ≤2048，这接近 GMNet 真实数据的训练尺度，也避开 8K 全量推理。
+- 固定 2048×2048 square 模型在 4K 样本上 `ComputeUnit.ALL` 约 0.275s；首次 predict 约 0.47s；模型约 7.4MB。小图会有 padding 浪费，后续再评估 1024×1024 第二模型。
 - 首版不做 tile：gain map 是低频信号，代理生成后放大到全图通常够用。
 - 如果 1:1 下需要更细的局部增益，再做有重叠的 tile：
   - 每个 tile 独立跑模型；
@@ -285,8 +280,10 @@ contentHeadroom = exp2(qmax * strength)
 
 | 风险 | 影响 | 对策 |
 |---|---|---|
-| Core ML 不支持动态卷积/adaptive pool | 无法直接转换 | 先 ONNX 对拍；将动态 depthwise conv 改成 9 次平移乘加；固定池化并验证 |
-| ONNX CoreML EP 回退 CPU | 4K 推理慢 | 测 2048 输入；只对当前图推理；必要时改图或使用 Core ML |
+| Core ML 直接转换失败 | 无法直接转换 | spike 已验证：adaptive pool 改窗口切片；动态 depthwise conv 改 9 次平移乘加；zero padding，逐项对拍 |
+| ONNX Runtime CPU/CoreML EP 不可用 | 不能作为正式 runtime | spike 实测 CPU 约 5s、CoreML EP 输出错误；只保留 ONNX 作对拍，正式用 Core ML |
+| float16 精度不足 | gain 误差被放大 | 使用 float32；已实测 float16 maxdiff 约 0.07，禁止用于首版 |
+| flexible shape 运行不稳 | 无法处理可变尺寸 | 首版固定 2048×2048 square + pad/crop；小图优化另立 1024 模型 |
 | 输入 gamma/色域错误 | 亮度错、偏色 | 只喂 gamma sRGB；用 P3/sRGB 样本对拍；不要喂线性纹理 |
 | 代理分辨率导致 1:1 细节不足 | gain 边缘变软 | 首版接受；必要时 tile 或提高代理上限 |
 | 训练域外内容 | 老照片/夜景效果不稳定 | 保留原 SDR、slider 0–100%、对比模式；建立 OOD 测试集 |
@@ -298,11 +295,10 @@ contentHeadroom = exp2(qmax * strength)
 
 ## 9. 实施阶段
 
-1. **模型 spike**
-   - 导出 ONNX，固定 batch=1、输入长边 ≤2048、cond 256。
-   - 跑通 PyTorch ↔ ONNX 对拍。
-   - 尝试 Core ML 转换；记录失败算子和改写成本。
-   - 在 4K/8K 代理上测延迟、首次加载、内存。
+1. ~~**模型 spike**~~ **已完成（2026-12-01）**
+   - 已确认 adaptive pool / 动态 depthwise conv 的等价改写；
+   - ONNX 对拍、Core ML float32 对拍和性能测试均通过；
+   - 结论：Core ML float32 + 固定 2048×2048 + pad/crop；详见 [SDR_TO_HDR_SPIKE.md](SDR_TO_HDR_SPIKE.md)。
 2. **渲染原型**
    - 后台推理 → gain map；
    - `R16Float` gain texture；
@@ -331,6 +327,7 @@ contentHeadroom = exp2(qmax * strength)
 - 是否需要“自动按屏幕 headroom 选强度”，还是只保留手动 slider？
 - 是否将模型选择（real-world / synthetic）暴露给用户？建议首版固定使用 real-world。
 - 是否允许对 8K 图在后台自动 tile，还是先限制为代理分辨率？
+- 小图是否值得增加 1024×1024 固定模型，还是首版统一用 2048×2048 square？
 
 ---
 

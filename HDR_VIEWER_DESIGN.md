@@ -1759,7 +1759,7 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 | P0 | CI 与性能/UI 回归 | 有测试/baseline，但无 CI、性能门槛和自动 UI 截图 | 11、15.4 |
 | P1 | HDR 参考能力 | display-relative EDR；没有参考白/绝对 nits 模式 | 4.6、5.1 |
 | P1 | 浏览功能 | 无对比/幻灯片/历史/书签；网格明确只做单选 | 3.2、3.3 |
-| P1 | SDR→HDR（GMNet） | 方案评审中；推理后端与 Core ML/ONNX 转换 spike 未做 | 15.9 |
+| P1 | SDR→HDR（GMNet） | 模型 spike 已完成；Core ML float32 方案验证通过，App 集成未开始 | 15.9 |
 | P1 | 错误与可发现性 | 错误提示偏少；快捷键无速查；可访问性未系统补齐 | 10、3.3 |
 | P2 | Swift 6 并发 | 大量 GCD + token + dispatchPrecondition | 9.1 |
 | P2 | 控制器拆分 | `MainViewController` 约 1078 行，`ImageViewController`/`BrowserViewController` 各约 640 行 | 9 |
@@ -1849,12 +1849,12 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 
 ### 15.9 SDR→HDR（GMNet）方案
 
-> 状态：方案评审中，尚未实现。完整的模型约束、后端对比、渲染/强度设计、缓存、测试和风险见 [SDR_TO_HDR_PLAN.md](SDR_TO_HDR_PLAN.md)。
+> 状态：模型 spike 已完成，App 尚未集成。模型转换/性能结果见 [SDR_TO_HDR_SPIKE.md](SDR_TO_HDR_SPIKE.md)，完整方案见 [SDR_TO_HDR_PLAN.md](SDR_TO_HDR_PLAN.md)。
 
 方案要点：
 
 - 使用 GMNet `G_realworld.pth`（203 nit SDR 白、1015 nit 峰值，`Qmax≈2.32`）；只增强亮度，不改变色相/饱和度。
-- 正式目标运行时为 **Core ML**；ONNX 用于导出/数值对拍和后备；MLX 不作为首版运行时，因为它不是模型交换格式，需要移植网络。
+- 正式目标运行时为 **Core ML**；spike 已验证改写 adaptive pool / 动态 depthwise 卷积后，float32 固定 2048×2048 模型可在约 0.28s 完成 4K 代理推理；ONNX 仅用于导出/数值对拍，MLX 不作为首版运行时。
 - 复用 P0 的 ≤4096 长边代理生成半分辨率 gain map；不直接对 8K 全尺寸推理。
 - gain map 在 Metal shader 中按 `2^(gain·Qmax·strength)` 应用；slider 只改 uniform 和 `contentHeadroom`，不重新推理。
 - `strength=0` 严格回退 SDR，`strength=1` 峰值约为 SDR 白的 5 倍；只对 SDR 静态图启用，HDR/RAW/动画保持原路径。
