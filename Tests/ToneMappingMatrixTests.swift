@@ -102,6 +102,75 @@ final class ToneMappingMatrixTests: XCTestCase {
         }
     }
 
+    /// GMNet gain map 在 tone mapping 之前乘到线性光上；strength=0 必须原样。
+    func testGainMapScalesLinearLight() throws {
+        let input: [(Float, Float, Float)] = [(0.25, 0.25, 0.25)]
+        let gain = try makeGainTexture(value: 1)
+
+        let noGain = try render(
+            input,
+            displayHeadroom: 1,
+            contentHeadroom: 1,
+            gainMap: gain,
+            gainScale: 0
+        )
+        XCTAssertEqual(noGain[0].0, 0.25, accuracy: 2e-3, "strength=0 不应改变 SDR")
+
+        let fullGain = try render(
+            input,
+            displayHeadroom: 4,
+            contentHeadroom: 2,
+            gainMap: gain,
+            gainScale: 1
+        )
+        // 0.25 * 2^1 = 0.5；display headroom 4 时低于 knee，不压缩。
+        XCTAssertEqual(fullGain[0].0, 0.5, accuracy: 2e-3, "gain map 应在线性域生效")
+    }
+
+    /// 源纹理来自 CIContext.render（row 0 = 图像底部），gain map 来自 CGImage
+    /// （row 0 = 图像顶部），shader 必须再做一次 V 翻转才能对齐。
+    func testGainMapVFlipMatchesCIContextTexture() throws {
+        // source row 0 = bottom (0.25), row 1 = top (0.5)
+        let source = try makeTexture(
+            width: 1,
+            height: 2,
+            pixels: [
+                Float16(0.25), 0, 0, 1,
+                Float16(0.5), 0, 0, 1
+            ]
+        )
+        // gain row 0 = top (1.0), row 1 = bottom (0)
+        let gain = try makeGainTexture(
+            width: 1,
+            height: 2,
+            values: [Float16(1.0), Float16(0)]
+        )
+        let output = try makeTexture(
+            width: 1,
+            height: 2,
+            pixels: [Float16](repeating: 0, count: 8)
+        )
+
+        let commandBuffer = try XCTUnwrap(queue.makeCommandBuffer())
+        pipeline.encode(
+            input: source,
+            output: output,
+            commandBuffer: commandBuffer,
+            displayHeadroom: 1,
+            contentHeadroom: 1,
+            gainMap: gain,
+            gainScale: 1
+        )
+        commandBuffer.commit()
+        commandBuffer.waitUntilCompleted()
+
+        // Render target 的 row 0 在读取时对应画面顶部；顶部 source 0.5
+        // 应拿 gain 顶行 1.0，底部 source 0.25 应拿 gain 底行 0。
+        let rows = read2D(output, width: 1, height: 2)
+        XCTAssertEqual(rows[0], 1.0, accuracy: 2e-3, "顶部应使用 gain map 顶行")
+        XCTAssertEqual(rows[1], 0.25, accuracy: 2e-3, "底部应使用 gain map 底行")
+    }
+
     /// 阈值判断与 shader 的 `params.w` 保持一致。
     func testToneMappingThreshold() {
         XCTAssertFalse(ToneMapPipeline.isToneMappingEnabled(contentHeadroom: 1.0))
@@ -138,7 +207,9 @@ final class ToneMappingMatrixTests: XCTestCase {
     private func render(
         _ colors: [(Float, Float, Float)],
         displayHeadroom: Float,
-        contentHeadroom: Float
+        contentHeadroom: Float,
+        gainMap: MTLTexture? = nil,
+        gainScale: Float = 0
     ) throws -> [(Float, Float, Float)] {
         let width = colors.count
         var pixels = [Float16]()
@@ -156,7 +227,9 @@ final class ToneMappingMatrixTests: XCTestCase {
             output: output,
             commandBuffer: commandBuffer,
             displayHeadroom: displayHeadroom,
-            contentHeadroom: contentHeadroom
+            contentHeadroom: contentHeadroom,
+            gainMap: gainMap,
+            gainScale: gainScale
         )
         commandBuffer.commit()
         commandBuffer.waitUntilCompleted()
@@ -165,11 +238,40 @@ final class ToneMappingMatrixTests: XCTestCase {
         return result.map { ($0.r, $0.g, $0.b) }
     }
 
+    private func makeGainTexture(value: Float) throws -> MTLTexture {
+        try makeGainTexture(width: 1, height: 1, values: [Float16(value)])
+    }
+
+    private func makeGainTexture(width: Int, height: Int, values: [Float16]) throws -> MTLTexture {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .r16Float,
+            width: width,
+            height: height,
+            mipmapped: false
+        )
+        descriptor.usage = .shaderRead
+        descriptor.storageMode = .shared
+        let texture = try XCTUnwrap(device.makeTexture(descriptor: descriptor))
+        values.withUnsafeBytes { buffer in
+            texture.replace(
+                region: MTLRegionMake2D(0, 0, width, height),
+                mipmapLevel: 0,
+                withBytes: buffer.baseAddress!,
+                bytesPerRow: width * MemoryLayout<Float16>.stride
+            )
+        }
+        return texture
+    }
+
     private func makeTexture(width: Int, pixels: [Float16]) throws -> MTLTexture {
+        try makeTexture(width: width, height: 1, pixels: pixels)
+    }
+
+    private func makeTexture(width: Int, height: Int, pixels: [Float16]) throws -> MTLTexture {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .rgba16Float,
             width: width,
-            height: 1,
+            height: height,
             mipmapped: false
         )
         descriptor.usage = [.shaderRead, .shaderWrite, .renderTarget]
@@ -177,13 +279,28 @@ final class ToneMappingMatrixTests: XCTestCase {
         let texture = try XCTUnwrap(device.makeTexture(descriptor: descriptor))
         pixels.withUnsafeBytes { buffer in
             texture.replace(
-                region: MTLRegionMake2D(0, 0, width, 1),
+                region: MTLRegionMake2D(0, 0, width, height),
                 mipmapLevel: 0,
                 withBytes: buffer.baseAddress!,
                 bytesPerRow: width * 8
             )
         }
         return texture
+    }
+
+    private func read2D(_ texture: MTLTexture, width: Int, height: Int) -> [Float] {
+        var storage = [Float16](repeating: 0, count: width * height * 4)
+        storage.withUnsafeMutableBytes { buffer in
+            texture.getBytes(
+                buffer.baseAddress!,
+                bytesPerRow: width * 8,
+                from: MTLRegionMake2D(0, 0, width, height),
+                mipmapLevel: 0
+            )
+        }
+        return (0..<(width * height)).map { index in
+            Float(storage[index * 4])
+        }
     }
 
     private func read(_ texture: MTLTexture, width: Int) -> [(r: Float, g: Float, b: Float, a: Float)] {

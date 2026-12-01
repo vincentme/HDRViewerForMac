@@ -5,6 +5,7 @@
 
 - 不做色彩裁切：P3 / sRGB / Adobe RGB / PQ / HLG / 场景线性都能进入同一工作空间
 - 峰值超过 SDR 参考白的内容按真实 headroom 输出，SDR 屏上自动做亮度域 tone mapping
+- SDR 静态图可选 **GMNet SDR→HDR**：Core ML 本地推理一次生成 gain map，inspector 的强度滑杆实时改变高光，不重复推理；默认关闭
 - 本地文件夹浏览：始终递归扫描子目录，左栏只展示目录树（含根目录），可折叠并显示本目录的图片数
 - 预览底部悬浮当前目录的胶片条，横向缩略图与预览双向同步；切换目录会自动回到该目录上次查看的那张
 - 右侧 inspector 常驻信息面板：顶部是 HDR 亮度 / RGB 可切换直方图与内容 / 显示 headroom 仪表，参数按图像 / 拍摄 / 文件分组并可折叠，文件分组包含目录、大小、修改时间、格式；有 EXIF 时显示机身、镜头、焦段、光圈、快门、ISO、拍摄时间，可一键复制全部或右键复制单行
@@ -60,6 +61,7 @@
 | 外观 | 菜单「设置 → 外观」：跟随系统 / 浅色 / 深色（持久化） |
 | 内存缓存上限 | 菜单「设置 → 内存缓存上限」，默认取物理内存的 1/4（限制 2–8GB） |
 | 大图解码 | 菜单「设置 → 大图解码」：默认全尺寸上限长边 ≤ 8192；静态 ImageIO 大图先出 4096 代理，1:1 或放大到 100% 自动请求上限尺寸 |
+| SDR→HDR | 右侧 inspector 的「SDR→HDR」开关 + 强度滑杆；仅 SDR 静态图可用，首次生成后台进行，滑杆不重新推理 |
 
 ## 格式支持
 
@@ -91,6 +93,16 @@ xcodegen generate
 open HDRViewer.xcodeproj
 ```
 
+SDR→HDR 的 Core ML 模型已放在 `HDRViewer/Resources/GMNet.mlpackage`，正常构建不需要 Python。
+若要从 GMNet 权重重新生成模型，使用带 `torch` / `coremltools` 的 Python 环境：
+
+```bash
+python3 scripts/gmnet_export.py \
+  --gmnet-root /path/to/GMNet_git/codes \
+  --checkpoint /path/to/GMNet_git/checkpoints/G_realworld.pth \
+  --output HDRViewer/Resources/GMNet.mlpackage
+```
+
 `build-deps.sh` 首次运行会 clone vcpkg 并源码编译依赖，约 10–20 分钟、占用约 3GB；产物在 `vendor/`，已被 git 忽略。
 之后 `xcodegen generate` 会生成 `HDRViewer.xcodeproj`（工程文件也不入库）。
 
@@ -117,7 +129,7 @@ xcodebuild test -project HDRViewer.xcodeproj -scheme HDRViewer -derivedDataPath 
 ```
 
 测试素材全部在运行时生成（PNG / JPEG / HEIC / AVIF 增益图 / float TIFF / JXL / Ultra HDR / EXR / Radiance / JP2），
-覆盖线性 BT.2020 数值、headroom、EXIF 方向与 `rgba16Float` 纹理回读。
+覆盖线性 BT.2020 数值、headroom、EXIF 方向、`rgba16Float` 纹理回读，以及 GMNet gain map 的线性域应用。
 真实 RAW 素材不入库，需要时指定目录：
 
 ```bash
@@ -138,6 +150,8 @@ HDRVIEWER_TEST_SAMPLES=~/Pictures/2025/04 xcrun xctest \
 - 超过 8192 长边的 JXL 默认按整数倍代理解码（不分配全尺寸缓冲），100% 查看会略软，可在设置里切回全尺寸
 - 单帧且超过 16MP 的 ImageIO 大图（JPEG/HEIC/AVIF/WebP/TIFF 等）先按长边 ≤4096 出代理，选 1:1 或手动放大到 100% 后再解码上限尺寸；适应窗口时画面是代理分辨率
 - Ultra HDR JPEG、RAW 和动画仍由各自解码器全尺寸输出，未接入两阶段代理
+- SDR→HDR 目前只显示、不导出；Core ML 模型固定 2048×2048 输入（实际内容按长边 1/2 缩小后左上对齐、边缘填充），8K 源图复用 4096 代理。已生成 gain map 的缓存不做跨启动持久化
+- SDR→HDR 不会重算直方图（inspector 的直方图仍是原始 SDR 分布），HUD/inspector 的 content headroom 会显示生成后的值
 - 「每个目录上次查看的那张」只在本次运行内有效，退出后不保留
 - 目录树与胶片条之间还没有 Tab 循环，需要点击切换焦点
 - 目录只有子目录、没有直接图片时，胶片条会整条隐藏，只显示提示
@@ -155,8 +169,9 @@ HDRVIEWER_TEST_SAMPLES=~/Pictures/2025/04 xcrun xctest \
 
 本项目源码采用 **Apache License 2.0**，全文见 [`LICENSE`](LICENSE)，署名与归属声明见 [`NOTICE`](NOTICE)。
 
-随包分发的第三方动态库（libjxl、libultrahdr、Brotli、Highway、Little CMS、libjpeg-turbo）各自保留原许可，
-清单见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)，许可全文随每个发布包放在 `Licenses/` 目录。
+随包分发的第三方动态库（libjxl、libultrahdr、Brotli、Highway、Little CMS、libjpeg-turbo）各自保留原许可；
+GMNet 模型与转换代码使用 MIT 许可。完整清单见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)，
+许可全文随每个发布包放在 `Licenses/` 目录。
 
 Apache-2.0 的要点：可以商用、修改、再分发，需保留版权与许可声明、标注修改、附带 `NOTICE` 文件；
 不提供任何担保，也不授予商标使用权。

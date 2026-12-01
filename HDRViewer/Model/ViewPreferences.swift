@@ -48,6 +48,8 @@ enum ViewPreferences {
     private static let customColorKey = "HDRViewer.CustomBackground"
     private static let histogramModeKey = "HDRViewer.HistogramMode"
     private static let viewModeKey = "HDRViewer.ViewMode"
+    private static let sdrToHDREnabledKey = "HDRViewer.SDRToHDREnabled"
+    private static let sdrToHDRStrengthKey = "HDRViewer.SDRToHDRStrength"
 
     static var zoomMode: ZoomMode {
         get { ZoomMode(rawValue: defaults.integer(forKey: zoomKey)) ?? .fit }
@@ -96,6 +98,21 @@ enum ViewPreferences {
             return ViewMode(rawValue: defaults.integer(forKey: viewModeKey)) ?? .loupe
         }
         set { defaults.set(newValue.rawValue, forKey: viewModeKey) }
+    }
+
+    /// SDR→HDR 默认关闭；只对 SDR 静态图生效。
+    static var sdrToHDREnabled: Bool {
+        get { defaults.object(forKey: sdrToHDREnabledKey) as? Bool ?? false }
+        set { defaults.set(newValue, forKey: sdrToHDREnabledKey) }
+    }
+
+    /// GMNet 强度 0...1；0 严格回退 SDR。
+    static var sdrToHDRStrength: Float {
+        get {
+            guard defaults.object(forKey: sdrToHDRStrengthKey) != nil else { return 1 }
+            return min(max(defaults.float(forKey: sdrToHDRStrengthKey), 0), 1)
+        }
+        set { defaults.set(min(max(newValue, 0), 1), forKey: sdrToHDRStrengthKey) }
     }
 
     private static var defaults: UserDefaults { .standard }

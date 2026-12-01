@@ -18,6 +18,8 @@ final class ImageViewController: NSViewController {
     private var lastMetadata: ImageMetadata?
     private var isHUDVisible = false
     private var observerTokens: [NSObjectProtocol] = []
+    private var sdrToHDRGainMap: SDRToHDRGainMap?
+    private var sdrToHDRStrength: Float = 0
 
     /// 直方图与 headroom 数据回传给右侧 inspector。
     var onInspectorStatsChanged: ((ImageHistogram?, HeadroomStats?) -> Void)?
@@ -347,8 +349,11 @@ final class ImageViewController: NSViewController {
         previewView.image = nil
         messageLabel.isHidden = true
         hud.update(fileName: fileName, metadata: loaded.metadata)
+        hud.setContentHeadroomOverride(nil)
         lastMetadata = loaded.metadata
         hud.isHidden = !isHUDVisible
+        sdrToHDRGainMap = nil
+        sdrToHDRStrength = 0
         contentHeadroom = max(loaded.metadata.contentHeadroom, 1)
         currentHistogram = nil
         updateHeadroom()
@@ -358,6 +363,43 @@ final class ImageViewController: NSViewController {
         metalView.setNeedsDisplay(metalView.bounds)
 
         configurePlayback(for: loaded, fileName: fileName)
+    }
+
+    /// 应用 GMNet 生成的 gain map；强度改变只更新 shader uniform，不重新推理。
+    func applySDRToHDR(_ gainMap: SDRToHDRGainMap, strength: Float) {
+        sdrToHDRGainMap = gainMap
+        sdrToHDRStrength = min(max(strength, 0), 1)
+        renderer?.setSDRToHDRGainMap(
+            gainMap.data,
+            width: gainMap.width,
+            height: gainMap.height,
+            qmax: gainMap.qmax,
+            strength: sdrToHDRStrength
+        )
+        contentHeadroom = max(powf(2, gainMap.qmax * sdrToHDRStrength), 1)
+        hud.setContentHeadroomOverride(contentHeadroom)
+        notifyStats()
+        metalView.setNeedsDisplay(metalView.bounds)
+    }
+
+    func setSDRToHDRStrength(_ strength: Float) {
+        guard let gainMap = sdrToHDRGainMap else { return }
+        sdrToHDRStrength = min(max(strength, 0), 1)
+        renderer?.setSDRToHDRStrength(sdrToHDRStrength, qmax: gainMap.qmax)
+        contentHeadroom = max(powf(2, gainMap.qmax * sdrToHDRStrength), 1)
+        hud.setContentHeadroomOverride(contentHeadroom)
+        notifyStats()
+        metalView.setNeedsDisplay(metalView.bounds)
+    }
+
+    func clearSDRToHDR() {
+        sdrToHDRGainMap = nil
+        sdrToHDRStrength = 0
+        renderer?.clearSDRToHDR()
+        contentHeadroom = max(lastMetadata?.contentHeadroom ?? 1, 1)
+        hud.setContentHeadroomOverride(nil)
+        notifyStats()
+        metalView.setNeedsDisplay(metalView.bounds)
     }
 
     // MARK: - 动画播放
@@ -604,7 +646,10 @@ final class ImageViewController: NSViewController {
         messageLabel.text = text
         updateMessageColor()
         hud.isHidden = true
+        hud.setContentHeadroomOverride(nil)
         lastMetadata = nil
+        sdrToHDRGainMap = nil
+        sdrToHDRStrength = 0
         contentHeadroom = 1
         currentHistogram = nil
         notifyStats()
@@ -620,7 +665,10 @@ final class ImageViewController: NSViewController {
         messageLabel.text = L10n.t("选择一张图像", "Select an image")
         updateMessageColor()
         hud.isHidden = true
+        hud.setContentHeadroomOverride(nil)
         lastMetadata = nil
+        sdrToHDRGainMap = nil
+        sdrToHDRStrength = 0
         contentHeadroom = 1
         currentHistogram = nil
         notifyStats()

@@ -1,6 +1,6 @@
 # GMNet 模型 Spike 结果
 
-> 状态：spike 已完成（2026-12-01），仅供选型；尚未接入 App。
+> 状态：spike 已完成（2026-12-01）；查看器初版已接入 Core ML + gain map + 强度滑杆。
 > 完整方案见 [SDR_TO_HDR_PLAN.md](SDR_TO_HDR_PLAN.md)。
 
 ---
@@ -10,10 +10,11 @@
 - 机器：Apple Silicon（M2 Max），macOS。
 - Python：3.12.16，`sdr2hdr/.venv`。
 - 已有：`torch 2.15.0`（MPS 可用）、`numpy`、`opencv-python`、`pynvml`。
-- 本次临时安装（`uv run --with`，未修改 `sdr2hdr/pyproject.toml`）：
+- 已安装到 `sdr2hdr/.venv`（未改 `sdr2hdr/pyproject.toml`）：
   - `onnx 1.23.2`
   - `onnxruntime 1.32.0`
   - `coremltools 9.0`
+- 转换脚本：`scripts/gmnet_export.py`；App 模型：`HDRViewer/Resources/GMNet.mlpackage`。
 - 没有使用 MLX。
 - `coremltools` 提示 Torch 2.15 未在其测试矩阵内；本次转换和推理成功，但正式复现建议固定一组经过验证的版本。
 
@@ -137,12 +138,14 @@ failed assertion: shape for TensorData is not static
 
 ## 6. 后续
 
-- 将转换脚本整理进仓库（建议 `scripts/` 或独立的模型工具目录），输入参数化：GMNet 根目录、checkpoint、输入尺寸、输出 `.mlpackage`。
-- 在 App 侧实现：
+- ~~将转换脚本整理进仓库~~ 已加入 `scripts/gmnet_export.py`；App 模型放在 `HDRViewer/Resources/GMNet.mlpackage`。
+- App 初版已实现：
   - 4096 长边 SDR 代理 → 2048 模型输入；
   - gain map → `R16Float` 纹理；
   - shader `2^(gain*Qmax*strength)`；
   - `contentHeadroom = 2^(Qmax*strength)`；
   - strength slider、缓存、取消、SDR 回退。
+- App 初版已在 4096×2560 源图上验证：Debug 首轮约 1.4s，Release 约 0.55s（模型输入 2048×1280）。
+- Metal 侧注意：`CIContext.render` 写入源纹理时会上下翻转；gain map 直接按 CGImage 顶部行上传，shader 采样时需 `v = 1 - uv.y`。测试 `testGainMapVFlipMatchesCIContextTexture` 覆盖这一点。
 - 若要支持小图低延迟，评估 1024×1024 固定模型或 enumerated shapes。
 - 用实际 4K/8K 素材验证 Core ML 输出与 Python 参考在最终 tone-mapped 画面上的差异。

@@ -1,12 +1,20 @@
 # SDR → HDR（GMNet）集成方案
 
-> 状态：模型 spike 已完成（2026-12-01），App 尚未集成。
+> 状态：模型 spike 已完成，App 初版查看已接入（2026-12-01）：Core ML + gain map + 强度滑杆；导出未做。
 > 目标：在 HDRViewer 内对 SDR 图片做一次 GMNet 推理，生成单通道 gain map，并在 Metal/EDR 管线里用强度滑杆实时调整，不重复推理。
 > 相关材料：
 > - [SDR_TO_HDR_SPIKE.md](SDR_TO_HDR_SPIKE.md)（本次模型转换/性能结果）
 > - `sdr2hdr/docs/sdr2hdr_notes.md`（GMNet / DeCoMix 评测笔记）
 > - `GMNet_git`（ICLR 2025, *Learning Gain Map for Inverse Tone Mapping*）
 > - HDRViewer 现有渲染与 tone mapping 设计：[HDR_VIEWER_DESIGN.md](HDR_VIEWER_DESIGN.md)
+>
+> 当前实现入口：
+> - `HDRViewer/Services/SDRToHDRInference.swift`：Core ML 预处理/推理
+> - `HDRViewer/Services/SDRToHDRController.swift`：状态、缓存、取消
+> - `HDRViewer/UI/SDRToHDRControlView.swift`：inspector 开关/滑杆
+> - `HDRViewer/Rendering/ToneMapPipeline.swift` / `ImageRenderer.swift`：gain map shader
+> - `HDRViewer/Resources/GMNet.mlpackage`：固定 2048×2048 float32 模型
+> - `scripts/gmnet_export.py`：从 GMNet 权重重新生成模型
 
 ---
 
@@ -169,7 +177,7 @@ SDR 解码 / 现有 4096 代理
 ### 4.3 gain map 纹理
 
 - 输出是半分辨率单通道；首版使用 `R16Float` 纹理，容量很小。
-- gain map 必须和 SDR 纹理使用相同的方向与 UV 映射。
+- gain map 必须和 SDR 纹理使用相同的方向与 UV 映射：`CIContext.render` 写入源纹理时上下翻转，gain map 直接按 CGImage 顶部行上传，因此 shader 采样 gain map 时使用 `v = 1 - uv.y`。已有 `testGainMapVFlipMatchesCIContextTexture` 回归测试。
 - 放大到显示分辨率用线性采样；如出现块状/接缝，再考虑双边上采样或 tile overlap。
 - 缓存的是 gain map，不是“某个 strength 的最终 HDR 图”。
 
@@ -208,14 +216,14 @@ contentHeadroom = exp2(qmax * strength)
 
 ### 4.6 UI
 
-建议在检查器或图像区加一个 `SDR→HDR` 区块：
+检查器已有 `SDR→HDR` 区块：
 
 - 开关：仅对 SDR 静态图可用；HDR/RAW/动画默认禁用。
-- 强度 slider：`0–100%`，默认 `100%`（待产品确认），可持久化。
-- 状态：`正在生成 / 已生成 / 失败`；失败时保留原 SDR。
-- 显示模型版本或“GMNet · Real-world”；可选显示 `203→1015 nit` 的估计峰值。
-- 可选“按住对比原图”；不强制。
+- 强度 slider：`0–100%`，默认 `100%`，持久化；滑杆不重新推理。
+- 状态：`生成中 / 已生成 / 失败 / 当前图片不支持`；失败时保留原 SDR。
+- 显示 `GMNet` 状态；模型固定 real-world 版本。
 - 网格、胶片条、底图继续使用 SDR 缩略图，不自动触发推理。
+- 当前直方图仍是原始 SDR 分布；HUD/inspector 的 content headroom 显示生成后的 `2^(Qmax·strength)`。
 
 ---
 
@@ -299,19 +307,20 @@ contentHeadroom = exp2(qmax * strength)
    - 已确认 adaptive pool / 动态 depthwise conv 的等价改写；
    - ONNX 对拍、Core ML float32 对拍和性能测试均通过；
    - 结论：Core ML float32 + 固定 2048×2048 + pad/crop；详见 [SDR_TO_HDR_SPIKE.md](SDR_TO_HDR_SPIKE.md)。
-2. **渲染原型**
+2. ~~**渲染原型**~~ **已完成**
    - 后台推理 → gain map；
    - `R16Float` gain texture；
    - `ToneMapPipeline` 加 gain/strength uniform；
    - strength=0/1 和 headroom 正确。
-3. **App 集成**
-   - `SDR→HDR` 开关和 slider；
+3. ~~**App 集成**~~ **初版已完成**
+   - inspector 的 `SDR→HDR` 开关和 slider；
    - 取消、缓存、状态、错误提示；
    - 只对 SDR 触发，不碰网格缩略图。
-4. **性能与质量**
+4. **性能与质量**（进行中）
    - 代理/tile 策略；
    - 4K/8K 基准；
-   - 色彩/噪声/EDR 实机验收。
+   - 色彩/噪声/EDR 实机验收；
+   - App 实机：4096×2560 → 2048×1280，Debug 首轮约 1.4s，Release 约 0.55s；滑杆本身不再推理。
 5. **可选导出**
    - 使用 GMNet 原生 SDR + gain map + Qmax；
    - 评估 ISO 21496-1 AVIF / Ultra HDR JPEG；

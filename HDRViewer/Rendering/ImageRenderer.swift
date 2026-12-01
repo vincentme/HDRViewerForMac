@@ -36,7 +36,11 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
     private var texture: MTLTexture?
     private var imageSize: CGSize = .zero
     private var imageHeadroom: Float = 1.0
+    private var baseImageHeadroom: Float = 1.0
     private var displayHeadroom: Float = 1.0
+    /// GMNet 生成的单通道 gain map；nil 表示当前显示原始 SDR/HDR。
+    private var gainMapTexture: MTLTexture?
+    private var gainScale: Float = 0
     private var zoom: CGFloat = 1.0
     private var panOffset: CGPoint = .zero
     private(set) var zoomMode: ViewPreferences.ZoomMode = .fit
@@ -165,6 +169,12 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
 
         if resetView { resetTransform() }
         let headroom = max(metadata.contentHeadroom, 1.0)
+        // 新纹理先回到原始 headroom；如果 SDR→HDR 开关仍然打开，
+        // ImageViewController 会在 onTextureReady/缓存命中后重新应用 gain map。
+        gainMapTexture = nil
+        gainScale = 0
+        baseImageHeadroom = headroom
+        imageHeadroom = headroom
         let orientation = metadata.orientation
         // 上传过程不持有 renderer，视图关闭后 token 取消即可让它尽快结束。
         let device = self.device
@@ -217,11 +227,67 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
                 guard let self, self.uploadTask === task, !task.isCancelled else { return }
                 self.texture = texture
                 self.imageSize = prepared.size
-                self.imageHeadroom = headroom
-                NSLog("[HDRViewer] texture \(prepared.width)x\(prepared.height) headroom=\(headroom)")
+                self.baseImageHeadroom = headroom
+                self.imageHeadroom = self.gainMapTexture == nil
+                    ? headroom
+                    : max(powf(2, self.gainScale), 1)
+                NSLog("[HDRViewer] texture \(prepared.width)x\(prepared.height) headroom=\(self.imageHeadroom)")
                 self.onTextureReady?()
             }
         }
+    }
+
+    /// 应用 GMNet gain map；`strength` 只改变显示时的指数，不需要重新推理。
+    func setSDRToHDRGainMap(
+        _ data: Data,
+        width: Int,
+        height: Int,
+        qmax: Float,
+        strength: Float
+    ) {
+        guard width > 0, height > 0, data.count >= width * height * 2 else { return }
+
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .r16Float,
+            width: width,
+            height: height,
+            mipmapped: false
+        )
+        descriptor.usage = .shaderRead
+        descriptor.storageMode = .shared
+        guard let texture = device.makeTexture(descriptor: descriptor) else {
+            NSLog("[HDRViewer] Metal: 无法创建 gain map 纹理 \(width)x\(height)")
+            return
+        }
+
+        data.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else { return }
+            texture.replace(
+                region: MTLRegionMake2D(0, 0, width, height),
+                mipmapLevel: 0,
+                withBytes: base,
+                bytesPerRow: width * MemoryLayout<Float16>.stride
+            )
+        }
+
+        gainMapTexture = texture
+        updateSDRToHDRHeadroom(qmax: qmax, strength: strength)
+    }
+
+    func setSDRToHDRStrength(_ strength: Float, qmax: Float) {
+        updateSDRToHDRHeadroom(qmax: qmax, strength: strength)
+    }
+
+    func clearSDRToHDR() {
+        gainMapTexture = nil
+        gainScale = 0
+        imageHeadroom = baseImageHeadroom
+    }
+
+    private func updateSDRToHDRHeadroom(qmax: Float, strength: Float) {
+        let clamped = min(max(strength, 0), 1)
+        gainScale = qmax * clamped
+        imageHeadroom = max(powf(2, gainScale), 1)
     }
 
     func clear() {
@@ -230,6 +296,9 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
         texture = nil
         imageSize = .zero
         imageHeadroom = 1.0
+        baseImageHeadroom = 1.0
+        gainMapTexture = nil
+        gainScale = 0
         resetTransform()
     }
 
@@ -358,6 +427,8 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
             commandBuffer: commandBuffer,
             displayHeadroom: displayHeadroom,
             contentHeadroom: imageHeadroom,
+            gainMap: gainMapTexture,
+            gainScale: gainScale,
             scale: scale,
             offset: offset,
             clearColor: view.clearColor

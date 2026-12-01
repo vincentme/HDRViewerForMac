@@ -14,6 +14,7 @@ final class MainViewController: NSViewController {
     )
     private let scanner = FolderScanner()
     private let decode = DecodeCoordinator()
+    private let sdrToHDR = SDRToHDRController()
     private let recentFolders = RecentFoldersStore()
     private let folderWatcher = FolderWatcher()
     private var sidebarSplitItem: NSSplitViewItem?
@@ -41,6 +42,7 @@ final class MainViewController: NSViewController {
     /// 当前画面是否只是大图代理；1:1 或放大到 100% 时升级全尺寸。
     private var currentImageIsProxy = false
     private var lastDisplayedItem: ImageItem?
+    private var currentLoadedImage: LoadedImage?
     private lazy var contentContainer = ContentContainerViewController(
         imageViewController: imageViewController,
         filmstripViewController: filmstripViewController,
@@ -257,6 +259,26 @@ final class MainViewController: NSViewController {
         imageViewController.onDoubleClickImage = { [weak self] in
             self?.toggleFitActual(persist: true)
         }
+        metadataPanel.onSDRToHDRToggle = { [weak self] enabled in
+            self?.setSDRToHDREnabled(enabled)
+        }
+        metadataPanel.onSDRToHDRStrength = { [weak self] strength in
+            self?.setSDRToHDRStrength(strength)
+        }
+        sdrToHDR.onGainMap = { [weak self] gainMap in
+            guard let self else { return }
+            self.imageViewController.applySDRToHDR(
+                gainMap,
+                strength: self.sdrToHDR.strength
+            )
+            self.updateSDRToHDRControl()
+        }
+        sdrToHDR.onClear = { [weak self] in
+            self?.imageViewController.clearSDRToHDR()
+        }
+        sdrToHDR.onStateChange = { [weak self] _ in
+            self?.updateSDRToHDRControl()
+        }
         decode.onDisplay = { [weak self] item, loaded, isPreview in
             guard let self else { return }
             let isUpgrade = !isPreview
@@ -264,6 +286,7 @@ final class MainViewController: NSViewController {
                 && self.lastDisplayedItem?.isSameFile(as: item) == true
             self.currentImageIsProxy = isPreview
             self.lastDisplayedItem = item
+            self.currentLoadedImage = loaded
             self.imageViewController.display(
                 loaded,
                 fileName: item.displayPath,
@@ -274,6 +297,8 @@ final class MainViewController: NSViewController {
                 metadata: loaded.metadata,
                 fileURL: item.url
             )
+            self.sdrToHDR.prepare(loaded: loaded, item: item)
+            self.updateSDRToHDRControl()
             // 如果偏好就是 1:1，代理出图后立即补全尺寸。
             if isPreview, self.imageViewController.currentZoomMode == .actual {
                 self.decode.requestFullResolution()
@@ -281,6 +306,8 @@ final class MainViewController: NSViewController {
         }
         decode.onFailure = { [weak self] item, error in
             guard let self else { return }
+            self.sdrToHDR.clear()
+            self.currentLoadedImage = nil
             self.metadataPanel.clear()
             self.imageViewController.showMessage(L10n.t(
                 "无法解码 \(item.displayPath)：\(error.localizedDescription)",
@@ -1096,11 +1123,50 @@ final class MainViewController: NSViewController {
         folderMemory.remember(item, in: folder, images: currentFolderItems)
     }
 
+    private func setSDRToHDREnabled(_ enabled: Bool) {
+        sdrToHDR.setEnabled(enabled)
+        updateSDRToHDRControl()
+    }
+
+    private func setSDRToHDRStrength(_ strength: Float) {
+        sdrToHDR.setStrength(strength)
+        imageViewController.setSDRToHDRStrength(strength)
+        updateSDRToHDRControl()
+    }
+
+    private func updateSDRToHDRControl() {
+        let available = (currentLoadedImage.map {
+            SDRToHDRController.supports($0)
+        } ?? false) && sdrToHDR.isAvailable
+        let status: String?
+        switch sdrToHDR.state {
+        case .unavailable:
+            status = L10n.t("当前图片不支持", "Not available")
+        case .idle:
+            status = sdrToHDR.isEnabled ? nil : L10n.t("关闭", "Off")
+        case .processing:
+            status = L10n.t("生成中…", "Generating…")
+        case .ready:
+            status = L10n.t("已生成", "Ready")
+        case .failed:
+            status = L10n.t("失败", "Failed")
+        }
+        metadataPanel.updateSDRToHDR(
+            available: available && sdrToHDR.isAvailable,
+            enabled: sdrToHDR.isEnabled,
+            strength: sdrToHDR.strength,
+            status: status
+        )
+    }
+
     /// 清空当前图像，并作废在途解码、预览和底图回调。
     private func clearCurrentImage() {
         decode.clear()
+        sdrToHDR.clear()
+        currentLoadedImage = nil
         imageViewController.clear()
         metadataPanel.clear()
+        updateSDRToHDRControl()
         updateBackdrop(for: nil)
     }
 }

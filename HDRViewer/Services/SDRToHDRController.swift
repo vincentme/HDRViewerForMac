@@ -1,0 +1,165 @@
+import Foundation
+import CoreImage
+import CoreGraphics
+
+enum SDRToHDRState: Equatable {
+    case unavailable
+    case idle
+    case processing
+    case ready
+    case failed(String)
+
+    var isEnabled: Bool {
+        switch self {
+        case .processing, .ready, .failed:
+            return true
+        case .unavailable, .idle:
+            return false
+        }
+    }
+}
+
+/// 负责当前图片的 GMNet 生命周期：可用性判断、后台推理、缓存、取消和状态。
+final class SDRToHDRController {
+    static let modelVersion = "GMNet-realworld-2048-f32-v1"
+
+    var onStateChange: ((SDRToHDRState) -> Void)?
+    var onGainMap: ((SDRToHDRGainMap) -> Void)?
+    var onClear: (() -> Void)?
+
+    private let inference = SDRToHDRInference()
+    private let cache = NSCache<NSString, GainMapBox>()
+    private var generation: UInt64 = 0
+    private var currentItem: ImageItem?
+    private var currentLoaded: LoadedImage?
+    private var enabled = ViewPreferences.sdrToHDREnabled
+    private(set) var strength = ViewPreferences.sdrToHDRStrength
+    private(set) var state: SDRToHDRState = .idle
+
+    private final class GainMapBox {
+        let gainMap: SDRToHDRGainMap
+        init(_ gainMap: SDRToHDRGainMap) {
+            self.gainMap = gainMap
+        }
+    }
+
+    init() {
+        cache.countLimit = 6
+        cache.totalCostLimit = 96 * 1024 * 1024
+    }
+
+    var isAvailable: Bool { inference.isAvailable }
+    var isEnabled: Bool { enabled }
+
+    /// 当前图片是否是适合 GMNet 的 SDR 单帧图。
+    static func supports(_ loaded: LoadedImage) -> Bool {
+        loaded.metadata.frameCount <= 1
+            && loaded.metadata.contentHeadroom <= 1.01
+    }
+
+    func prepare(loaded: LoadedImage, item: ImageItem) {
+        currentLoaded = loaded
+        // 同一张图从代理升级到全尺寸时不需要重跑网络；已有的 gain map 仍适用。
+        if enabled,
+           state == .processing,
+           currentItem?.isSameFile(as: item) == true {
+            currentItem = item
+            return
+        }
+        currentItem = item
+        generation &+= 1
+        let token = generation
+
+        guard Self.supports(loaded), inference.isAvailable else {
+            // 保留用户开关，但当前图片不能生成。
+            state = .unavailable
+            onClear?()
+            onStateChange?(state)
+            return
+        }
+
+        guard enabled else {
+            state = .idle
+            onClear?()
+            onStateChange?(state)
+            return
+        }
+
+        let key = Self.cacheKey(for: item, loaded: loaded)
+        if let cached = cache.object(forKey: key) {
+            state = .ready
+            onGainMap?(cached.gainMap)
+            onStateChange?(state)
+            return
+        }
+
+        state = .processing
+        onClear?()
+        onStateChange?(state)
+
+        inference.infer(
+            image: loaded.image,
+            orientation: loaded.metadata.orientation
+        ) { [weak self] result in
+            guard let self, self.generation == token, self.currentItem?.isSameFile(as: item) == true else {
+                return
+            }
+            switch result {
+            case .success(let gainMap):
+                self.cache.setObject(
+                    GainMapBox(gainMap),
+                    forKey: key,
+                    cost: gainMap.data.count
+                )
+                self.state = .ready
+                self.onGainMap?(gainMap)
+                self.onStateChange?(self.state)
+            case .failure(let error):
+                let message = error.localizedDescription
+                self.state = .failed(message)
+                NSLog("[HDRViewer] GMNet failed: \(message)")
+                self.onStateChange?(self.state)
+            }
+        }
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        self.enabled = enabled
+        ViewPreferences.sdrToHDREnabled = enabled
+        guard let currentLoaded, let currentItem else { return }
+
+        if enabled {
+            prepare(loaded: currentLoaded, item: currentItem)
+        } else {
+            generation &+= 1
+            state = Self.supports(currentLoaded) && inference.isAvailable ? .idle : .unavailable
+            onClear?()
+            onStateChange?(state)
+        }
+    }
+
+    func setStrength(_ strength: Float) {
+        self.strength = min(max(strength, 0), 1)
+        ViewPreferences.sdrToHDRStrength = self.strength
+    }
+
+    func clear() {
+        generation &+= 1
+        currentItem = nil
+        currentLoaded = nil
+        state = .idle
+        onClear?()
+        onStateChange?(state)
+    }
+
+    private static func cacheKey(for item: ImageItem, loaded: LoadedImage) -> NSString {
+        // GMNet 只用 ≤4096 长边代理；同一张图从 4096 代理升级到全尺寸时
+        // 模型实际输入尺寸相同，避免在 1:1 时重复推理一遍。
+        let extent = loaded.image.extent
+        let cap = 4096.0
+        let scale = min(1.0, cap / max(extent.width, extent.height))
+        let width = Int((extent.width * scale).rounded())
+        let height = Int((extent.height * scale).rounded())
+        return "\(item.identity.cacheKey)|\(modelVersion)|\(width)x\(height)" as NSString
+    }
+}

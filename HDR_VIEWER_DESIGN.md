@@ -1759,7 +1759,7 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 | P0 | CI 与性能/UI 回归 | 有测试/baseline，但无 CI、性能门槛和自动 UI 截图 | 11、15.4 |
 | P1 | HDR 参考能力 | display-relative EDR；没有参考白/绝对 nits 模式 | 4.6、5.1 |
 | P1 | 浏览功能 | 无对比/幻灯片/历史/书签；网格明确只做单选 | 3.2、3.3 |
-| P1 | SDR→HDR（GMNet） | 模型 spike 已完成；Core ML float32 方案验证通过，App 集成未开始 | 15.9 |
+| P1 | SDR→HDR（GMNet） | 初版查看已接入（Core ML + gain map + 强度滑杆）；性能/色彩验收与导出未做 | 15.9 |
 | P1 | 错误与可发现性 | 错误提示偏少；快捷键无速查；可访问性未系统补齐 | 10、3.3 |
 | P2 | Swift 6 并发 | 大量 GCD + token + dispatchPrecondition | 9.1 |
 | P2 | 控制器拆分 | `MainViewController` 约 1078 行，`ImageViewController`/`BrowserViewController` 各约 640 行 | 9 |
@@ -1785,7 +1785,7 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 
 **2. CI 与性能/UI 回归**
 
-- 现状：本地有 138 个测试和 24 个 baseline fixtures，但没有 CI、内存/CPU 性能门槛，也没有自动 UI 截图回归。
+- 现状：本地有 140 个测试和 24 个 baseline fixtures，但没有 CI、内存/CPU 性能门槛，也没有自动 UI 截图回归。
 - 下一步：
   - GitHub Actions 跑 macOS 15/26 矩阵：测试、Release、TSan/ASan、baseline 解码；
   - 截图回归覆盖工具栏溢出、网格、侧栏宽度、胶片条死区等关键布局；
@@ -1845,20 +1845,20 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 2. 再根据用户方向选 P1：专业用户优先参考 HDR；普通用户优先对比/幻灯片/错误提示。
 3. P2 与 P1 并行小步做，不做大爆炸重构。
 
-> 基线状态：当前测试 138 个（1 个真实 RAW 跳过），fixtures 24 个（约 29MB）；所有 P0/P1/P2 项在实现后都应先进入本路线图和 baseline/CI 验收，再标记完成。
+> 基线状态：当前测试 140 个（1 个真实 RAW 跳过），fixtures 24 个（约 29MB）；所有 P0/P1/P2 项在实现后都应先进入本路线图和 baseline/CI 验收，再标记完成。
 
 ### 15.9 SDR→HDR（GMNet）方案
 
-> 状态：模型 spike 已完成，App 尚未集成。模型转换/性能结果见 [SDR_TO_HDR_SPIKE.md](SDR_TO_HDR_SPIKE.md)，完整方案见 [SDR_TO_HDR_PLAN.md](SDR_TO_HDR_PLAN.md)。
+> 状态：初版查看已接入，App 内可用 inspector 开关 + 强度滑杆；导出/性能验收未完成。模型转换/性能结果见 [SDR_TO_HDR_SPIKE.md](SDR_TO_HDR_SPIKE.md)，完整方案见 [SDR_TO_HDR_PLAN.md](SDR_TO_HDR_PLAN.md)。
 
 方案要点：
 
 - 使用 GMNet `G_realworld.pth`（203 nit SDR 白、1015 nit 峰值，`Qmax≈2.32`）；只增强亮度，不改变色相/饱和度。
-- 正式目标运行时为 **Core ML**；spike 已验证改写 adaptive pool / 动态 depthwise 卷积后，float32 固定 2048×2048 模型可在约 0.28s 完成 4K 代理推理；ONNX 仅用于导出/数值对拍，MLX 不作为首版运行时。
-- 复用 P0 的 ≤4096 长边代理生成半分辨率 gain map；不直接对 8K 全尺寸推理。
-- gain map 在 Metal shader 中按 `2^(gain·Qmax·strength)` 应用；slider 只改 uniform 和 `contentHeadroom`，不重新推理。
-- `strength=0` 严格回退 SDR，`strength=1` 峰值约为 SDR 白的 5 倍；只对 SDR 静态图启用，HDR/RAW/动画保持原路径。
-- 首版只做查看；ISO 21496-1 gain map / AVIF / Ultra HDR 导出单独立项。
+- 正式运行时为 **Core ML**；spike 已验证改写 adaptive pool / 动态 depthwise 卷积后，float32 固定 2048×2048 模型可在约 0.17–0.28s 完成 2048 级推理；ONNX 仅用于导出/数值对拍，MLX 不作为首版运行时。
+- 复用 P0 的 ≤4096 长边代理生成半分辨率 gain map；不直接对 8K 全尺寸推理。App 模型为 `HDRViewer/Resources/GMNet.mlpackage`，转换脚本为 `scripts/gmnet_export.py`。
+- gain map 在 Metal shader 中按 `2^(gain·Qmax·strength)` 应用；slider 只改 uniform 和 `contentHeadroom`，不重新推理。`SDRToHDRInference` 负责 Core ML 预处理/推理，`SDRToHDRController` 负责状态、缓存和取消。
+- `strength=0` 严格回退 SDR，`strength=1` 峰值约为 SDR 白的 5 倍；只对 SDR 静态图启用，HDR/RAW/动画保持原路径。默认关闭，开关/强度持久化。
+- 首版只做查看；ISO 21496-1 gain map / AVIF / Ultra HDR 导出单独立项。直方图目前仍是原始 SDR 分布，HUD/inspector 的 content headroom 显示生成后的值。
 
 ---
 

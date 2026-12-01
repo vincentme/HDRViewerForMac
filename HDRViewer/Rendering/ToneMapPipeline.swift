@@ -21,6 +21,8 @@ final class ToneMapPipeline {
     let pipelineState: MTLRenderPipelineState
     let ciContext: CIContext
     let colorSpace: CGColorSpace
+    /// 没有生成 gain map 时绑定的 1×1 零纹理，避免 shader 采样 nil texture。
+    private let fallbackGainTexture: MTLTexture
 
     init?(device: MTLDevice) {
         guard let colorSpace = CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020),
@@ -42,9 +44,28 @@ final class ToneMapPipeline {
             return nil
         }
 
+        let gainDescriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .r16Float,
+            width: 1,
+            height: 1,
+            mipmapped: false
+        )
+        gainDescriptor.usage = .shaderRead
+        guard let fallbackGainTexture = device.makeTexture(descriptor: gainDescriptor) else {
+            return nil
+        }
+        var zero = Float16(0)
+        fallbackGainTexture.replace(
+            region: MTLRegionMake2D(0, 0, 1, 1),
+            mipmapLevel: 0,
+            withBytes: &zero,
+            bytesPerRow: MemoryLayout<Float16>.stride
+        )
+
         self.device = device
         self.pipelineState = pipelineState
         self.colorSpace = colorSpace
+        self.fallbackGainTexture = fallbackGainTexture
         self.ciContext = CIContext(mtlDevice: device, options: [
             .workingColorSpace: colorSpace,
             .outputColorSpace: colorSpace,
@@ -68,6 +89,8 @@ final class ToneMapPipeline {
         commandBuffer: MTLCommandBuffer,
         displayHeadroom: Float,
         contentHeadroom: Float,
+        gainMap: MTLTexture? = nil,
+        gainScale: Float = 0,
         scale: SIMD2<Float> = SIMD2(1, 1),
         offset: SIMD2<Float> = SIMD2(0, 0),
         clearColor: MTLClearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
@@ -92,12 +115,16 @@ final class ToneMapPipeline {
                 Self.isToneMappingEnabled(contentHeadroom: contentHeadroom) ? 1.0 : 0.0
             )
             var transform = SIMD4<Float>(offset.x, offset.y, 0, 0)
+            // x = gainScale（Qmax * strength）；yzw 预留。
+            var gainParams = SIMD4<Float>(gainScale, 0, 0, 0)
 
             encoder.setRenderPipelineState(pipelineState)
             encoder.setVertexBytes(&params, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
             encoder.setVertexBytes(&transform, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
             encoder.setFragmentBytes(&params, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+            encoder.setFragmentBytes(&gainParams, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
             encoder.setFragmentTexture(input, index: 0)
+            encoder.setFragmentTexture(gainMap ?? fallbackGainTexture, index: 1)
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         }
 
@@ -143,10 +170,17 @@ final class ToneMapPipeline {
 
     fragment float4 fragment_main(VertexOut in [[stage_in]],
                                   texture2d<float> image [[texture(0)]],
-                                  constant float4 &params [[buffer(0)]]) {
+                                  texture2d<float> gainMap [[texture(1)]],
+                                  constant float4 &params [[buffer(0)]],
+                                  constant float4 &gainParams [[buffer(1)]]) {
         constexpr sampler imageSampler(coord::normalized, filter::linear, address::clamp_to_edge);
         float4 sample = image.sample(imageSampler, in.uv);
         float3 rgb = sample.rgb;
+
+        // 源图由 CIContext.render 写入 Metal 纹理时会上下翻转，而 gain map 是
+        // 直接按 CGImage 顶部行上传的；gain map 采样必须再做一次 V 翻转。
+        float gain = gainMap.sample(imageSampler, float2(in.uv.x, 1.0 - in.uv.y)).r;
+        rgb *= exp2(gain * gainParams.x);
 
         bool toneMapEnabled = params.w > 0.5;
         float headroom = max(params.z, 1.0);

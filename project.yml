@@ -33,6 +33,8 @@ targets:
   HDRViewer:
     type: application
     platform: macOS
+    dependencies:
+      - sdk: CoreML.framework
     sources:
       - path: HDRViewer
     info:

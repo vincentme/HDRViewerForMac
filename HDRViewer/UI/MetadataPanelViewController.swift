@@ -39,7 +39,11 @@ final class MetadataPanelViewController: NSViewController {
     private let histogramView = HistogramView()
     private let headroomView = HeadroomMeterView()
     private let statsStack = NSStackView()
+    private let sdrToHDRControl = SDRToHDRControlView()
     private var collapsedSections: Set<String> = []
+
+    var onSDRToHDRToggle: ((Bool) -> Void)?
+    var onSDRToHDRStrength: ((Float) -> Void)?
 
     private var lastFileName: String?
     private var lastMetadata: ImageMetadata?
@@ -97,6 +101,15 @@ final class MetadataPanelViewController: NSViewController {
         statsStack.addArrangedSubview(headroomView)
         view.addSubview(statsStack)
 
+        sdrToHDRControl.translatesAutoresizingMaskIntoConstraints = false
+        sdrToHDRControl.onToggle = { [weak self] enabled in
+            self?.onSDRToHDRToggle?(enabled)
+        }
+        sdrToHDRControl.onStrengthChanged = { [weak self] strength in
+            self?.onSDRToHDRStrength?(strength)
+        }
+        view.addSubview(sdrToHDRControl)
+
         contentStack.orientation = .vertical
         contentStack.alignment = .leading
         contentStack.distribution = .fill
@@ -139,7 +152,12 @@ final class MetadataPanelViewController: NSViewController {
             headroomView.widthAnchor.constraint(equalTo: statsStack.widthAnchor),
             headroomView.heightAnchor.constraint(equalToConstant: 44),
 
-            scrollView.topAnchor.constraint(equalTo: statsStack.bottomAnchor, constant: 10),
+            sdrToHDRControl.topAnchor.constraint(equalTo: statsStack.bottomAnchor, constant: 8),
+            sdrToHDRControl.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
+            sdrToHDRControl.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
+            sdrToHDRControl.heightAnchor.constraint(equalToConstant: 68),
+
+            scrollView.topAnchor.constraint(equalTo: sdrToHDRControl.bottomAnchor, constant: 8),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -194,6 +212,13 @@ final class MetadataPanelViewController: NSViewController {
         histogramView.histogram = histogram
         headroomView.stats = headroom
         headroomView.isHidden = headroom == nil
+    }
+
+    func updateSDRToHDR(available: Bool, enabled: Bool, strength: Float, status: String?) {
+        sdrToHDRControl.setAvailable(available)
+        sdrToHDRControl.setToggle(enabled)
+        sdrToHDRControl.setStrength(strength)
+        sdrToHDRControl.setStatus(status)
     }
 
     #if DEBUG
