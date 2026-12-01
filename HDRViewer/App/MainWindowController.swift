@@ -128,6 +128,11 @@ final class MainWindowController: NSWindowController {
         mainViewController.openFolder(at: url)
     }
 
+    /// Finder「打开方式」、Dock 拖放和命令行共用：目录或单张图片。
+    func openURL(at url: URL) {
+        mainViewController.openURL(at: url)
+    }
+
     @objc func setDecodeDimension(_ sender: NSMenuItem) {
         let value = (sender.representedObject as? NSNumber)?.intValue ?? 0
         mainViewController.setDecodeDimension(value)

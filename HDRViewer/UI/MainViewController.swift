@@ -34,6 +34,8 @@ final class MainViewController: NSViewController {
     private let folderMemory = FolderMemory()
     private var currentFolderURL: URL?
     private var currentFolderItems: [ImageItem] = []
+    /// Finder / 命令行打开单张图时，等扫描完成后再选中这张，而不是回到目录记忆。
+    private var pendingOpenImageURL: URL?
     /// 当前显示的图片由解码编排器持有，视图层只读。
     private var currentImage: ImageItem? { decode.currentItem }
     private lazy var contentContainer = ContentContainerViewController(
@@ -302,7 +304,46 @@ final class MainViewController: NSViewController {
         openFolder(at: url)
     }
 
+    /// Finder「打开方式」、拖到 Dock 或命令行传入目录/图片文件。
+    func openURL(at url: URL) {
+        loadViewIfNeeded()
+
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
+            NSLog("[HDRViewer] path does not exist: \(url.path)")
+            showTransientStatus(L10n.t("找不到文件：\(url.lastPathComponent)", "File not found: \(url.lastPathComponent)"))
+            return
+        }
+
+        if isDirectory.boolValue {
+            openFolder(at: url)
+        } else {
+            openImageFile(at: url)
+        }
+    }
+
+    private func openImageFile(at url: URL) {
+        guard FormatRegistry.isSupported(url: url) else {
+            NSLog("[HDRViewer] unsupported image: \(url.path)")
+            showTransientStatus(L10n.t(
+                "不支持的文件类型：\(url.lastPathComponent)",
+                "Unsupported file type: \(url.lastPathComponent)"
+            ))
+            return
+        }
+
+        let imageURL = url.resolvingSymlinksInPath().standardizedFileURL
+        let folderURL = imageURL.deletingLastPathComponent()
+        // 从 Finder 打开单张图时，用户期望看到图片本身，而不是上次留下的网格。
+        setViewMode(.loupe, persist: false)
+        openFolder(at: folderURL, pendingImage: imageURL)
+    }
+
     func openFolder(at url: URL) {
+        openFolder(at: url, pendingImage: nil)
+    }
+
+    private func openFolder(at url: URL, pendingImage: URL?) {
         loadViewIfNeeded()
 
         var isDirectory: ObjCBool = false
@@ -315,6 +356,7 @@ final class MainViewController: NSViewController {
         }
 
         rootURL = url
+        pendingOpenImageURL = pendingImage
         recentFolders.add(url)
         thumbnailProvider.removeAll()
         folderWatcher.start(url: url)
@@ -937,7 +979,24 @@ final class MainViewController: NSViewController {
 
         contentContainer.setFilmstripAvailable(!images.isEmpty)
 
-        let preferred = folderMemory.preferredImage(in: url, from: images)
+        // 打开单张文件时优先选中它；文件打不开/不在扫描结果里才回退到目录记忆。
+        var preferred: ImageItem?
+        if let target = pendingOpenImageURL {
+            preferred = images.first {
+                $0.url.resolvingSymlinksInPath().standardizedFileURL == target
+            }
+            pendingOpenImageURL = nil
+            if preferred == nil {
+                showTransientStatus(L10n.t(
+                    "没有在文件夹中找到：\(target.lastPathComponent)",
+                    "Could not find in folder: \(target.lastPathComponent)"
+                ))
+            }
+        }
+        if preferred == nil {
+            preferred = folderMemory.preferredImage(in: url, from: images)
+        }
+
         filmstripViewController.configure(
             folderName: name,
             images: images,

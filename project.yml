@@ -35,11 +35,52 @@ targets:
     platform: macOS
     sources:
       - path: HDRViewer
+    info:
+      path: HDRViewer/Info.plist
+      properties:
+        CFBundleDisplayName: HDR Viewer
+        LSApplicationCategoryType: public.app-category.graphics-design
+        NSPrincipalClass: NSApplication
+        NSHighResolutionCapable: true
+        LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Image
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.image
+              - public.jpeg-xl
+              - com.adobe.raw-image
+              - com.canon.cr2-raw-image
+              - com.canon.cr3-raw-image
+              - com.sony.arw-raw-image
+              - com.nikon.raw-image
+              - com.nikon.nefx-raw-image
+              - com.nikon.nrw-raw-image
+              - com.fuji.raw-image
+              - com.olympus.or-raw-image
+              - com.panasonic.raw-image
+              - com.pentax.raw-image
+              - com.samsung.raw-image
+              - com.hasselblad.3fr-raw-image
+              - com.epson.raw-image
+              - com.kodak.raw-image
+              - com.leica.raw-image
+              - com.sony.sr2-raw-image
+              - public.jpeg-2000
+              - com.ilm.openexr-image
+              - public.radiance
+              - com.microsoft.bmp
+              - com.adobe.photoshop-image
+              - org.webmproject.webp
     settings:
       base:
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: HDRViewer/Info.plist
         PRODUCT_BUNDLE_IDENTIFIER: com.yunlu.HDRViewer
         PRODUCT_NAME: HDRViewer
-        INFOPLIST_KEY_NSHighResolutionCapable: YES
         ENABLE_APP_SANDBOX: NO
         SWIFT_OBJC_BRIDGING_HEADER: HDRViewer/HDRViewer-Bridging-Header.h
         HEADER_SEARCH_PATHS: $(VENDOR_PREFIX)/include $(VCPKG_PREFIX)/include

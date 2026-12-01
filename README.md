@@ -33,8 +33,9 @@
 | 操作 | 方式 |
 |---|---|
 | 打开文件夹 | 菜单「文件 → 打开文件夹…」（`Cmd+O`） |
-| 从命令行打开 | `HDRViewer.app/Contents/MacOS/HDRViewer ~/Pictures` |
-| 从 Finder 打开 | 把文件夹拖到 Dock 图标上，或 `open -a "HDR Viewer" ~/Pictures` |
+| 从命令行打开 | `HDRViewer.app/Contents/MacOS/HDRViewer ~/Pictures` 或 `... ~/Pictures/photo.jpg` |
+| 从 Finder 打开 | 把文件夹/图片拖到 Dock 图标上，或 `open -a "HDR Viewer" ~/Pictures` |
+| 打开单张图片 | Finder 右键图片 →「打开方式」→「HDR Viewer」；应用以父目录为列表并选中该图，文件名显示在右侧信息面板（HUD 开启时也显示） |
 | 在目录树中移动 | `⌥↑` / `⌥↓`（普通 `↑` / `↓` 不移动目录） |
 | 查看某个目录 | 点击目录，胶片条换成该目录的图片并回到上次查看的那张 |
 | 上一张 / 下一张 | 当前目录有图片时直接按 `←` / `→`；没有图片时这两个键折叠 / 展开目录。也可用 `Cmd+[` / `Cmd+]` |

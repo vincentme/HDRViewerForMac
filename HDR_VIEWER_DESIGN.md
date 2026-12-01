@@ -169,6 +169,7 @@
 - 树里只展示目录（根目录也是一个节点）：图片不再出现在树里，统一放进胶片条。
 - 目录徽标是本目录**直接**包含的图片数，与胶片条一致；含子目录的总数只用于胶片条的空状态提示。
 - 选中目录后胶片条换成该目录的直接图片，并自动选中「该目录上次查看的那张」；从没看过就选第一张。
+- Finder「打开方式」/命令行传单张图片：以父目录为根扫描，扫描完成后优先选中该文件并切到单张；`Info.plist` 以 `LSHandlerRank = Alternate` 注册 `public.image`、JXL 和常见 RAW UTI，不抢系统默认图片查看器。
 - 不启用 App Sandbox（发布形态是 GitHub 直发，见 12.4），根文件夹直接持久化路径；若将来上架 Mac App Store，改为 security-scoped bookmark，根目录内的子目录随根授权可读。
 - 首版用“手动刷新”；文件系统监听（FSEvents）作为后续增强。
 
@@ -1711,6 +1712,7 @@ CI secrets：`DEVELOPER_ID_P12`、`P12_PASSWORD`、`TEAM_ID`、`NOTARY_KEY_ID`�
 |---|---|---|
 | Xcode 工程 | 完成 | Swift 5、AppKit 纯代码 UI；部署目标 macOS 15.0 |
 | 本地文件夹浏览 | 完成 | 始终递归扫描子目录；目录树按层级展示，胶片条只显示当前目录的直接图片 |
+| 单文件打开 | 完成 | Finder「打开方式」/命令行传图片文件时，以父目录为根扫描，扫描完成后选中该文件并切到单张；`Info.plist` 注册 `public.image`、JXL 与常见 RAW 为 Viewer |
 | 扫描规则 | 完成 | 跳过隐藏文件、package、符号链接；递归模式显示相对路径；自然排序 |
 | ImageIO 解码 | 完成 | `kCGImageSourceDecodeToHDR`；macOS 26+ 开启 `kCGComputeHDRStats` |
 | JXL 解码 | 完成 | libjxl，4 worker 线程；保留原始 PQ/HLG；全量解码后由 Core Image 缩放到最长边 8192 |

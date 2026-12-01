@@ -2,6 +2,8 @@ import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowController: MainWindowController?
+    /// Launch Services 可能在 applicationDidFinishLaunching 之前送来打开事件。
+    private var pendingOpenURL: URL?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 外观可在「设置 → 外观」里切换，默认跟随系统。
@@ -11,11 +13,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         buildMenu(openFolderTarget: controller)
         controller.showWindow(nil)
 
-        // 命令行传目录：`HDRViewer.app/Contents/MacOS/HDRViewer ~/Pictures`
+        // 命令行传目录或图片文件：`HDRViewer <path>`
         // Release 版同样生效，便于脚本化冒烟与打包后验证。
         let arguments = Array(CommandLine.arguments.dropFirst())
-        if let path = arguments.first, !path.hasPrefix("-") {
-            controller.openFolder(at: URL(fileURLWithPath: path))
+        if let pendingOpenURL {
+            self.pendingOpenURL = nil
+            controller.openURL(at: pendingOpenURL)
+        } else if let path = arguments.first, !path.hasPrefix("-") {
+            controller.openURL(at: URL(fileURLWithPath: path))
         }
 
         #if DEBUG
@@ -195,14 +200,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    /// 支持 `open -a HDR Viewer ~/Pictures`、把文件夹拖到 Dock 图标上。
+    /// 支持 `open -a HDR Viewer ~/Pictures`、Finder「打开方式」、Dock 拖放；
+    /// 目录和多张图里的第一张都交给 `openURL` 分流。
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard let url = urls.first, let windowController else { return }
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
-              isDirectory.boolValue
-        else { return }
-        windowController.openFolder(at: url)
+        guard let url = urls.first else { return }
+        guard let windowController else {
+            if pendingOpenURL == nil { pendingOpenURL = url }
+            return
+        }
+        windowController.openURL(at: url)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
