@@ -1502,7 +1502,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 窗口三段式布局（第 1 期） | 完成 | 左栏目录树 + 236pt 信息面板（名称/尺寸/位深/帧/色彩空间/headroom/方向/代理），右栏预览 + 112pt 胶片条占位（可折叠到 28pt）；外层保留可拖动 sidebar，内层用 Auto Layout 固定高度 |
 | 侧边栏文件夹树 | 完成 | 树里只留目录（含根节点），图片移入胶片条；`BrowserTreeBuilder` 按 `displayPath` 建树并归集每个目录的直接图片，徽标显示本目录张数；`NSOutlineView` + source list，重建时保留展开与选中 |
 | 胶片条与逐目录记忆 | 完成 | `NSCollectionView` 横向缩略图，选中与预览双向同步；切换目录时由 `FolderMemory` 回到该目录上次查看的图片（按 URL → fileID → 原索引兜底）；缩略图磁盘缓存改由胶片条负责 |
-| 大图内存 | 完成 | JXL 超过 8192 长边时改用 `JxlDecoderSetImageOutCallback` 按整数倍格点降采样，不再分配全尺寸输出缓冲；菜单「设置 → 大图解码」可在代理/全尺寸间切换。3 张 75MP 实测进程占用 2697MB → 1151MB |
+| 大图内存 | 完成 | JXL 超过 8192 长边时改用 `JxlDecoderSetImageOutCallback` 按整数倍格点降采样，不再分配全尺寸输出缓冲；静态 ImageIO 大图（>16MP）先出 ≤4096 代理，1:1 再按设置上限解全尺寸；菜单「设置 → 大图解码」控制全尺寸上限。3 张 75MP JXL 实测进程占用 2697MB → 1151MB；101MP JPEG 代理约 215MB，全尺寸约 333MB |
 | HDR 显示验证矩阵 | 完成 | 把 tone mapping 抽成 `ToneMapPipeline`（实时渲染与测试共用同一 shader），用离线 Metal 渲染覆盖「内容 headroom × 显示 headroom」矩阵：SDR/HDR 直通、4× 压到 1×/2×/4×、16× 渐近上限、保色相、单调性；实机项（SDR 屏、HDR 屏、换屏）列入 5.5 的人工清单 |
 | 多帧 / 动画 | 完成 | ImageIO 容器（HEICS、动画 AVIF/WebP、GIF、APNG、多页 TIFF）按需逐帧解码；JXL 动画由 libjxl 顺序解出全部帧。播放条支持播放/暂停、拖动进度、上一帧/下一帧（空格、`,`、`.`），HUD 显示「第 k/N 帧 · fps」 |
 | 逐帧缓存 | 完成 | `FrameCache` 按字节预算做 LRU（默认 256MB），播放时提前解下一帧；`ImageIOFrameProvider` 内存里只留缓存中的几帧 |
@@ -1699,7 +1699,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 4. ~~补 HEIF/AVIF 增益图的端到端 golden~~ **已完成**：用 ImageIO 的 `kCGImageDestinationEncodeToISOGainmap` 现场生成 HEIC/AVIF（float 图 + `CGImageCreateCopyWithContentHeadroom` 标记 headroom），覆盖元数据解析、增益图取像素与 GPU 融合，并与 ImageIO 的 HDR 解码逐带对照；不引入第三方样本，也不需要 libheif。
 5. ~~支持多帧/动画（JXL、HEIC、AVIF、WebP 与多页图像）~~ **已完成**：ImageIO 容器逐帧按需解码 + JXL 动画顺序解码；播放条支持播放/暂停、拖动、逐帧（空格 / `,` / `.`）；`FrameCache` 按字节预算 LRU 并预取下一帧。
 6. ~~建立 HDR 显示验证矩阵~~ **已完成**：`ToneMapPipeline` 抽出后，9 个离线渲染用例覆盖内容/显示 headroom 组合、保色相与单调性；实机项整理成 5.5 的人工清单。
-7. ~~大图内存专项~~ **已完成**：`JxlDecoderSetImageOutCallback` 可以完全跳过全尺寸输出缓冲，按整数倍格点降采样后单张峰值从 701MB 降到 270MB，三张驻留从 2697MB 降到 1151MB；未采用「代理 + 空闲全解码」的两段式方案。
+7. ~~大图内存专项~~ **已完成（JXL）**：`JxlDecoderSetImageOutCallback` 可以完全跳过全尺寸输出缓冲，按整数倍格点降采样后单张峰值从 701MB 降到 270MB，三张驻留从 2697MB 降到 1151MB；JXL 未采用「代理 + 空闲全解码」的两段式方案，静态 ImageIO 大图则另走「≤4096 代理 + 1:1 全尺寸」两阶段（见 15.8.1）。
 8. ~~确定并补上仓库的 LICENSE~~ **已完成**：采用 Apache-2.0，补 `LICENSE` 全文与 `NOTICE` 署名，README、打包脚本、12.5 节同步；剩余可选事项是给 README 加截图或 demo。
 9. ~~界面第 2 期：树只留文件夹，胶片条接入缩略图与逐目录记忆~~ **已完成**：树只保留目录（含根节点），胶片条显示当前目录的直接图片，`FolderMemory` 按 URL → fileID → 原索引兜底恢复上次查看的图片。
 10. ~~界面第 3 期：EXIF 解析与复制~~ **已完成**：`ExifSummary` 从 ImageIO 属性提取拍摄参数，追加「拍摄」分组；面板支持一键复制全部与逐行右键复制。
@@ -1755,7 +1755,7 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 
 | 级别 | 方向 | 当前缺口 | 参考 |
 |---|---|---|---|
-| P0 | 大图内存与首帧 | 静态 ImageIO 大图两阶段已完成；UltraHDR/RAW 仍全尺寸，内存压力策略和 8K 自动基准待补 | 9.2、15.4 |
+| P0 | 大图内存与首帧 | **部分完成**：静态 ImageIO 大图两阶段已完成；UltraHDR/RAW 仍全尺寸，内存压力策略和 8K 自动基准待补 | 9.2、15.4 |
 | P0 | CI 与性能/UI 回归 | 有测试/baseline，但无 CI、性能门槛和自动 UI 截图 | 11、15.4 |
 | P1 | HDR 参考能力 | display-relative EDR；没有参考白/绝对 nits 模式 | 4.6、5.1 |
 | P1 | 浏览功能 | 无对比/幻灯片/历史/书签；网格明确只做单选 | 3.2、3.3 |
@@ -1766,7 +1766,7 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 
 #### 15.8.1 P0：最影响实际使用
 
-**1. 大图内存与首帧延迟**
+**1. 大图内存与首帧延迟（部分完成，静态 ImageIO 已落地）**
 
 - 已完成（静态 ImageIO）：
   - 单帧、超过 16MP 的 JPEG/HEIC/AVIF/WebP/TIFF 等先按长边 ≤4096 的 2 的幂次 `kCGImageSourceSubsampleFactor` 解出代理；解码仍在后台串行队列，主线程只接收结果。
@@ -1776,7 +1776,11 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 - 仍待：
   - UltraHDR JPEG、RAW 和动画没有可配置的输出缩放，仍由各自解码器全尺寸输出；大图预取时应跳过或改用 ImageIO 预览，避免后台峰值。
   - 内存压力策略（系统内存警告时主动裁缓存）和 48MP/8K 自动性能门槛仍未做。
-- 验收：8K 图首帧不阻塞主线程，预览内存显著低于全尺寸解码；100% 时仍能按需取全尺寸。
+- 验收结果（静态 ImageIO）：
+  - ✅ 大图首帧在后台解码，主线程只做纹理交换，不阻塞 UI；
+  - ✅ 代理内存显著低于全尺寸：101MP JPEG 代理 2912×2184 / 约 215MB，全尺寸 5824×4368 / 约 333MB；
+  - ✅ 1:1 或手动放大到 100% 能按需升级全尺寸，并保留缩放/平移；
+  - ⏳ UltraHDR/RAW/动画、系统内存压力响应、自动 8K/48MP 基准仍待补。
 
 **2. CI 与性能/UI 回归**
 
