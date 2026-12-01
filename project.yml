@@ -186,6 +186,7 @@ targets:
       - path: HDRViewer/Model/AnimationPlayer.swift
       - path: HDRViewer/Model/ImageItem.swift
       - path: HDRViewer/Model/GridGrouping.swift
+      - path: HDRViewer/Model/GridSorting.swift
       - path: HDRViewer/Model/RenderLimits.swift
       - path: HDRViewer/UI/KeyCode.swift
       - path: HDRViewer/UI/BrowserNode.swift

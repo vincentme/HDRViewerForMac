@@ -1,12 +1,15 @@
 import Foundation
 
 enum GridGroupGranularity: Int, CaseIterable {
-    case year = 0
-    case month = 1
+    case all = 0
+    case year = 1
+    case month = 2
 }
 
 struct GridGroup {
+    let key: String
     let title: String
+    let date: Date?
     let images: [ImageItem]
 }
 
@@ -15,35 +18,26 @@ enum GridGrouping {
         items: [ImageItem],
         dates: [String: Date],
         granularity: GridGroupGranularity,
+        sortKey: GridSortKey = .captureDate,
+        sortAscending: Bool = false,
         calendar: Calendar = .current
     ) -> [GridGroup] {
-        let sorted = items.sorted { lhs, rhs in
-            let left = dates[lhs.identity.cacheKey]
-            let right = dates[rhs.identity.cacheKey]
-            switch (left, right) {
-            case let (left?, right?) where left != right:
-                return left > right
-            case (.some, .none):
-                return true
-            case (.none, .some):
-                return false
-            default:
-                return ImageItem.isOrderedBefore(lhs, rhs)
-            }
+        guard granularity != .all else {
+            return [GridGroup(
+                key: "all",
+                title: "",
+                date: nil,
+                images: GridSorting.sorted(
+                    items,
+                    dates: dates,
+                    key: sortKey,
+                    ascending: sortAscending
+                )
+            )]
         }
 
-        var groups: [GridGroup] = []
-        var currentKey: String?
-        var currentTitle = ""
-        var currentImages: [ImageItem] = []
-
-        func flush() {
-            guard !currentImages.isEmpty else { return }
-            groups.append(GridGroup(title: currentTitle, images: currentImages))
-            currentImages = []
-        }
-
-        for item in sorted {
+        var buckets: [String: (title: String, date: Date?, images: [ImageItem])] = [:]
+        for item in items {
             let date = dates[item.identity.cacheKey]
             let key: String
             let title: String
@@ -63,16 +57,38 @@ enum GridGrouping {
                 key = "unknown"
                 title = L10n.t("未知日期", "Unknown Date")
             }
-
-            if key != currentKey {
-                flush()
-                currentKey = key
-                currentTitle = title
-            }
-            currentImages.append(item)
+            var bucket = buckets[key] ?? (title: title, date: date, images: [])
+            bucket.date = bucket.date ?? date
+            bucket.images.append(item)
+            buckets[key] = bucket
         }
-        flush()
-        return groups
+
+        return buckets
+            .map { key, bucket in
+                GridGroup(
+                    key: key,
+                    title: bucket.title,
+                    date: bucket.date,
+                    images: GridSorting.sorted(
+                        bucket.images,
+                        dates: dates,
+                        key: sortKey,
+                        ascending: sortAscending
+                    )
+                )
+            }
+            .sorted { lhs, rhs in
+                switch (lhs.date, rhs.date) {
+                case let (left?, right?):
+                    return left > right
+                case (.some, .none):
+                    return true
+                case (.none, .some):
+                    return false
+                case (.none, .none):
+                    return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
+                }
+            }
     }
 
     private static func yearTitle(_ year: Int) -> String {

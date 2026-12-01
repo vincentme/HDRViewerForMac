@@ -11,11 +11,14 @@ final class PhotoDateResolver {
     static let shared = PhotoDateResolver()
 
     private let cache = NSCache<NSString, NSDate>()
-    private let queue = DispatchQueue(
-        label: "com.yunlu.HDRViewer.photoDates",
-        qos: .userInitiated,
-        attributes: .concurrent
-    )
+    /// 限制并发，避免大目录一次创建上千个 ImageIO 读取任务导致风火轮。
+    private let operationQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "com.yunlu.HDRViewer.photoDates"
+        queue.qualityOfService = .userInitiated
+        queue.maxConcurrentOperationCount = 4
+        return queue
+    }()
 
     private init() {
         cache.countLimit = 4096
@@ -25,6 +28,9 @@ final class PhotoDateResolver {
         items: [ImageItem],
         completion: @escaping ([String: Date]) -> Void
     ) {
+        // 切目录/切模式时取消上一批未开始的读取；旧回调由调用方 token 丢弃。
+        operationQueue.cancelAllOperations()
+
         var results: [String: Date] = [:]
         var missing: [ImageItem] = []
         var seen = Set<String>()
@@ -47,12 +53,9 @@ final class PhotoDateResolver {
         let group = DispatchGroup()
         let resultLock = NSLock()
         for item in missing {
-            group.enter()
-            queue.async { [weak self] in
-                guard let self else {
-                    group.leave()
-                    return
-                }
+            let operation = BlockOperation()
+            operation.addExecutionBlock { [weak self, weak operation] in
+                guard let self, operation?.isCancelled != true else { return }
                 let key = item.identity.cacheKey
                 let date = self.readDate(for: item)
                 if let date {
@@ -61,8 +64,12 @@ final class PhotoDateResolver {
                     results[key] = date
                     resultLock.unlock()
                 }
+            }
+            operation.completionBlock = {
                 group.leave()
             }
+            group.enter()
+            operationQueue.addOperation(operation)
         }
         group.notify(queue: .main) {
             completion(results)

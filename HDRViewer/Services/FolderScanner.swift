@@ -29,6 +29,8 @@ final class FolderScanner {
         .isDirectoryKey,
         .isSymbolicLinkKey,
         .contentModificationDateKey,
+        .creationDateKey,
+        .fileSizeKey,
         .fileResourceIdentifierKey
     ]
 
@@ -241,7 +243,9 @@ final class FolderScanner {
             url: url,
             displayPath: displayPath,
             modificationDate: values.contentModificationDate,
-            fileID: values.fileResourceIdentifier as? Data
+            fileID: values.fileResourceIdentifier as? Data,
+            creationDate: values.creationDate,
+            fileSize: Int64(values.fileSize ?? 0)
         )
     }
 

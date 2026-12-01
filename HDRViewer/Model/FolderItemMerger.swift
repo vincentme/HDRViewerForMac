@@ -36,7 +36,9 @@ enum FolderItemMerger {
                     url: newURL,
                     displayPath: displayPath,
                     modificationDate: item.modificationDate,
-                    fileID: item.fileID
+                    fileID: item.fileID,
+                    creationDate: item.creationDate,
+                    fileSize: item.fileSize
                 )
             }
         }

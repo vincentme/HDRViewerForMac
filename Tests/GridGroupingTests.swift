@@ -7,12 +7,13 @@ final class GridGroupingTests: XCTestCase {
         return calendar
     }
 
-    private func item(_ name: String, id: UInt8) -> ImageItem {
+    private func item(_ name: String, id: UInt8, size: Int64 = 0) -> ImageItem {
         ImageItem(
             url: URL(fileURLWithPath: "/tmp/\(name)"),
             displayPath: name,
             modificationDate: nil,
-            fileID: Data([id])
+            fileID: Data([id]),
+            fileSize: size
         )
     }
 
@@ -33,6 +34,23 @@ final class GridGroupingTests: XCTestCase {
         XCTAssertEqual(components.year, 2024)
         XCTAssertEqual(components.month, 7)
         XCTAssertEqual(components.day, 1)
+    }
+
+    func testSortingByNameAndSize() {
+        let a = item("a.jpg", id: 1, size: 10)
+        let b = item("b.jpg", id: 2, size: 30)
+        let c = item("c.jpg", id: 3, size: 20)
+
+        XCTAssertEqual(
+            GridSorting.sorted([c, b, a], dates: [:], key: .name, ascending: true)
+                .map(\.displayPath),
+            ["a.jpg", "b.jpg", "c.jpg"]
+        )
+        XCTAssertEqual(
+            GridSorting.sorted([a, c, b], dates: [:], key: .fileSize, ascending: false)
+                .map(\.displayPath),
+            ["b.jpg", "c.jpg", "a.jpg"]
+        )
     }
 
     func testMonthAndYearGroupingAreNewestFirst() {

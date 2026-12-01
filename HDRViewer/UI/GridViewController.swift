@@ -13,11 +13,13 @@ final class GridViewController: ThumbnailBrowserViewController {
     private let titleLabel = NSTextField(labelWithString: L10n.t("网格", "Grid"))
     private let subtitleLabel = NSTextField(labelWithString: "")
     private let groupingControl = NSSegmentedControl(
-        labels: [L10n.t("年", "Year"), L10n.t("月", "Month")],
+        labels: [L10n.t("全部", "All"), L10n.t("年", "Year"), L10n.t("月", "Month")],
         trackingMode: .selectOne,
         target: nil,
         action: nil
     )
+    private let sortPopup = NSPopUpButton()
+    private let directionButton = NSButton()
     private let hintLabel = EmptyStateView(font: .systemFont(ofSize: 13), color: .secondaryLabelColor)
     private let flowLayout = NSCollectionViewFlowLayout()
 
@@ -25,10 +27,16 @@ final class GridViewController: ThumbnailBrowserViewController {
     private var bottomOverlayInset: CGFloat = 0
     /// zen / 网格切换会改变可视宽度，等布局稳定后再把选中格滚回来。
     private var revealAfterLayout = false
-    private var groupGranularity: GridGroupGranularity = .month
+    private var groupGranularity: GridGroupGranularity = ViewPreferences.gridGranularity
+    private var sortKey: GridSortKey = ViewPreferences.gridSort
+    private var sortAscending = ViewPreferences.gridSortAscending
+    private var collapsedGroupKeys: Set<String> = []
     private var latestImages: [ImageItem] = []
     private var latestDates: [String: Date] = [:]
     private var groupingToken: UInt64 = 0
+    private var dateRequestToken: UInt64 = 0
+    private var datesResolved = false
+    private var dateResolutionInFlight = false
     private var magnifyAccumulator: CGFloat = 0
 
     override func loadView() {
@@ -51,15 +59,42 @@ final class GridViewController: ThumbnailBrowserViewController {
         groupingControl.selectedSegment = groupGranularity.rawValue
         groupingControl.target = self
         groupingControl.action = #selector(groupingChanged)
-        groupingControl.setWidth(30, forSegment: 0)
+        groupingControl.setWidth(38, forSegment: 0)
         groupingControl.setWidth(30, forSegment: 1)
+        groupingControl.setWidth(30, forSegment: 2)
         groupingControl.setContentHuggingPriority(.required, for: .horizontal)
         groupingControl.toolTip = L10n.t(
-            "按拍摄时间分组；无拍摄时间使用文件修改时间",
-            "Group by capture time; fall back to file modification time"
+            "全部：平铺；年/月：按拍摄时间分组。无拍摄时间使用文件修改时间",
+            "All: flat; Year/Month: group by capture time, falling back to file modification time"
         )
 
-        let header = NSStackView(views: [titleLabel, subtitleLabel, groupingControl])
+        sortPopup.addItems(withTitles: GridSortKey.allCases.map(\.title))
+        sortPopup.selectItem(at: sortKey.rawValue)
+        sortPopup.controlSize = .small
+        sortPopup.target = self
+        sortPopup.action = #selector(sortChanged)
+        sortPopup.setContentHuggingPriority(.required, for: .horizontal)
+        sortPopup.toolTip = L10n.t("网格排序方式", "Grid sort")
+
+        directionButton.title = sortAscending ? "↑" : "↓"
+        directionButton.isBordered = false
+        directionButton.bezelStyle = .inline
+        directionButton.font = .systemFont(ofSize: 13, weight: .semibold)
+        directionButton.target = self
+        directionButton.action = #selector(sortDirectionChanged)
+        directionButton.toolTip = sortAscending
+            ? L10n.t("当前升序，点击切换为降序", "Ascending; click for descending")
+            : L10n.t("当前降序，点击切换为升序", "Descending; click for ascending")
+        directionButton.translatesAutoresizingMaskIntoConstraints = false
+
+        let controls = NSStackView(views: [groupingControl, sortPopup, directionButton])
+        controls.orientation = .horizontal
+        controls.alignment = .centerY
+        controls.spacing = 8
+        controls.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(controls)
+
+        let header = NSStackView(views: [titleLabel, subtitleLabel])
         header.orientation = .horizontal
         header.alignment = .centerY
         header.spacing = 10
@@ -140,7 +175,11 @@ final class GridViewController: ThumbnailBrowserViewController {
             header.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 22),
             header.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -22),
 
-            scrollView.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 8),
+            controls.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 6),
+            controls.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 22),
+            controls.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -22),
+
+            scrollView.topAnchor.constraint(equalTo: controls.bottomAnchor, constant: 8),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -157,6 +196,7 @@ final class GridViewController: ThumbnailBrowserViewController {
     override func viewDidLayout() {
         super.viewDidLayout()
         updateLayoutMetrics()
+        startDateResolutionIfNeeded()
         revealPendingSelectionIfPossible()
     }
 
@@ -180,10 +220,14 @@ final class GridViewController: ThumbnailBrowserViewController {
         hintLabel.isHidden = hasImages
         hintLabel.text = hasImages ? "" : emptyHint
         groupingControl.isEnabled = hasImages
+        sortPopup.isEnabled = hasImages
+        directionButton.isEnabled = hasImages
 
         latestImages = images
         groupingToken &+= 1
-        let token = groupingToken
+        dateRequestToken &+= 1
+        dateResolutionInFlight = false
+        datesResolved = false
         guard hasImages else {
             latestDates = [:]
             clearImages()
@@ -191,21 +235,12 @@ final class GridViewController: ThumbnailBrowserViewController {
             return
         }
 
-        // 先用文件修改时间立即分组，再异步补上 EXIF 拍摄时间并刷新；
-        // 避免大目录首次打开时为了读 EXIF 而空白等待。
+        // 平铺模式先用文件时间排序，不读取 EXIF；年/月模式先用修改时间
+        // 即时分组，再异步补拍摄时间，避免大目录首次打开风火轮。
         let provisional = provisionalDates(for: images)
         latestDates = provisional
-        applyGroupedImages(images, dates: provisional, selected: selected)
-
-        PhotoDateResolver.shared.resolve(items: images) { [weak self] dates in
-            guard let self, self.groupingToken == token else { return }
-            self.latestDates = dates
-            self.applyGroupedImages(
-                images,
-                dates: dates,
-                selected: self.currentItem ?? selected
-            )
-        }
+        applyOrderedImages(images, dates: provisional, selected: selected)
+        startDateResolutionIfNeeded()
     }
 
     /// 没有打开文件夹 / 正在扫描等占位状态。
@@ -217,22 +252,58 @@ final class GridViewController: ThumbnailBrowserViewController {
         hintLabel.text = text
         hintLabel.isHidden = false
         groupingControl.isEnabled = false
+        sortPopup.isEnabled = false
+        directionButton.isEnabled = false
         revealAfterLayout = false
         groupingToken &+= 1
+        dateRequestToken &+= 1
+        datesResolved = false
+        dateResolutionInFlight = false
         latestImages = []
         latestDates = [:]
+        collapsedGroupKeys = []
 
         clearImages()
         updateLayoutMetrics()
     }
 
-    // MARK: - 日期分组 / 缩放
+    // MARK: - 排序 / 日期分组 / 缩放
 
     @objc private func groupingChanged() {
         let granularity = GridGroupGranularity(
             rawValue: groupingControl.selectedSegment
-        ) ?? .month
+        ) ?? .all
         setGranularity(granularity)
+    }
+
+    @objc private func sortChanged() {
+        sortKey = GridSortKey(rawValue: sortPopup.indexOfSelectedItem) ?? .name
+        ViewPreferences.gridSort = sortKey
+        sortPopup.selectItem(at: sortKey.rawValue)
+        applyOrderedImages(
+            latestImages,
+            dates: latestDates,
+            selected: currentItem
+        )
+        startDateResolutionIfNeeded()
+    }
+
+    @objc private func sortDirectionChanged() {
+        sortAscending.toggle()
+        ViewPreferences.gridSortAscending = sortAscending
+        updateDirectionButton()
+        applyOrderedImages(
+            latestImages,
+            dates: latestDates,
+            selected: currentItem
+        )
+    }
+
+    private func updateDirectionButton() {
+        directionButton.title = sortAscending ? "↑" : "↓"
+        directionButton.toolTip = sortAscending
+            ? L10n.t("当前升序，点击切换为降序", "Ascending; click for descending")
+            : L10n.t("当前降序，点击切换为升序", "Descending; click for ascending")
     }
 
     private func handleMagnify(_ amount: CGFloat) {
@@ -240,10 +311,18 @@ final class GridViewController: ThumbnailBrowserViewController {
         magnifyAccumulator += amount
         if magnifyAccumulator > 0.12 {
             magnifyAccumulator = 0
-            setGranularity(.month)
+            switch groupGranularity {
+            case .all: setGranularity(.year)
+            case .year: setGranularity(.month)
+            case .month: break
+            }
         } else if magnifyAccumulator < -0.12 {
             magnifyAccumulator = 0
-            setGranularity(.year)
+            switch groupGranularity {
+            case .month: setGranularity(.year)
+            case .year: setGranularity(.all)
+            case .all: break
+            }
         }
     }
 
@@ -251,28 +330,88 @@ final class GridViewController: ThumbnailBrowserViewController {
         guard granularity != groupGranularity else { return }
         groupGranularity = granularity
         groupingControl.selectedSegment = granularity.rawValue
-        updateLayoutMetrics()
-        guard !latestImages.isEmpty else { return }
-        applyGroupedImages(
+        ViewPreferences.gridGranularity = granularity
+        applyOrderedImages(
             latestImages,
             dates: latestDates,
             selected: currentItem
         )
+        startDateResolutionIfNeeded()
     }
 
-    private func applyGroupedImages(
+    var needsCaptureDates: Bool {
+        groupGranularity != .all || sortKey == .captureDate
+    }
+
+    private func startDateResolutionIfNeeded() {
+        guard needsCaptureDates,
+              !datesResolved,
+              !dateResolutionInFlight,
+              !latestImages.isEmpty,
+              !view.isHidden,
+              view.window != nil
+        else { return }
+
+        dateResolutionInFlight = true
+        dateRequestToken &+= 1
+        let token = dateRequestToken
+        let images = latestImages
+        PhotoDateResolver.shared.resolve(items: images) { [weak self] dates in
+            guard let self, self.dateRequestToken == token else { return }
+            self.dateResolutionInFlight = false
+            self.datesResolved = true
+            self.latestDates = dates
+            self.applyOrderedImages(
+                images,
+                dates: dates,
+                selected: self.currentItem
+            )
+        }
+    }
+
+    private func applyOrderedImages(
         _ images: [ImageItem],
         dates: [String: Date],
         selected: ImageItem?
     ) {
-        let groups = GridGrouping.groups(
-            items: images,
-            dates: dates,
-            granularity: groupGranularity
-        )
-        setSections(groups.map {
-            ThumbnailSection(title: $0.title, images: $0.images)
-        })
+        guard !images.isEmpty else { return }
+
+        if groupGranularity == .all {
+            flowLayout.headerReferenceSize = .zero
+            flowLayout.invalidateLayout()
+            let sorted = GridSorting.sorted(
+                images,
+                dates: dates,
+                key: sortKey,
+                ascending: sortAscending
+            )
+            setImages(sorted)
+        } else {
+            flowLayout.headerReferenceSize = NSSize(
+                width: 0,
+                height: Self.sectionHeaderHeight
+            )
+            flowLayout.invalidateLayout()
+            let groups = GridGrouping.groups(
+                items: images,
+                dates: dates,
+                granularity: groupGranularity,
+                sortKey: sortKey,
+                sortAscending: sortAscending
+            )
+            let sections = groups.map { group -> ThumbnailSection in
+                let collapsed = collapsedGroupKeys.contains(group.key)
+                return ThumbnailSection(
+                    title: group.title,
+                    images: collapsed ? [] : group.images,
+                    totalCount: group.images.count,
+                    isCollapsed: collapsed,
+                    groupKey: group.key
+                )
+            }
+            setSections(sections)
+        }
+
         updateLayoutMetrics()
         applySelection(selected)
         if selected != nil {
@@ -281,6 +420,25 @@ final class GridViewController: ThumbnailBrowserViewController {
         } else {
             revealAfterLayout = false
         }
+    }
+
+    private func toggleSection(at index: Int) {
+        guard groupGranularity != .all,
+              sections.indices.contains(index),
+              let key = sections[index].groupKey
+        else { return }
+
+        if collapsedGroupKeys.contains(key) {
+            collapsedGroupKeys.remove(key)
+        } else {
+            collapsedGroupKeys.insert(key)
+        }
+        let selected = currentItem
+        applyOrderedImages(
+            latestImages,
+            dates: latestDates,
+            selected: selected
+        )
     }
 
     private func provisionalDates(for images: [ImageItem]) -> [String: Date] {
@@ -321,6 +479,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         view.needsDisplay = true
         scrollView.needsDisplay = true
         collectionView.needsDisplay = true
+        startDateResolutionIfNeeded()
     }
 
     func setBottomOverlayInset(_ inset: CGFloat) {
@@ -498,7 +657,14 @@ final class GridViewController: ThumbnailBrowserViewController {
         )
         guard let header = header as? GridSectionHeaderView else { return header }
         let section = sections[indexPath.section]
-        header.configure(title: section.title, count: section.images.count)
+        header.configure(
+            title: section.title,
+            count: section.totalCount,
+            collapsed: section.isCollapsed
+        )
+        header.onToggle = { [weak self] in
+            self?.toggleSection(at: indexPath.section)
+        }
         return header
     }
 }
@@ -562,29 +728,33 @@ private final class GridItem: ThumbnailBrowserItem {
 }
 
 private final class GridSectionHeaderView: NSView {
-    private let titleLabel = NSTextField(labelWithString: "")
+    private let toggleButton = NSButton()
     private let countLabel = NSTextField(labelWithString: "")
+    var onToggle: (() -> Void)?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
 
-        titleLabel.font = .systemFont(ofSize: 14, weight: .semibold)
-        titleLabel.textColor = .labelColor
-        titleLabel.lineBreakMode = .byTruncatingTail
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        toggleButton.isBordered = false
+        toggleButton.bezelStyle = .inline
+        toggleButton.alignment = .left
+        toggleButton.contentTintColor = .secondaryLabelColor
+        toggleButton.target = self
+        toggleButton.action = #selector(toggle)
+        toggleButton.translatesAutoresizingMaskIntoConstraints = false
 
         countLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
         countLabel.textColor = .tertiaryLabelColor
         countLabel.alignment = .right
         countLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        addSubview(titleLabel)
+        addSubview(toggleButton)
         addSubview(countLabel)
         NSLayoutConstraint.activate([
-            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
-            titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: countLabel.leadingAnchor, constant: -12),
+            toggleButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
+            toggleButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            toggleButton.trailingAnchor.constraint(lessThanOrEqualTo: countLabel.leadingAnchor, constant: -12),
 
             countLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -20),
             countLabel.centerYAnchor.constraint(equalTo: centerYAnchor)
@@ -597,9 +767,23 @@ private final class GridSectionHeaderView: NSView {
         fatalError("init(coder:) 未实现")
     }
 
-    func configure(title: String, count: Int) {
-        titleLabel.stringValue = title
+    func configure(title: String, count: Int, collapsed: Bool) {
+        let marker = collapsed ? "▸" : "▾"
+        toggleButton.attributedTitle = NSAttributedString(
+            string: "\(marker)  \(title)",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 14, weight: .semibold),
+                .foregroundColor: NSColor.labelColor
+            ]
+        )
         countLabel.stringValue = L10n.photos(count)
+        toggleButton.toolTip = collapsed
+            ? L10n.t("展开此组", "Expand group")
+            : L10n.t("折叠此组", "Collapse group")
+    }
+
+    @objc private func toggle() {
+        onToggle?()
     }
 
     override func viewDidChangeEffectiveAppearance() {

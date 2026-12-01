@@ -3,6 +3,23 @@ import AppKit
 struct ThumbnailSection {
     let title: String
     let images: [ImageItem]
+    let totalCount: Int
+    let isCollapsed: Bool
+    let groupKey: String?
+
+    init(
+        title: String,
+        images: [ImageItem],
+        totalCount: Int? = nil,
+        isCollapsed: Bool = false,
+        groupKey: String? = nil
+    ) {
+        self.title = title
+        self.images = images
+        self.totalCount = totalCount ?? images.count
+        self.isCollapsed = isCollapsed
+        self.groupKey = groupKey
+    }
 }
 
 final class ThumbnailContextImageView: NSImageView {

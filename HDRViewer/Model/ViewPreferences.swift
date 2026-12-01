@@ -47,6 +47,9 @@ enum ViewPreferences {
     private static let thumbnailKey = "HDRViewer.ThumbnailSize"
     private static let customColorKey = "HDRViewer.CustomBackground"
     private static let histogramModeKey = "HDRViewer.HistogramMode"
+    private static let gridGranularityKey = "HDRViewer.GridGranularity"
+    private static let gridSortKey = "HDRViewer.GridSortKey"
+    private static let gridSortAscendingKey = "HDRViewer.GridSortAscending"
     private static let viewModeKey = "HDRViewer.ViewMode"
     private static let sdrToHDREnabledKey = "HDRViewer.SDRToHDREnabled"
     private static let sdrToHDRStrengthKey = "HDRViewer.SDRToHDRStrength"
@@ -98,6 +101,31 @@ enum ViewPreferences {
             return ViewMode(rawValue: defaults.integer(forKey: viewModeKey)) ?? .loupe
         }
         set { defaults.set(newValue.rawValue, forKey: viewModeKey) }
+    }
+
+    /// 网格默认平铺，避免每次打开网格都读取全目录 EXIF；分组是显式模式。
+    static var gridGranularity: GridGroupGranularity {
+        get {
+            guard defaults.object(forKey: gridGranularityKey) != nil else { return .all }
+            return GridGroupGranularity(rawValue: defaults.integer(forKey: gridGranularityKey)) ?? .all
+        }
+        set { defaults.set(newValue.rawValue, forKey: gridGranularityKey) }
+    }
+
+    static var gridSort: GridSortKey {
+        get {
+            guard defaults.object(forKey: gridSortKey) != nil else { return .name }
+            return GridSortKey(rawValue: defaults.integer(forKey: gridSortKey)) ?? .name
+        }
+        set { defaults.set(newValue.rawValue, forKey: gridSortKey) }
+    }
+
+    static var gridSortAscending: Bool {
+        get {
+            guard defaults.object(forKey: gridSortAscendingKey) != nil else { return true }
+            return defaults.bool(forKey: gridSortAscendingKey)
+        }
+        set { defaults.set(newValue, forKey: gridSortAscendingKey) }
     }
 
     /// SDR→HDR 是全局开关，默认关闭，但一旦切换就跨启动保持。
