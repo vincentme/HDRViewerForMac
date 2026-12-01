@@ -91,6 +91,7 @@ final class ToneMapPipeline {
         contentHeadroom: Float,
         gainMap: MTLTexture? = nil,
         gainScale: Float = 0,
+        adjustments: ImageAdjustments = .identity,
         scale: SIMD2<Float> = SIMD2(1, 1),
         offset: SIMD2<Float> = SIMD2(0, 0),
         clearColor: MTLClearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
@@ -117,12 +118,20 @@ final class ToneMapPipeline {
             var transform = SIMD4<Float>(offset.x, offset.y, 0, 0)
             // x = gainScale（Qmax * strength）；yzw 预留。
             var gainParams = SIMD4<Float>(gainScale, 0, 0, 0)
+            // x = exposure EV，y = shadows，z = highlights。
+            var adjustParams = SIMD4<Float>(
+                adjustments.exposure,
+                adjustments.shadows,
+                adjustments.highlights,
+                0
+            )
 
             encoder.setRenderPipelineState(pipelineState)
             encoder.setVertexBytes(&params, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
             encoder.setVertexBytes(&transform, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
             encoder.setFragmentBytes(&params, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
             encoder.setFragmentBytes(&gainParams, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+            encoder.setFragmentBytes(&adjustParams, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
             encoder.setFragmentTexture(input, index: 0)
             encoder.setFragmentTexture(gainMap ?? fallbackGainTexture, index: 1)
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
@@ -172,15 +181,28 @@ final class ToneMapPipeline {
                                   texture2d<float> image [[texture(0)]],
                                   texture2d<float> gainMap [[texture(1)]],
                                   constant float4 &params [[buffer(0)]],
-                                  constant float4 &gainParams [[buffer(1)]]) {
+                                  constant float4 &gainParams [[buffer(1)]],
+                                  constant float4 &adjustParams [[buffer(2)]]) {
         constexpr sampler imageSampler(coord::normalized, filter::linear, address::clamp_to_edge);
         float4 sample = image.sample(imageSampler, in.uv);
         float3 rgb = sample.rgb;
 
+        rgb *= exp2(adjustParams.x);
         // 源图由 CIContext.render 写入 Metal 纹理时会上下翻转，而 gain map 是
         // 直接按 CGImage 顶部行上传的；gain map 采样必须再做一次 V 翻转。
         float gain = gainMap.sample(imageSampler, float2(in.uv.x, 1.0 - in.uv.y)).r;
         rgb *= exp2(gain * gainParams.x);
+
+        // 基础高光/暗部调整：在亮度域做掩码，整体乘回 RGB，避免偏色。
+        float adjustedLuma = max(dot(rgb, float3(0.2627, 0.6780, 0.0593)), 1e-6);
+        float shadowMask = 1.0 - smoothstep(0.0, 0.75, adjustedLuma);
+        float highlightMask = smoothstep(0.5, 1.5, adjustedLuma);
+        float adjust = clamp(
+            1.0 + adjustParams.y * 0.5 * shadowMask + adjustParams.z * 0.5 * highlightMask,
+            0.1,
+            4.0
+        );
+        rgb *= adjust;
 
         bool toneMapEnabled = params.w > 0.5;
         float headroom = max(params.z, 1.0);

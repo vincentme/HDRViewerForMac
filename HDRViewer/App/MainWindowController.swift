@@ -124,6 +124,10 @@ final class MainWindowController: NSWindowController {
         mainViewController.openFolder(sender)
     }
 
+    @objc func saveImage(_ sender: Any?) {
+        mainViewController.saveCurrentImage()
+    }
+
     func openFolder(at url: URL) {
         mainViewController.openFolder(at: url)
     }

@@ -293,6 +293,9 @@ private final class FilmstripItem: ThumbnailBrowserItem {
         container.onAppearanceChange = { [weak self] in
             self?.updateAppearance()
         }
+        container.onContextMenu = { [weak self] event in
+            self?.onContextMenu?(event)
+        }
         view = container
         view.wantsLayer = true
         view.layer?.cornerRadius = 6
@@ -326,9 +329,15 @@ private final class FilmstripItem: ThumbnailBrowserItem {
 
 private final class FilmstripItemView: NSView {
     var onAppearanceChange: (() -> Void)?
+    var onContextMenu: ((NSEvent) -> Void)?
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         onAppearanceChange?()
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        onContextMenu?(event)
+        return nil
     }
 }

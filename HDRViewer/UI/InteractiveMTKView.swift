@@ -9,6 +9,7 @@ final class InteractiveMTKView: MTKView {
     /// 双击：适应 ↔ 1:1 切换（已放大时先回到当前模式锚点）。
     var onDoubleClick: (() -> Void)?
     var onMouseDown: (() -> Void)?
+    var onContextMenu: ((NSEvent) -> Void)?
 
     private var lastDragPoint: CGPoint?
 
@@ -80,5 +81,10 @@ final class InteractiveMTKView: MTKView {
 
     override func mouseUp(with event: NSEvent) {
         lastDragPoint = nil
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        onContextMenu?(event)
+        return nil
     }
 }

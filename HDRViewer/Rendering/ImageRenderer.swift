@@ -41,6 +41,7 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
     /// GMNet 生成的单通道 gain map；nil 表示当前显示原始 SDR/HDR。
     private var gainMapTexture: MTLTexture?
     private var gainScale: Float = 0
+    private var adjustments = ImageAdjustments.identity
     private var zoom: CGFloat = 1.0
     private var panOffset: CGPoint = .zero
     private(set) var zoomMode: ViewPreferences.ZoomMode = .fit
@@ -228,9 +229,7 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
                 self.texture = texture
                 self.imageSize = prepared.size
                 self.baseImageHeadroom = headroom
-                self.imageHeadroom = self.gainMapTexture == nil
-                    ? headroom
-                    : max(powf(2, self.gainScale), 1)
+                self.updateImageHeadroom()
                 NSLog("[HDRViewer] texture \(prepared.width)x\(prepared.height) headroom=\(self.imageHeadroom)")
                 self.onTextureReady?()
             }
@@ -278,16 +277,31 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
         updateSDRToHDRHeadroom(qmax: qmax, strength: strength)
     }
 
+    func setAdjustments(_ adjustments: ImageAdjustments) {
+        self.adjustments = adjustments.clamped()
+        updateImageHeadroom()
+    }
+
     func clearSDRToHDR() {
         gainMapTexture = nil
         gainScale = 0
-        imageHeadroom = baseImageHeadroom
+        updateImageHeadroom()
     }
 
     private func updateSDRToHDRHeadroom(qmax: Float, strength: Float) {
         let clamped = min(max(strength, 0), 1)
         gainScale = qmax * clamped
-        imageHeadroom = max(powf(2, gainScale), 1)
+        updateImageHeadroom()
+    }
+
+    private func updateImageHeadroom() {
+        let gainHeadroom = gainMapTexture == nil ? 1 : max(powf(2, gainScale), 1)
+        let exposureHeadroom = powf(2, adjustments.exposure)
+        let highlightHeadroom = 1 + max(adjustments.highlights, 0) * 0.5
+        imageHeadroom = max(
+            1,
+            max(baseImageHeadroom, gainHeadroom) * exposureHeadroom * highlightHeadroom
+        )
     }
 
     func clear() {
@@ -429,6 +443,7 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
             contentHeadroom: imageHeadroom,
             gainMap: gainMapTexture,
             gainScale: gainScale,
+            adjustments: adjustments,
             scale: scale,
             offset: offset,
             clearColor: view.clearColor

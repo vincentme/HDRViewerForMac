@@ -21,6 +21,7 @@ final class ImageViewController: NSViewController {
     private var observerTokens: [NSObjectProtocol] = []
     private var sdrToHDRGainMap: SDRToHDRGainMap?
     private var sdrToHDRStrength: Float = 0
+    private(set) var adjustments = ImageAdjustments.identity
 
     /// 直方图与 headroom 数据回传给右侧 inspector。
     var onInspectorStatsChanged: ((ImageHistogram?, HeadroomStats?) -> Void)?
@@ -33,6 +34,31 @@ final class ImageViewController: NSViewController {
     /// paused 模式，隐藏期间不会自己重绘。
     func refreshDisplay() {
         metalView.needsDisplay = true
+    }
+
+    var onContextMenu: ((NSEvent) -> Void)?
+    var hasSDRToHDRGainMap: Bool { sdrToHDRGainMap != nil }
+    var isHDRSource: Bool { max(lastMetadata?.contentHeadroom ?? 1, 1) > 1.01 }
+
+    func exportCurrentImage(
+        to url: URL,
+        format: ImageExportFormat,
+        completion: @escaping (Result<Void, Error>) -> Void
+    ) {
+        guard let lastImage, let lastMetadata else {
+            completion(.failure(ImageExportError.invalidImage))
+            return
+        }
+        ImageExportService.shared.export(
+            image: lastImage,
+            orientation: lastMetadata.orientation,
+            gainMap: sdrToHDRGainMap,
+            strength: sdrToHDRStrength,
+            adjustments: adjustments,
+            format: format,
+            to: url,
+            completion: completion
+        )
     }
 
     /// 当前是否偏离模式锚点（zoom ≠ 1）。
@@ -72,6 +98,7 @@ final class ImageViewController: NSViewController {
     override func loadView() {
         let root = CanvasRootView()
         root.onAppearanceChange = { [weak self] in self?.handleAppearanceChange() }
+        root.onContextMenu = { [weak self] event in self?.onContextMenu?(event) }
         view = root
         view.wantsLayer = true
         applyBackground(ViewPreferences.background)
@@ -196,6 +223,9 @@ final class ImageViewController: NSViewController {
         metalView.onMouseDown = { [weak self] in
             self?.onActivate?()
         }
+        metalView.onContextMenu = { [weak self] event in
+            self?.onContextMenu?(event)
+        }
 
         if let layer = metalView.layer as? CAMetalLayer {
             layer.wantsExtendedDynamicRangeContent = true
@@ -267,7 +297,8 @@ final class ImageViewController: NSViewController {
         orientation: CGImagePropertyOrientation,
         contentHeadroom: Float,
         gainMap: SDRToHDRGainMap? = nil,
-        strength: Float = 0
+        strength: Float = 0,
+        adjustments: ImageAdjustments = .identity
     ) {
         histogramToken &+= 1
         let token = histogramToken
@@ -278,7 +309,8 @@ final class ImageViewController: NSViewController {
                 orientation: orientation,
                 contentHeadroom: contentHeadroom,
                 gainMap: gainMap,
-                strength: strength
+                strength: strength,
+                adjustments: adjustments
             )
             DispatchQueue.main.async {
                 guard self.histogramToken == token else { return }
@@ -293,7 +325,8 @@ final class ImageViewController: NSViewController {
         orientation: CGImagePropertyOrientation,
         contentHeadroom: Float,
         gainMap: SDRToHDRGainMap?,
-        strength: Float
+        strength: Float,
+        adjustments: ImageAdjustments
     ) -> ImageHistogram? {
         guard let context = histogramContext, let colorSpace = histogramColorSpace else { return nil }
         let oriented = image.oriented(forExifOrientation: Int32(orientation.rawValue))
@@ -342,6 +375,7 @@ final class ImageViewController: NSViewController {
         let gainWidth = gainMap?.width ?? 0
         let gainHeight = gainMap?.height ?? 0
         let gainScale = (gainMap?.qmax ?? 0) * min(max(strength, 0), 1)
+        let exposureBoost = exp2(adjustments.exposure)
 
         func accumulate(gainValues: UnsafeBufferPointer<UInt16>?) {
             for y in 0..<height {
@@ -350,9 +384,9 @@ final class ImageViewController: NSViewController {
                     let alpha = pixels[index + 3]
                     guard alpha > 0 else { continue }
 
-                    var r = max(pixels[index], 0)
-                    var g = max(pixels[index + 1], 0)
-                    var b = max(pixels[index + 2], 0)
+                    var r = max(pixels[index], 0) * exposureBoost
+                    var g = max(pixels[index + 1], 0) * exposureBoost
+                    var b = max(pixels[index + 2], 0) * exposureBoost
 
                     if let gainValues, gainWidth > 0, gainHeight > 0, gainScale > 0 {
                         let gx = min(gainWidth - 1, max(0, Int(Float(x) / Float(width) * Float(gainWidth))))
@@ -363,6 +397,18 @@ final class ImageViewController: NSViewController {
                         g *= boost
                         b *= boost
                     }
+
+                    let adjustedLuma = max(0.2627 * r + 0.6780 * g + 0.0593 * b, 1e-6)
+                    let shadowMask = 1 - smoothstep(0, 0.75, adjustedLuma)
+                    let highlightMask = smoothstep(0.5, 1.5, adjustedLuma)
+                    let adjust = min(max(
+                        1 + adjustments.shadows * 0.5 * shadowMask
+                            + adjustments.highlights * 0.5 * highlightMask,
+                        0.1
+                    ), 4)
+                    r *= adjust
+                    g *= adjust
+                    b *= adjust
 
                     redBins[binIndex(for: r)] += 1
                     greenBins[binIndex(for: g)] += 1
@@ -398,27 +444,36 @@ final class ImageViewController: NSViewController {
         )
     }
 
-    func display(_ loaded: LoadedImage, fileName: String, resetView: Bool = true) {
+    func display(
+        _ loaded: LoadedImage,
+        fileName: String,
+        resetView: Bool = true,
+        resetAdjustments: Bool = true
+    ) {
         previewView.isHidden = true
         previewView.image = nil
         messageLabel.isHidden = true
         hud.update(fileName: fileName, metadata: loaded.metadata)
-        hud.setContentHeadroomOverride(nil)
         lastMetadata = loaded.metadata
         lastImage = loaded.image
         hud.isHidden = !isHUDVisible
         sdrToHDRGainMap = nil
         sdrToHDRStrength = 0
-        contentHeadroom = max(loaded.metadata.contentHeadroom, 1)
+        if resetAdjustments {
+            adjustments = .identity
+        }
         currentHistogram = nil
+        _ = refreshContentHeadroom()
         updateHeadroom()
         scheduleHistogram(
             for: loaded.image,
             orientation: loaded.metadata.orientation,
-            contentHeadroom: contentHeadroom
+            contentHeadroom: contentHeadroom,
+            adjustments: adjustments
         )
         // 大图代理升级到全尺寸时不能重置缩放/平移，否则用户刚切到 1:1 会被弹回适应窗口。
         renderer?.setImage(loaded.image, metadata: loaded.metadata, resetView: resetView)
+        renderer?.setAdjustments(adjustments)
         metalView.setNeedsDisplay(metalView.bounds)
 
         configurePlayback(for: loaded, fileName: fileName)
@@ -435,18 +490,9 @@ final class ImageViewController: NSViewController {
             qmax: gainMap.qmax,
             strength: sdrToHDRStrength
         )
-        contentHeadroom = max(powf(2, gainMap.qmax * sdrToHDRStrength), 1)
-        hud.setContentHeadroomOverride(contentHeadroom)
+        _ = refreshContentHeadroom()
         currentHistogram = nil
-        if let lastImage, let lastMetadata {
-            scheduleHistogram(
-                for: lastImage,
-                orientation: lastMetadata.orientation,
-                contentHeadroom: contentHeadroom,
-                gainMap: gainMap,
-                strength: sdrToHDRStrength
-            )
-        }
+        scheduleCurrentHistogram()
         notifyStats()
         metalView.setNeedsDisplay(metalView.bounds)
     }
@@ -455,18 +501,9 @@ final class ImageViewController: NSViewController {
         guard let gainMap = sdrToHDRGainMap else { return }
         sdrToHDRStrength = ViewPreferences.quantizedSDRToHDRStrength(strength)
         renderer?.setSDRToHDRStrength(sdrToHDRStrength, qmax: gainMap.qmax)
-        contentHeadroom = max(powf(2, gainMap.qmax * sdrToHDRStrength), 1)
-        hud.setContentHeadroomOverride(contentHeadroom)
+        _ = refreshContentHeadroom()
         currentHistogram = nil
-        if let lastImage, let lastMetadata {
-            scheduleHistogram(
-                for: lastImage,
-                orientation: lastMetadata.orientation,
-                contentHeadroom: contentHeadroom,
-                gainMap: gainMap,
-                strength: sdrToHDRStrength
-            )
-        }
+        scheduleCurrentHistogram()
         notifyStats()
         metalView.setNeedsDisplay(metalView.bounds)
     }
@@ -475,18 +512,47 @@ final class ImageViewController: NSViewController {
         sdrToHDRGainMap = nil
         sdrToHDRStrength = 0
         renderer?.clearSDRToHDR()
-        contentHeadroom = max(lastMetadata?.contentHeadroom ?? 1, 1)
-        hud.setContentHeadroomOverride(nil)
+        _ = refreshContentHeadroom()
         currentHistogram = nil
-        if let lastImage, let lastMetadata {
-            scheduleHistogram(
-                for: lastImage,
-                orientation: lastMetadata.orientation,
-                contentHeadroom: contentHeadroom
-            )
-        }
+        scheduleCurrentHistogram()
         notifyStats()
         metalView.setNeedsDisplay(metalView.bounds)
+    }
+
+    func setAdjustments(_ adjustments: ImageAdjustments) {
+        self.adjustments = adjustments.clamped()
+        renderer?.setAdjustments(self.adjustments)
+        _ = refreshContentHeadroom()
+        currentHistogram = nil
+        scheduleCurrentHistogram()
+        notifyStats()
+        metalView.setNeedsDisplay(metalView.bounds)
+    }
+
+    @discardableResult
+    private func refreshContentHeadroom() -> Float {
+        let base = max(lastMetadata?.contentHeadroom ?? 1, 1)
+        let gain = sdrToHDRGainMap.map {
+            max(powf(2, $0.qmax * sdrToHDRStrength), 1)
+        } ?? 1
+        let exposure = powf(2, adjustments.exposure)
+        let highlights = 1 + max(adjustments.highlights, 0) * 0.5
+        contentHeadroom = max(1, max(base, gain) * exposure * highlights)
+        let hasOverride = sdrToHDRGainMap != nil || !adjustments.isIdentity
+        hud.setContentHeadroomOverride(hasOverride ? contentHeadroom : nil)
+        return contentHeadroom
+    }
+
+    private func scheduleCurrentHistogram() {
+        guard let lastImage, let lastMetadata else { return }
+        scheduleHistogram(
+            for: lastImage,
+            orientation: lastMetadata.orientation,
+            contentHeadroom: contentHeadroom,
+            gainMap: sdrToHDRGainMap,
+            strength: sdrToHDRStrength,
+            adjustments: adjustments
+        )
     }
 
     // MARK: - 动画播放
@@ -758,20 +824,33 @@ final class ImageViewController: NSViewController {
         lastImage = nil
         sdrToHDRGainMap = nil
         sdrToHDRStrength = 0
+        adjustments = .identity
         contentHeadroom = 1
         currentHistogram = nil
         notifyStats()
         renderer?.clear()
         metalView.setNeedsDisplay(metalView.bounds)
     }
+
+    private func smoothstep(_ edge0: Float, _ edge1: Float, _ x: Float) -> Float {
+        guard edge0 != edge1 else { return x < edge0 ? 0 : 1 }
+        let t = min(max((x - edge0) / (edge1 - edge0), 0), 1)
+        return t * t * (3 - 2 * t)
+    }
 }
 
 /// 图像根视图：把外观切换转给控制器，用于重算跟随主题的画布。
 private final class CanvasRootView: NSView {
     var onAppearanceChange: (() -> Void)?
+    var onContextMenu: ((NSEvent) -> Void)?
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         onAppearanceChange?()
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        onContextMenu?(event)
+        return nil
     }
 }

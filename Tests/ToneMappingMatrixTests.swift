@@ -171,6 +171,25 @@ final class ToneMappingMatrixTests: XCTestCase {
         XCTAssertEqual(rows[1], 0.25, accuracy: 2e-3, "底部应使用 gain map 底行")
     }
 
+    /// 基础曝光/暗部调整走同一 shader。
+    func testExposureAndShadowAdjustments() throws {
+        let exposure = try render(
+            [(0.25, 0.25, 0.25)],
+            displayHeadroom: 4,
+            contentHeadroom: 1,
+            adjustments: ImageAdjustments(exposure: 1, shadows: 0, highlights: 0)
+        )
+        XCTAssertEqual(exposure[0].0, 0.5, accuracy: 2e-3)
+
+        let shadow = try render(
+            [(0.05, 0.05, 0.05)],
+            displayHeadroom: 4,
+            contentHeadroom: 1,
+            adjustments: ImageAdjustments(exposure: 0, shadows: 1, highlights: 0)
+        )
+        XCTAssertGreaterThan(shadow[0].0, 0.05)
+    }
+
     /// 阈值判断与 shader 的 `params.w` 保持一致。
     func testToneMappingThreshold() {
         XCTAssertFalse(ToneMapPipeline.isToneMappingEnabled(contentHeadroom: 1.0))
@@ -209,7 +228,8 @@ final class ToneMappingMatrixTests: XCTestCase {
         displayHeadroom: Float,
         contentHeadroom: Float,
         gainMap: MTLTexture? = nil,
-        gainScale: Float = 0
+        gainScale: Float = 0,
+        adjustments: ImageAdjustments = .identity
     ) throws -> [(Float, Float, Float)] {
         let width = colors.count
         var pixels = [Float16]()
@@ -229,7 +249,8 @@ final class ToneMappingMatrixTests: XCTestCase {
             displayHeadroom: displayHeadroom,
             contentHeadroom: contentHeadroom,
             gainMap: gainMap,
-            gainScale: gainScale
+            gainScale: gainScale,
+            adjustments: adjustments
         )
         commandBuffer.commit()
         commandBuffer.waitUntilCompleted()

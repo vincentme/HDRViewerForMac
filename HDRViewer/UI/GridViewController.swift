@@ -333,6 +333,9 @@ private final class GridItem: ThumbnailBrowserItem {
 
     override func loadView() {
         let container = GridCellView()
+        container.onContextMenu = { [weak self] event in
+            self?.onContextMenu?(event)
+        }
         view = container
 
         thumbnailView.imageScaling = .scaleProportionallyUpOrDown
@@ -378,6 +381,13 @@ private final class GridItem: ThumbnailBrowserItem {
 }
 
 private final class GridCellView: NSView {
+    var onContextMenu: ((NSEvent) -> Void)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        onContextMenu?(event)
+        return nil
+    }
+
     private var selected = false
 
     override init(frame frameRect: NSRect) {

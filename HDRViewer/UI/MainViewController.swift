@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 
 final class MainViewController: NSViewController {
     private let browserViewController = BrowserViewController()
@@ -259,11 +260,24 @@ final class MainViewController: NSViewController {
         imageViewController.onDoubleClickImage = { [weak self] in
             self?.toggleFitActual(persist: true)
         }
+        imageViewController.onContextMenu = { [weak self] event in
+            guard let self, let item = self.currentImage else { return }
+            self.showImageContextMenu(for: item, event: event)
+        }
+        filmstripViewController.onContextMenu = { [weak self] item, event in
+            self?.showImageContextMenu(for: item, event: event)
+        }
+        gridViewController.onContextMenu = { [weak self] item, event in
+            self?.showImageContextMenu(for: item, event: event)
+        }
         metadataPanel.onSDRToHDRToggle = { [weak self] enabled in
             self?.setSDRToHDREnabled(enabled)
         }
         metadataPanel.onSDRToHDRStrength = { [weak self] strength in
             self?.setSDRToHDRStrength(strength)
+        }
+        metadataPanel.onImageAdjustmentsChange = { [weak self] adjustments in
+            self?.imageViewController.setAdjustments(adjustments)
         }
         sdrToHDR.onGainMap = { [weak self] gainMap in
             guard let self else { return }
@@ -309,13 +323,15 @@ final class MainViewController: NSViewController {
             self.imageViewController.display(
                 loaded,
                 fileName: item.displayPath,
-                resetView: !isUpgrade
+                resetView: !isUpgrade,
+                resetAdjustments: !isUpgrade
             )
             self.metadataPanel.update(
                 fileName: item.displayPath,
                 metadata: loaded.metadata,
                 fileURL: item.url
             )
+            self.metadataPanel.updateAdjustments(self.imageViewController.adjustments)
             self.sdrToHDR.prepare(loaded: loaded, item: item)
             self.updateSDRToHDRControl()
             // 如果偏好就是 1:1，代理出图后立即补全尺寸。
@@ -1142,6 +1158,174 @@ final class MainViewController: NSViewController {
         folderMemory.remember(item, in: folder, images: currentFolderItems)
     }
 
+    // MARK: - 文件右键菜单 / 保存
+
+    private func showImageContextMenu(for item: ImageItem, event: NSEvent) {
+        let menu = NSMenu()
+        menu.addItem(contextItem(
+            title: L10n.t("在单张视图打开", "Open in Loupe"),
+            action: #selector(openImageFromContextMenu(_:)),
+            item: item
+        ))
+        menu.addItem(.separator())
+        menu.addItem(contextItem(
+            title: L10n.t("复制文件名", "Copy File Name"),
+            action: #selector(copyFileName(_:)),
+            item: item
+        ))
+        menu.addItem(contextItem(
+            title: L10n.t("复制路径", "Copy Path"),
+            action: #selector(copyFilePath(_:)),
+            item: item
+        ))
+        menu.addItem(contextItem(
+            title: L10n.t("在 Finder 中显示", "Reveal in Finder"),
+            action: #selector(revealInFinder(_:)),
+            item: item
+        ))
+        menu.addItem(.separator())
+
+        let saveItem = contextItem(
+            title: L10n.t("保存图像…", "Save Image…"),
+            action: #selector(saveImageFromContextMenu(_:)),
+            item: item
+        )
+        saveItem.isEnabled = currentImage?.isSameFile(as: item) == true
+        menu.addItem(saveItem)
+        menu.addItem(contextItem(
+            title: L10n.t("移到废纸篓…", "Move to Trash…"),
+            action: #selector(deleteImage(_:)),
+            item: item
+        ))
+
+        let point = view.convert(event.locationInWindow, from: nil)
+        menu.popUp(positioning: nil, at: point, in: view)
+    }
+
+    private func contextItem(title: String, action: Selector, item: ImageItem) -> NSMenuItem {
+        let menuItem = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        menuItem.target = self
+        menuItem.representedObject = item
+        return menuItem
+    }
+
+    private func item(from sender: NSMenuItem) -> ImageItem? {
+        sender.representedObject as? ImageItem
+    }
+
+    @objc private func openImageFromContextMenu(_ sender: NSMenuItem) {
+        guard let item = item(from: sender) else { return }
+        setViewMode(.loupe)
+        showImage(item)
+    }
+
+    @objc private func copyFileName(_ sender: NSMenuItem) {
+        guard let item = item(from: sender) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(item.url.lastPathComponent, forType: .string)
+    }
+
+    @objc private func copyFilePath(_ sender: NSMenuItem) {
+        guard let item = item(from: sender) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(item.url.path, forType: .string)
+    }
+
+    @objc private func revealInFinder(_ sender: NSMenuItem) {
+        guard let item = item(from: sender) else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([item.url])
+    }
+
+    @objc private func saveImageFromContextMenu(_ sender: NSMenuItem) {
+        saveCurrentImage()
+    }
+
+    @objc private func deleteImage(_ sender: NSMenuItem) {
+        guard let item = item(from: sender) else { return }
+        let alert = NSAlert()
+        alert.messageText = L10n.t("移到废纸篓？", "Move to Trash?")
+        alert.informativeText = L10n.t(
+            "将「\(item.url.lastPathComponent)」移到废纸篓。",
+            "Move “\(item.url.lastPathComponent)” to the Trash."
+        )
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: L10n.t("移到废纸篓", "Move to Trash"))
+        alert.addButton(withTitle: L10n.t("取消", "Cancel"))
+
+        let performDelete = { [weak self] in
+            guard let self else { return }
+            do {
+                try FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
+                self.showTransientStatus(L10n.t("已移到废纸篓", "Moved to Trash"))
+                self.refresh()
+            } catch {
+                let errorAlert = NSAlert()
+                errorAlert.messageText = L10n.t("无法删除文件", "Could not delete file")
+                errorAlert.informativeText = error.localizedDescription
+                errorAlert.alertStyle = .warning
+                errorAlert.runModal()
+            }
+        }
+
+        if let window = view.window {
+            alert.beginSheetModal(for: window) { response in
+                if response == .alertFirstButtonReturn { performDelete() }
+            }
+        } else if alert.runModal() == .alertFirstButtonReturn {
+            performDelete()
+        }
+    }
+
+    /// 保存当前正在显示的图片，包括调整和 SDR→HDR gain map。
+    func saveCurrentImage() {
+        guard let item = currentImage, let window = view.window else { return }
+        let panel = NSSavePanel()
+        panel.title = L10n.t("保存图像", "Save Image")
+        panel.canCreateDirectories = true
+        panel.allowedContentTypes = [.png, .jpeg]
+
+        let hasHDR = imageViewController.hasSDRToHDRGainMap || imageViewController.isHDRSource
+        let formats: [ImageExportFormat] = [.hdrPNG, .sdrPNG, .sdrJPEG]
+        let defaultFormat: ImageExportFormat = hasHDR ? .hdrPNG : .sdrPNG
+        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 190, height: 24), pullsDown: false)
+        popup.addItems(withTitles: formats.map(\.displayName))
+        popup.selectItem(at: formats.firstIndex(of: defaultFormat) ?? 0)
+
+        let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 250, height: 32))
+        let label = NSTextField(labelWithString: L10n.t("格式", "Format"))
+        label.frame = NSRect(x: 0, y: 8, width: 40, height: 18)
+        label.font = .systemFont(ofSize: 11)
+        popup.frame = NSRect(x: 44, y: 3, width: 200, height: 24)
+        accessory.addSubview(label)
+        accessory.addSubview(popup)
+        panel.accessoryView = accessory
+
+        let baseName = item.url.deletingPathExtension().lastPathComponent
+        panel.nameFieldStringValue = "\(baseName)-edited.\(defaultFormat.fileExtension)"
+
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard response == .OK, var url = panel.url, let self else { return }
+            let format = formats[max(0, min(popup.indexOfSelectedItem, formats.count - 1))]
+            if url.pathExtension.lowercased() != format.fileExtension {
+                url = url.deletingPathExtension().appendingPathExtension(format.fileExtension)
+            }
+            self.showTransientStatus(L10n.t("正在保存…", "Saving…"))
+            self.imageViewController.exportCurrentImage(to: url, format: format) { [weak self] result in
+                guard let self else { return }
+                switch result {
+                case .success:
+                    self.showTransientStatus(L10n.t("已保存 \(url.lastPathComponent)", "Saved \(url.lastPathComponent)"))
+                case .failure(let error):
+                    let alert = NSAlert()
+                    alert.messageText = L10n.t("保存失败", "Save Failed")
+                    alert.informativeText = error.localizedDescription
+                    alert.alertStyle = .warning
+                    alert.runModal()
+                }
+            }
+        }
+    }
+
     private func setSDRToHDREnabled(_ enabled: Bool) {
         sdrToHDR.setEnabled(enabled)
         if enabled {
@@ -1239,6 +1423,7 @@ final class MainViewController: NSViewController {
         currentLoadedImage = nil
         imageViewController.clear()
         metadataPanel.clear()
+        metadataPanel.updateAdjustments(.identity)
         updateSDRToHDRControl()
         updateBackdrop(for: nil)
     }

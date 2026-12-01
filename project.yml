@@ -163,6 +163,8 @@ targets:
   HDRViewerTests:
     type: bundle.unit-test
     platform: macOS
+    dependencies:
+      - sdk: CoreML.framework
     sources:
       - path: Tests
       # 解码管线与元数据模型直接编进测试 bundle，测试不依赖 App 的缓存与 UI。
@@ -172,6 +174,11 @@ targets:
       - path: HDRViewer/Services/UltraHDRImageDecoder.swift
       - path: HDRViewer/Services/HeadroomEstimator.swift
       - path: HDRViewer/Services/FormatRegistry.swift
+      - path: HDRViewer/Model/PrefetchPreferences.swift
+      - path: HDRViewer/Services/MemoryPressureMonitor.swift
+      - path: HDRViewer/Services/ImageExportService.swift
+      - path: HDRViewer/Services/SDRToHDRInference.swift
+      - path: HDRViewer/Model/ImageAdjustments.swift
       - path: HDRViewer/Services/FrameProvider.swift
       - path: HDRViewer/Model/FrameAnimation.swift
       - path: HDRViewer/Model/AnimationPlayer.swift

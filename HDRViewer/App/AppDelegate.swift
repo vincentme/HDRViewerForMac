@@ -273,6 +273,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         openItem.target = openFolderTarget
         fileMenu.addItem(openItem)
 
+        let saveItem = NSMenuItem(
+            title: L10n.t("保存图像…", "Save Image…"),
+            action: #selector(MainWindowController.saveImage(_:)),
+            keyEquivalent: "s"
+        )
+        saveItem.target = openFolderTarget
+        fileMenu.addItem(saveItem)
+        fileMenu.addItem(.separator())
+
         let clearCacheItem = NSMenuItem(
             title: L10n.t("清理缩略图缓存…", "Clear Thumbnail Cache…"),
             action: #selector(MainWindowController.clearThumbnailCache(_:)),

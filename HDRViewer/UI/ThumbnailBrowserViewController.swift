@@ -1,8 +1,20 @@
 import AppKit
 
+final class ThumbnailContextImageView: NSImageView {
+    var onContextMenu: ((NSEvent) -> Void)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        onContextMenu?(event)
+        return nil
+    }
+}
+
 /// 胶片条 / 网格共用的缩略图单元：异步取图、占位图、复用时的过期结果丢弃。
 class ThumbnailBrowserItem: NSCollectionViewItem {
-    let thumbnailView = NSImageView()
+    let thumbnailView = ThumbnailContextImageView()
+    var onContextMenu: ((NSEvent) -> Void)? {
+        didSet { thumbnailView.onContextMenu = onContextMenu }
+    }
     private var representedURL: URL?
 
     /// 子类覆盖：胶片条用 160，网格用 400。
@@ -69,6 +81,7 @@ final class ThumbnailBrowserCollectionView: NSCollectionView {
 /// 子类只提供布局、cell、键盘和滚动策略。
 class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSource, NSCollectionViewDelegate {
     var onSelectImage: ((ImageItem) -> Void)?
+    var onContextMenu: ((ImageItem, NSEvent) -> Void)?
 
     let thumbnailProvider: ThumbnailProvider
     let scrollView = NSScrollView()
@@ -217,6 +230,10 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
             return item
         }
         cell.configure(with: images[indexPath.item], provider: thumbnailProvider)
+        cell.onContextMenu = { [weak self] event in
+            guard let self else { return }
+            self.onContextMenu?(self.images[indexPath.item], event)
+        }
         return cell
     }
 

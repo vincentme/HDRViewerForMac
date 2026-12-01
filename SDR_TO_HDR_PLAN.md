@@ -1,6 +1,6 @@
 # SDR → HDR（GMNet）集成方案
 
-> 状态：模型 spike 已完成，App 初版查看已接入（2026-12-01）：Core ML + gain map + 11 档强度滑杆；全局开关默认关闭并跨启动保持，邻图预取后台生成；导出未做。
+> 状态：模型 spike 已完成，App 查看/编辑/保存已接入（2026-12-01）：Core ML + gain map + 11 档强度滑杆；全局开关默认关闭并跨启动保持，邻图预取后台生成；HDR 保存为 16-bit BT.2020 PQ PNG（gain map 容器导出未做）。
 > 目标：在 HDRViewer 内对 SDR 图片做一次 GMNet 推理，生成单通道 gain map，并在 Metal/EDR 管线里用强度滑杆实时调整，不重复推理。
 > 相关材料：
 > - [SDR_TO_HDR_SPIKE.md](SDR_TO_HDR_SPIKE.md)（本次模型转换/性能结果）
@@ -227,7 +227,7 @@ contentHeadroom = exp2(qmax * strength)
 - 状态：`生成中 / 已生成 / 失败 / 当前图片不支持`；失败时保留原 SDR。
 - 显示 `GMNet` 状态；模型固定 real-world 版本。
 - 网格、胶片条、底图继续使用 SDR 缩略图，不自动触发推理。
-- 直方图按当前 gain map 与 strength 重算；HUD/inspector 的 content headroom 显示生成后的 `2^(Qmax·strength)`。
+- 直方图按当前 gain map、strength 与 adjustments 重算；HUD/inspector 的 content headroom 显示生成后的值。
 
 ---
 
@@ -302,7 +302,7 @@ contentHeadroom = exp2(qmax * strength)
 | 训练域外内容 | 老照片/夜景效果不稳定 | 保留原 SDR、slider 0–100%、对比模式；建立 OOD 测试集 |
 | 绝对亮度误解 | 203/1015 nit 与屏幕亮度混淆 | 首版明确 display-relative；以后加参考白/绝对 nits |
 | 模型授权/分发 | 不能随 App 发布 | 附 MIT LICENSE/NOTICE；确认权重授权 |
-| 导出格式复杂 | 阻塞查看功能 | 首版只查看；导出另立 ISO 21496-1 / AVIF / Ultra HDR 任务 |
+| 导出格式复杂 | 阻塞查看功能 | 首版查看 + HDR PQ PNG/SDR 导出；gain map 容器（ISO 21496-1 / AVIF / Ultra HDR）另立任务 |
 
 ---
 
@@ -337,7 +337,7 @@ contentHeadroom = exp2(qmax * strength)
 
 已确定：
 
-- 首版只查看，不导出 HDR。
+- 查看 + 基础曝光/高光/暗部编辑；保存支持 HDR PQ PNG 和 SDR PNG/JPEG，暂不写 gain map 容器。
 - 开关是**全局设置**，默认关闭但跨启动保持；不是每张图独立记忆。
 - strength 为 10% 一档共 11 档，默认 50%。
 - 不做“自动按屏幕 headroom 选强度”，只保留手动 slider。
