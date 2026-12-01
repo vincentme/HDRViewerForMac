@@ -1942,7 +1942,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 
 ### 15.5 下一步
 
-> 发布形态定为 GitHub 直发（源码 + 预编译包），不进入 Mac App Store，所以沙盒不在关键路径上；最终目标是 universal + Developer ID 公证（见 12.6）。
+> 发布形态定为 GitHub 直发（源码 + 预编译包），不进入 Mac App Store，所以沙盒不在关键路径上；最终目标是 universal + Developer ID 公证（见 12.6）。完整 P0 / P1 / P2 改进路线图见 15.8。
 
 1. ~~补解码管线集成测试~~ **已完成**：`DecodePipelineTests` 用运行时生成的 32×32 / 64×64 素材做 golden，覆盖 JXL、HEIC、JPEG、float TIFF、Ultra HDR、EXR、Radiance、JP2 与纹理路径，校验线性 BT.2020 数值、headroom、方向与色彩空间；RAW 走 `HDRVIEWER_TEST_SAMPLES` 的真实素材回归。
 2. ~~用 ImageIO 接入 EXR、Radiance HDR 和 JPEG 2000~~ **已完成**：三者都走 ImageIO，扩展名由 UTI 自动进白名单；实测 EXR 为 32-bit float + 线性、Radiance 为 16-bit half float + 线性、JP2 为 8-bit sRGB，`contentHeadroom` 恒为 0，已由 `HeadroomEstimator` 按峰值补齐。测试素材由 ImageIO 写 EXR/JP2、手写 Radiance。
@@ -2001,6 +2001,104 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 - 已在 `hdviewer_mac` 初始化 git 仓库，默认分支 `main`。
 - `.gitignore` 忽略 `build/`、`DerivedData/`、`xcuserdata/`、`.DS_Store`、`*.xcresult`、`*.log`、`vendor/`。
 - 首次提交已完成；后续按功能增量提交。
+
+### 15.8 改进路线图（P0 / P1 / P2）
+
+这不是承诺清单，而是按“用户价值 / 风险 / 投入”排序的改进池。P0 优先做；P1 取决于产品方向；P2 是持续重构，不阻塞功能。
+
+| 级别 | 方向 | 当前缺口 | 参考 |
+|---|---|---|---|
+| P0 | 分发体验 | ad-hoc、仅 arm64、首次打开被 Gatekeeper 拦 | 12.6 |
+| P0 | 大图内存与首帧 | ImageIO 容器全尺寸解码；缺少内存压力策略和 8K 基准 | 9.2、15.4 |
+| P0 | CI 与性能/UI 回归 | 有测试/baseline，但无 CI、性能门槛和自动 UI 截图 | 11、15.4 |
+| P1 | HDR 参考能力 | display-relative EDR；没有参考白/绝对 nits 模式 | 4.6、5.1 |
+| P1 | 浏览功能 | 无对比/幻灯片/历史/书签；网格明确只做单选 | 3.2、3.3 |
+| P1 | 错误与可发现性 | 错误提示偏少；快捷键无速查；可访问性未系统补齐 | 10、3.3 |
+| P2 | Swift 6 并发 | 大量 GCD + token + dispatchPrecondition | 9.1 |
+| P2 | 控制器拆分 | `MainViewController` 约 1078 行，`ImageViewController`/`BrowserViewController` 各约 640 行 | 9 |
+| P2 | 格式细节 | gain map 单通道、RAW headroom 4.0、float TIFF 无 profile、JXL 动画 1GB 预算 | 4.5、6.8、15.4 |
+
+#### 15.8.1 P0：最影响实际使用
+
+**1. 分发体验**
+
+- 现状：`project.yml` 仍是 ad-hoc、Hardened Runtime 关闭；`package-release.sh` 只构建/校验 arm64。
+- 下一步：按 12.6 完成 universal 依赖、universal App、Developer ID 签名、公证与 staple。
+- 验收：干净 macOS 15 上首次双击无 Gatekeeper 警告；Apple Silicon 和 Intel 都能运行。
+
+**2. 大图内存与首帧延迟**
+
+- 现状：JXL 已有 8192 长边代理和格点采样；ImageIO 的 JPEG/HEIC/AVIF/WebP 仍全尺寸解码，48MP/8K 图容易瞬时占用大量内存。
+- 下一步：
+  - 给 ImageIO 路径加 `CGImageSourceCreateThumbnailAtIndex` / subsampling 预览，先出低分辨率画面；
+  - 放大到 100% 或用户请求时再读全尺寸，保留可取消 token；
+  - 给解码缓存、RAW/JXL 峰值加内存压力策略；
+  - 建立 48MP/8K 图的首帧时间、峰值 RSS、连续翻图基准。
+- 验收：8K 图首帧不阻塞主线程，预览内存显著低于全尺寸解码；100% 时仍能按需取全尺寸。
+
+**3. CI 与性能/UI 回归**
+
+- 现状：本地有 137 个测试和 24 个 baseline fixtures，但没有 CI、内存/CPU 性能门槛，也没有自动 UI 截图回归。
+- 下一步：
+  - GitHub Actions 跑 macOS 15/26 矩阵：测试、Release、TSan/ASan、baseline 解码；
+  - 截图回归覆盖工具栏溢出、网格、侧栏宽度、胶片条死区等关键布局；
+  - 性能基准记录 8K/48MP 解码、缩略图吞吐、网格滚动；
+  - baseline 现约 29MB，其中 DNG 24MB；长期公开仓库考虑 Git LFS 或更小的 RAW 样本。
+- 验收：PR 可自动发现回归；性能指标有基线而不是靠人工感觉。
+
+#### 15.8.2 P1：产品体验上的明显空白
+
+**1. HDR 参考级能力**
+
+- 现状：当前是 display-relative EDR，保留 headroom 比例，不追求绝对 nits/参考白。
+- 下一步：
+  - 增加“参考模式”：显示当前 nits、参考白、`maximumReferenceExtendedDynamicRangeColorComponentValue`；
+  - 提供 BT.2390 或其他可选择的 tone mapping（保留当前 shoulder 作为默认/简单模式）；
+  - 在 HUD/inspector 中标明当前是“显示适配”还是“参考映射”。
+- 定位：适合专业用户和 HDR 对比；普通浏览不强制开启。
+
+**2. 浏览功能**
+
+- 对比模式：A/B、同场景不同格式（正好可用 baseline fixtures）、before/after tone mapping。
+- 幻灯片播放、前进/后退历史、目录书签。
+- 网格目前明确不做多选、排序、过滤、递归；如果产品方向变化，这些是最自然的扩展。
+- HDR 视频是另一个产品方向，不建议顺手塞进图片浏览器。
+
+**3. 错误与可发现性**
+
+- 明确区分“文件损坏”“格式不支持”“解码器失败”“无权限”，给用户可执行的下一步。
+- 增加快捷键速查面板（`⌥↑/⌥↓`、`⌥Return`、`F`、`G/E` 等）。
+- 补 VoiceOver/可访问性标签、减少动画、高对比度支持。
+
+#### 15.8.3 P2：工程结构
+
+**1. Swift 6 并发**
+
+- 现状：GCD + token + `dispatchPrecondition` 已经能工作，`SWIFT_STRICT_CONCURRENCY` 仍是 `minimal`。
+- 下一步：逐步引入 `@MainActor`、actor 和 `Task` 取消；先把 UI 状态、解码回调、缓存边界标注清楚，再提高严格并发级别。
+- 目标不是“全部改成 async/await”，而是让线程契约可被编译器检查。
+
+**2. 继续拆控制器**
+
+- 当前 `MainViewController` 约 1078 行，`ImageViewController` 约 639 行，`BrowserViewController` 约 645 行。
+- 可拆：工具栏状态、筛选/搜索、加载/错误展示、元数据同步、目录树选择逻辑。
+- 原则：保持行为不变、每步有测试；不要为了行数做一次性大重写。
+
+**3. 格式细节**
+
+- gain map 自融合目前以单通道 `.r` 为主，多通道元数据可完善。
+- RAW headroom 固定 4.0，可用实际高光统计替代。
+- float TIFF 缺色彩空间的问题仍存在（按 `ProfileName` 附加 profile）。
+- JXL 动画最多常驻 1GB 帧，可考虑流式/窗口化帧缓存；4K 动画每帧纹理上传也还可优化。
+- 详见 4.5、6.8、15.4；这些是“在需要时补”的专业格式/性能项，不是阻塞主线的 bug。
+
+#### 15.8.4 排序建议
+
+1. 先完成 P0 的分发 + 大图内存 + CI，避免在不可发布的构建上继续堆功能。
+2. 再根据用户方向选 P1：专业用户优先参考 HDR；普通用户优先对比/幻灯片/错误提示。
+3. P2 与 P1 并行小步做，不做大爆炸重构。
+
+> 基线状态：当前测试 137 个（1 个真实 RAW 跳过），fixtures 24 个（约 29MB）；所有 P0/P1/P2 项在实现后都应先进入本路线图和 baseline/CI 验收，再标记完成。
 
 ---
 
