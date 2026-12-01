@@ -312,16 +312,23 @@ final class GridViewController: ThumbnailBrowserViewController {
     private func updateSubtitle() {
         let total = latestImages.count
         let filtered = filteredImages.count
+        let countText: String
         if filterQuery.isEmpty {
-            subtitleLabel.stringValue = total > 0
-                ? L10n.t("\(total) 张 · 双击打开", "\(total) photos · Double-click to open")
+            countText = total > 0
+                ? L10n.t("\(total) 张", "\(total) photos")
                 : ""
         } else {
-            subtitleLabel.stringValue = L10n.t(
-                "\(filtered)/\(total) 张 · 筛选 · 双击打开",
-                "\(filtered)/\(total) photos · filtered · Double-click to open"
+            countText = L10n.t(
+                "\(filtered)/\(total) 张 · 筛选",
+                "\(filtered)/\(total) photos · filtered"
             )
         }
+        let dateStatus = needsCaptureDates && !datesResolved
+            ? L10n.t(" · 读取拍摄时间…", " · reading capture dates…")
+            : ""
+        subtitleLabel.stringValue = countText.isEmpty
+            ? ""
+            : "\(countText)\(dateStatus)\(L10n.t(" · 双击打开", " · double-click to open"))"
     }
 
     private func updateEmptyState() {
@@ -490,6 +497,7 @@ final class GridViewController: ThumbnailBrowserViewController {
             setSections(sections)
         }
 
+        updateSubtitle()
         updateEmptyState()
         updateLayoutMetrics()
         applySelection(selected)
