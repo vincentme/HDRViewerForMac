@@ -20,6 +20,7 @@ final class GridViewController: ThumbnailBrowserViewController {
     )
     private let sortPopup = NSPopUpButton()
     private let directionButton = NSButton()
+    private let filterField = NSSearchField()
     private let hintLabel = EmptyStateView(font: .systemFont(ofSize: 13), color: .secondaryLabelColor)
     private let flowLayout = NSCollectionViewFlowLayout()
 
@@ -33,6 +34,9 @@ final class GridViewController: ThumbnailBrowserViewController {
     private var collapsedGroupKeys: Set<String> = []
     private var latestImages: [ImageItem] = []
     private var latestDates: [String: Date] = [:]
+    private var filterQuery = ""
+    private var folderEmptyHint = ""
+    private var lastSelectedItem: ImageItem?
     private var groupingToken: UInt64 = 0
     private var dateRequestToken: UInt64 = 0
     private var datesResolved = false
@@ -87,7 +91,15 @@ final class GridViewController: ThumbnailBrowserViewController {
             : L10n.t("当前降序，点击切换为升序", "Descending; click for ascending")
         directionButton.translatesAutoresizingMaskIntoConstraints = false
 
-        let controls = NSStackView(views: [groupingControl, sortPopup, directionButton])
+        filterField.placeholderString = L10n.t("筛选文件名", "Filter file name")
+        filterField.controlSize = .small
+        filterField.target = self
+        filterField.action = #selector(filterChanged)
+        filterField.sendsSearchStringImmediately = true
+        filterField.translatesAutoresizingMaskIntoConstraints = false
+        filterField.widthAnchor.constraint(equalToConstant: 150).isActive = true
+
+        let controls = NSStackView(views: [groupingControl, sortPopup, directionButton, filterField])
         controls.orientation = .horizontal
         controls.alignment = .centerY
         controls.spacing = 8
@@ -213,17 +225,17 @@ final class GridViewController: ThumbnailBrowserViewController {
             ?? L10n.t("网格", "Grid")
 
         let hasImages = !images.isEmpty
-        subtitleLabel.stringValue = hasImages
-            ? L10n.t("\(images.count) 张 · 双击打开", "\(images.count) photos · Double-click to open")
-            : ""
-        scrollView.isHidden = !hasImages
-        hintLabel.isHidden = hasImages
-        hintLabel.text = hasImages ? "" : emptyHint
+        folderEmptyHint = emptyHint
+        filterQuery = ""
+        filterField.stringValue = ""
+        filterField.isEnabled = hasImages
         groupingControl.isEnabled = hasImages
         sortPopup.isEnabled = hasImages
         directionButton.isEnabled = hasImages
 
         latestImages = images
+        lastSelectedItem = selected
+        updateSubtitle()
         groupingToken &+= 1
         dateRequestToken &+= 1
         dateResolutionInFlight = false
@@ -231,6 +243,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         guard hasImages else {
             latestDates = [:]
             clearImages()
+            updateEmptyState()
             updateLayoutMetrics()
             return
         }
@@ -239,7 +252,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         // 即时分组，再异步补拍摄时间，避免大目录首次打开风火轮。
         let provisional = provisionalDates(for: images)
         latestDates = provisional
-        applyOrderedImages(images, dates: provisional, selected: selected)
+        applyOrderedImages(filteredImages, dates: provisional, selected: selected)
         startDateResolutionIfNeeded()
     }
 
@@ -254,6 +267,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         groupingControl.isEnabled = false
         sortPopup.isEnabled = false
         directionButton.isEnabled = false
+        filterField.isEnabled = false
         revealAfterLayout = false
         groupingToken &+= 1
         dateRequestToken &+= 1
@@ -261,10 +275,62 @@ final class GridViewController: ThumbnailBrowserViewController {
         dateResolutionInFlight = false
         latestImages = []
         latestDates = [:]
+        filterQuery = ""
+        filterField.stringValue = ""
         collapsedGroupKeys = []
 
         clearImages()
         updateLayoutMetrics()
+    }
+
+    @objc private func filterChanged() {
+        filterQuery = filterField.stringValue
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let selected = currentItem ?? lastSelectedItem
+        lastSelectedItem = selected
+        updateSubtitle()
+        applyOrderedImages(
+            filteredImages,
+            dates: latestDates,
+            selected: selected
+        )
+        startDateResolutionIfNeeded()
+    }
+
+    private var filteredImages: [ImageItem] {
+        guard !filterQuery.isEmpty else { return latestImages }
+        return latestImages.filter {
+            $0.displayPath.localizedCaseInsensitiveContains(filterQuery)
+                || $0.url.lastPathComponent.localizedCaseInsensitiveContains(filterQuery)
+        }
+    }
+
+    private func updateSubtitle() {
+        let total = latestImages.count
+        let filtered = filteredImages.count
+        if filterQuery.isEmpty {
+            subtitleLabel.stringValue = total > 0
+                ? L10n.t("\(total) 张 · 双击打开", "\(total) photos · Double-click to open")
+                : ""
+        } else {
+            subtitleLabel.stringValue = L10n.t(
+                "\(filtered)/\(total) 张 · 筛选 · 双击打开",
+                "\(filtered)/\(total) photos · filtered · Double-click to open"
+            )
+        }
+    }
+
+    private func updateEmptyState() {
+        let visible = !filteredImages.isEmpty
+        scrollView.isHidden = !visible
+        hintLabel.isHidden = visible
+        guard !visible else {
+            hintLabel.text = ""
+            return
+        }
+        hintLabel.text = latestImages.isEmpty
+            ? folderEmptyHint
+            : L10n.t("没有匹配的图像", "No matching photos")
     }
 
     // MARK: - 排序 / 日期分组 / 缩放
@@ -281,9 +347,9 @@ final class GridViewController: ThumbnailBrowserViewController {
         ViewPreferences.gridSort = sortKey
         sortPopup.selectItem(at: sortKey.rawValue)
         applyOrderedImages(
-            latestImages,
+            filteredImages,
             dates: latestDates,
-            selected: currentItem
+            selected: currentItem ?? lastSelectedItem
         )
         startDateResolutionIfNeeded()
     }
@@ -293,9 +359,9 @@ final class GridViewController: ThumbnailBrowserViewController {
         ViewPreferences.gridSortAscending = sortAscending
         updateDirectionButton()
         applyOrderedImages(
-            latestImages,
+            filteredImages,
             dates: latestDates,
-            selected: currentItem
+            selected: currentItem ?? lastSelectedItem
         )
     }
 
@@ -332,9 +398,9 @@ final class GridViewController: ThumbnailBrowserViewController {
         groupingControl.selectedSegment = granularity.rawValue
         ViewPreferences.gridGranularity = granularity
         applyOrderedImages(
-            latestImages,
+            filteredImages,
             dates: latestDates,
-            selected: currentItem
+            selected: currentItem ?? lastSelectedItem
         )
         startDateResolutionIfNeeded()
     }
@@ -348,6 +414,7 @@ final class GridViewController: ThumbnailBrowserViewController {
               !datesResolved,
               !dateResolutionInFlight,
               !latestImages.isEmpty,
+              !filteredImages.isEmpty,
               !view.isHidden,
               view.window != nil
         else { return }
@@ -362,9 +429,9 @@ final class GridViewController: ThumbnailBrowserViewController {
             self.datesResolved = true
             self.latestDates = dates
             self.applyOrderedImages(
-                images,
+                self.filteredImages,
                 dates: dates,
-                selected: self.currentItem
+                selected: self.currentItem ?? self.lastSelectedItem
             )
         }
     }
@@ -374,7 +441,14 @@ final class GridViewController: ThumbnailBrowserViewController {
         dates: [String: Date],
         selected: ImageItem?
     ) {
-        guard !images.isEmpty else { return }
+        if images.isEmpty {
+            setSections([])
+            updateEmptyState()
+            updateLayoutMetrics()
+            applySelection(nil)
+            revealAfterLayout = false
+            return
+        }
 
         if groupGranularity == .all {
             flowLayout.headerReferenceSize = .zero
@@ -412,6 +486,7 @@ final class GridViewController: ThumbnailBrowserViewController {
             setSections(sections)
         }
 
+        updateEmptyState()
         updateLayoutMetrics()
         applySelection(selected)
         if selected != nil {
@@ -433,9 +508,9 @@ final class GridViewController: ThumbnailBrowserViewController {
         } else {
             collapsedGroupKeys.insert(key)
         }
-        let selected = currentItem
+        let selected = currentItem ?? lastSelectedItem
         applyOrderedImages(
-            latestImages,
+            filteredImages,
             dates: latestDates,
             selected: selected
         )
