@@ -61,6 +61,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         groupingControl.segmentStyle = .rounded
         groupingControl.controlSize = .small
         groupingControl.selectedSegment = groupGranularity.rawValue
+        groupingControl.setAccessibilityLabel(L10n.t("网格分组粒度", "Grid grouping granularity"))
         groupingControl.target = self
         groupingControl.action = #selector(groupingChanged)
         groupingControl.setWidth(38, forSegment: 0)
@@ -75,6 +76,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         sortPopup.addItems(withTitles: GridSortKey.allCases.map(\.title))
         sortPopup.selectItem(at: sortKey.rawValue)
         sortPopup.controlSize = .small
+        sortPopup.setAccessibilityLabel(L10n.t("网格排序方式", "Grid sort order"))
         sortPopup.target = self
         sortPopup.action = #selector(sortChanged)
         sortPopup.setContentHuggingPriority(.required, for: .horizontal)
@@ -84,6 +86,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         directionButton.isBordered = false
         directionButton.bezelStyle = .inline
         directionButton.font = .systemFont(ofSize: 13, weight: .semibold)
+        directionButton.setAccessibilityLabel(L10n.t("排序方向", "Sort direction"))
         directionButton.target = self
         directionButton.action = #selector(sortDirectionChanged)
         directionButton.toolTip = sortAscending
@@ -92,6 +95,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         directionButton.translatesAutoresizingMaskIntoConstraints = false
 
         filterField.placeholderString = L10n.t("筛选文件名", "Filter file name")
+        filterField.setAccessibilityLabel(L10n.t("筛选文件名", "Filter by file name"))
         filterField.controlSize = .small
         filterField.target = self
         filterField.action = #selector(filterChanged)
@@ -855,6 +859,9 @@ private final class GridSectionHeaderView: NSView {
         toggleButton.toolTip = collapsed
             ? L10n.t("展开此组", "Expand group")
             : L10n.t("折叠此组", "Collapse group")
+        toggleButton.setAccessibilityLabel(
+            "\(title)，\(countLabel.stringValue)，\(toggleButton.toolTip ?? "")"
+        )
     }
 
     @objc private func toggle() {

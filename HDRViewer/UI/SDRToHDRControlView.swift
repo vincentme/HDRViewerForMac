@@ -28,6 +28,7 @@ final class SDRToHDRControlView: NSView {
             "用 GMNet 为 SDR 图片生成 HDR 高光",
             "Use GMNet to generate HDR highlights for an SDR image"
         )
+        titleButton.setAccessibilityLabel(L10n.t("SDR 转 HDR 开关", "SDR to HDR toggle"))
 
         statusLabel.font = .systemFont(ofSize: 10)
         statusLabel.textColor = .secondaryLabelColor
@@ -45,6 +46,7 @@ final class SDRToHDRControlView: NSView {
         slider.numberOfTickMarks = 11
         slider.allowsTickMarkValuesOnly = true
         slider.tickMarkPosition = .below
+        slider.setAccessibilityLabel(L10n.t("SDR 转 HDR 强度", "SDR to HDR strength"))
         slider.translatesAutoresizingMaskIntoConstraints = false
         slider.toolTip = L10n.t("调节 GMNet 高光强度（10% 一档）", "Adjust GMNet strength in 10% steps")
 

@@ -314,13 +314,14 @@ final class MainWindowController: NSWindowController {
     func updateFilmstripToggleItem() {
         guard let item = filmstripToolbarItem else { return }
         let hidden = mainViewController.isFilmstripHidden
-        item.image = NSImage(
-            systemSymbolName: hidden ? "photo.on.rectangle" : "rectangle.bottomthird.inset.filled",
-            accessibilityDescription: nil
-        )
-        item.toolTip = hidden
+        let title = hidden
             ? L10n.t("显示胶片条", "Show Filmstrip")
             : L10n.t("隐藏胶片条", "Hide Filmstrip")
+        item.image = NSImage(
+            systemSymbolName: hidden ? "photo.on.rectangle" : "rectangle.bottomthird.inset.filled",
+            accessibilityDescription: title
+        )
+        item.toolTip = title
         item.isEnabled = mainViewController.isFilmstripAvailable
     }
 

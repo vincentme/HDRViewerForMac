@@ -244,12 +244,14 @@ private final class AdjustmentRow: NSView, NSTextFieldDelegate {
         titleLabel.font = .systemFont(ofSize: 10)
         titleLabel.textColor = .secondaryLabelColor
         titleLabel.isSelectable = false
+        titleLabel.setAccessibilityLabel(kind.title)
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         let resetClick = NSClickGestureRecognizer(target: self, action: #selector(resetFromTitle))
         resetClick.numberOfClicksRequired = 2
         titleLabel.addGestureRecognizer(resetClick)
 
         slider.isContinuous = true
+        slider.setAccessibilityLabel(kind.title)
         slider.target = self
         slider.action = #selector(sliderChanged)
         slider.translatesAutoresizingMaskIntoConstraints = false
@@ -266,6 +268,7 @@ private final class AdjustmentRow: NSView, NSTextFieldDelegate {
         numberField.usesSingleLineMode = true
         numberField.controlSize = .small
         numberField.delegate = self
+        numberField.setAccessibilityLabel(L10n.t("\(kind.title)数值", "\(kind.title) value"))
         numberField.target = self
         numberField.action = #selector(commitValue)
         numberField.translatesAutoresizingMaskIntoConstraints = false

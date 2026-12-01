@@ -112,6 +112,8 @@ final class ImageViewController: NSViewController {
         applyBackground(ViewPreferences.background)
 
         metalView.translatesAutoresizingMaskIntoConstraints = false
+        metalView.setAccessibilityRole(.image)
+        metalView.setAccessibilityLabel(L10n.t("图像预览", "Image preview"))
         metalView.colorPixelFormat = .rgba16Float
         metalView.framebufferOnly = true
         metalView.enableSetNeedsDisplay = true
@@ -498,6 +500,7 @@ final class ImageViewController: NSViewController {
         messageLabel.isHidden = true
         retryButton.isHidden = true
         retryAction = nil
+        metalView.setAccessibilityLabel(fileName)
         hud.update(fileName: fileName, metadata: loaded.metadata)
         lastMetadata = loaded.metadata
         lastImage = loaded.image
@@ -738,6 +741,7 @@ final class ImageViewController: NSViewController {
 
     /// 文件被改名/移动后只更新路径显示，不重新解码。
     func updateFileName(_ fileName: String) {
+        metalView.setAccessibilityLabel(fileName)
         guard let lastMetadata, !hud.isHidden else { return }
         hud.update(fileName: fileName, metadata: lastMetadata)
     }

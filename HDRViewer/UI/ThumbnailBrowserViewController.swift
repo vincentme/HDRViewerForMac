@@ -45,6 +45,9 @@ class ThumbnailBrowserItem: NSCollectionViewItem {
 
     func configure(with item: ImageItem, provider: ThumbnailProvider) {
         representedURL = item.url
+        thumbnailView.setAccessibilityRole(.image)
+        thumbnailView.setAccessibilityLabel(item.url.lastPathComponent)
+        view.setAccessibilityLabel(item.url.lastPathComponent)
         setPlaceholderImage()
         provider.thumbnail(for: item, maxPixelSize: thumbnailPixelSize) { [weak self] image in
             guard let self, self.representedURL == item.url, let image else { return }
@@ -57,6 +60,8 @@ class ThumbnailBrowserItem: NSCollectionViewItem {
         super.prepareForReuse()
         representedURL = nil
         view.toolTip = nil
+        thumbnailView.setAccessibilityLabel(nil)
+        view.setAccessibilityLabel(nil)
         setPlaceholderImage()
     }
 
