@@ -36,6 +36,7 @@ final class SDRToHDRController {
     private(set) var strength = ViewPreferences.sdrToHDRStrength
     private(set) var state: SDRToHDRState = .idle
     private var prefetchInFlight: Set<String> = []
+    private var prefetchGeneration: UInt64 = 0
 
     private final class GainMapBox {
         let gainMap: SDRToHDRGainMap
@@ -145,6 +146,8 @@ final class SDRToHDRController {
             prepare(loaded: currentLoaded, item: currentItem)
         } else {
             generation &+= 1
+            // 关闭 SDR→HDR 就是关闭这条高内存路径：释放所有非当前 gain map。
+            cancelPrefetch(trimCache: true)
             state = Self.supports(currentLoaded) && inference.isAvailable ? .idle : .unavailable
             onClear?()
             onStateChange?(state)
@@ -160,6 +163,8 @@ final class SDRToHDRController {
     /// 预取使用独立低优先级队列，避免阻塞用户切到的当前图。
     func prefetch(loaded: LoadedImage, item: ImageItem) {
         guard enabled,
+              PrefetchPreferences.sdrToHDRPrefetchEnabled,
+              !MemoryPressureMonitor.shared.shouldPausePrefetch,
               inference.isAvailable,
               Self.supports(loaded),
               currentItem?.isSameFile(as: item) != true
@@ -171,15 +176,19 @@ final class SDRToHDRController {
             return
         }
         prefetchInFlight.insert(keyString)
+        let prefetchToken = prefetchGeneration
 
         inference.infer(
             image: loaded.image,
             orientation: loaded.metadata.orientation,
             priority: .prefetch
         ) { [weak self] result in
-            guard let self else { return }
+            guard let self, self.prefetchGeneration == prefetchToken else { return }
             self.prefetchInFlight.remove(keyString)
-            guard self.enabled else { return }
+            guard self.enabled,
+                  PrefetchPreferences.sdrToHDRPrefetchEnabled,
+                  !MemoryPressureMonitor.shared.shouldPausePrefetch
+            else { return }
 
             switch result {
             case .success(let gainMap):
@@ -194,8 +203,18 @@ final class SDRToHDRController {
         }
     }
 
+    /// 内存压力、关闭预取或切目录时作废在途预取；严重压力可顺便释放缓存。
+    func cancelPrefetch(trimCache: Bool = false) {
+        prefetchGeneration &+= 1
+        prefetchInFlight.removeAll()
+        if trimCache {
+            cache.removeAllObjects()
+        }
+    }
+
     func clear() {
         generation &+= 1
+        cancelPrefetch(trimCache: true)
         currentItem = nil
         currentLoaded = nil
         state = .idle

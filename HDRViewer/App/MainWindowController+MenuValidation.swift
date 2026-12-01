@@ -45,6 +45,12 @@ extension MainWindowController: NSMenuItemValidation {
         case #selector(setDecodeDimension(_:)):
             let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
             menuItem.state = value == DecodePreferences.maxDecodeDimension ? .on : .off
+        case #selector(toggleImagePrefetch(_:)):
+            menuItem.state = PrefetchPreferences.imagePrefetchEnabled ? .on : .off
+        case #selector(toggleSDRToHDRPrefetch(_:)):
+            menuItem.state = PrefetchPreferences.sdrToHDRPrefetchEnabled ? .on : .off
+        case #selector(toggleAutoPausePrefetch(_:)):
+            menuItem.state = PrefetchPreferences.autoPauseOnMemoryPressure ? .on : .off
         case #selector(setAppearance(_:)):
             let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
             menuItem.state = value == AppearancePreferences.mode.rawValue ? .on : .off

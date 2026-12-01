@@ -544,6 +544,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         decodeItem.submenu = decodeMenu
         settingsMenu.addItem(decodeItem)
+        settingsMenu.addItem(.separator())
+
+        let prefetchItem = NSMenuItem(title: L10n.t("预取与内存压力", "Prefetch & Memory Pressure"), action: nil, keyEquivalent: "")
+        let prefetchMenu = NSMenu(title: L10n.t("预取与内存压力", "Prefetch & Memory Pressure"))
+
+        let imagePrefetchItem = NSMenuItem(
+            title: L10n.t("图片预取", "Image Prefetch"),
+            action: #selector(MainWindowController.toggleImagePrefetch(_:)),
+            keyEquivalent: ""
+        )
+        imagePrefetchItem.target = openFolderTarget
+        imagePrefetchItem.state = PrefetchPreferences.imagePrefetchEnabled ? .on : .off
+        prefetchMenu.addItem(imagePrefetchItem)
+
+        let sdrPrefetchItem = NSMenuItem(
+            title: L10n.t("SDR→HDR 邻图预取", "SDR→HDR Neighbor Prefetch"),
+            action: #selector(MainWindowController.toggleSDRToHDRPrefetch(_:)),
+            keyEquivalent: ""
+        )
+        sdrPrefetchItem.target = openFolderTarget
+        sdrPrefetchItem.state = PrefetchPreferences.sdrToHDRPrefetchEnabled ? .on : .off
+        prefetchMenu.addItem(sdrPrefetchItem)
+
+        let autoPauseItem = NSMenuItem(
+            title: L10n.t("内存压力时暂停预取", "Pause Prefetch Under Memory Pressure"),
+            action: #selector(MainWindowController.toggleAutoPausePrefetch(_:)),
+            keyEquivalent: ""
+        )
+        autoPauseItem.target = openFolderTarget
+        autoPauseItem.state = PrefetchPreferences.autoPauseOnMemoryPressure ? .on : .off
+        prefetchMenu.addItem(autoPauseItem)
+
+        prefetchItem.submenu = prefetchMenu
+        settingsMenu.addItem(prefetchItem)
         settingsMenuItem.submenu = settingsMenu
 
         let debugMenuItem = NSMenuItem(title: L10n.t("调试", "Debug"), action: nil, keyEquivalent: "")

@@ -282,6 +282,22 @@ final class MainViewController: NSViewController {
         decode.onPrefetched = { [weak self] item, loaded in
             self?.sdrToHDR.prefetch(loaded: loaded, item: item)
         }
+        MemoryPressureMonitor.shared.onChange = { [weak self] level in
+            guard let self, PrefetchPreferences.autoPauseOnMemoryPressure else { return }
+            switch level {
+            case .warning, .critical:
+                self.decode.cancelPrefetch()
+                self.sdrToHDR.cancelPrefetch(trimCache: level == .critical)
+                self.showTransientStatus(
+                    level == .critical
+                        ? L10n.t("内存压力严重：已暂停预取并释放缓存", "Critical memory pressure: prefetch paused and cache trimmed")
+                        : L10n.t("内存压力：已暂停预取", "Memory pressure: prefetch paused")
+                )
+            case .normal:
+                self.decode.prefetchNeighbors()
+            }
+        }
+        MemoryPressureMonitor.shared.start()
         decode.onDisplay = { [weak self] item, loaded, isPreview in
             guard let self else { return }
             let isUpgrade = !isPreview
@@ -1140,6 +1156,50 @@ final class MainViewController: NSViewController {
         sdrToHDR.setStrength(strength)
         imageViewController.setSDRToHDRStrength(strength)
         updateSDRToHDRControl()
+    }
+
+    func setImagePrefetchEnabled(_ enabled: Bool) {
+        PrefetchPreferences.imagePrefetchEnabled = enabled
+        if enabled {
+            decode.prefetchNeighbors()
+        } else {
+            decode.cancelPrefetch()
+        }
+        showTransientStatus(
+            enabled
+                ? L10n.t("图片预取开启", "Image prefetch enabled")
+                : L10n.t("图片预取关闭", "Image prefetch disabled")
+        )
+    }
+
+    func setSDRToHDRPrefetchEnabled(_ enabled: Bool) {
+        PrefetchPreferences.sdrToHDRPrefetchEnabled = enabled
+        if enabled {
+            decode.prefetchNeighbors()
+        } else {
+            sdrToHDR.cancelPrefetch()
+        }
+        showTransientStatus(
+            enabled
+                ? L10n.t("SDR→HDR 邻图预取开启", "SDR→HDR neighbor prefetch enabled")
+                : L10n.t("SDR→HDR 邻图预取关闭", "SDR→HDR neighbor prefetch disabled")
+        )
+    }
+
+    func setAutoPausePrefetch(_ enabled: Bool) {
+        PrefetchPreferences.autoPauseOnMemoryPressure = enabled
+        if !enabled {
+            // 关闭自动策略后，如果当前已经处于压力状态，允许下一次切图重新预取。
+            decode.prefetchNeighbors()
+        } else if MemoryPressureMonitor.shared.level != .normal {
+            decode.cancelPrefetch()
+            sdrToHDR.cancelPrefetch(trimCache: MemoryPressureMonitor.shared.level == .critical)
+        }
+        showTransientStatus(
+            enabled
+                ? L10n.t("内存压力时暂停预取：开启", "Pause prefetch under memory pressure: on")
+                : L10n.t("内存压力时暂停预取：关闭", "Pause prefetch under memory pressure: off")
+        )
     }
 
     private func updateSDRToHDRControl() {

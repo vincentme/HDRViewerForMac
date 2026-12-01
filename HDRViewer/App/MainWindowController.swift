@@ -336,4 +336,16 @@ final class MainWindowController: NSWindowController {
         guard let value = sender.representedObject as? NSNumber else { return }
         mainViewController.setMemoryCacheLimit(bytes: value.intValue)
     }
+
+    @objc func toggleImagePrefetch(_ sender: Any?) {
+        mainViewController.setImagePrefetchEnabled(!PrefetchPreferences.imagePrefetchEnabled)
+    }
+
+    @objc func toggleSDRToHDRPrefetch(_ sender: Any?) {
+        mainViewController.setSDRToHDRPrefetchEnabled(!PrefetchPreferences.sdrToHDRPrefetchEnabled)
+    }
+
+    @objc func toggleAutoPausePrefetch(_ sender: Any?) {
+        mainViewController.setAutoPausePrefetch(!PrefetchPreferences.autoPauseOnMemoryPressure)
+    }
 }

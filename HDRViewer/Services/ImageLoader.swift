@@ -150,6 +150,10 @@ final class ImageLoader {
     /// 即使不在窗口内也不能取消它的在途解码。
     func prefetch(items: [ImageItem], keeping: ImageItem?) {
         assertMainThread()
+        guard PrefetchPreferences.imagePrefetchEnabled,
+              !MemoryPressureMonitor.shared.shouldPausePrefetch
+        else { return }
+
         let keepKey = keeping.map { Self.cacheKey(for: $0) }
         var requests: [DecodeScheduler.PrefetchRequest] = []
 
