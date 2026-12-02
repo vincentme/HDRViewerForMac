@@ -34,6 +34,15 @@ final class GridViewController: ThumbnailBrowserViewController {
     private var collapsedGroupKeys: Set<String> = []
     private var latestImages: [ImageItem] = []
     private var latestDates: [String: Date] = [:]
+    private var currentFolderKey = ""
+    private struct CachedGrouping {
+        let images: [ImageItem]
+        let dates: [String: Date]
+        let sections: [ThumbnailSection]
+    }
+    private var groupingCache: [String: CachedGrouping] = [:]
+    private var groupingCacheOrder: [String] = []
+    private let groupingCacheLimit = 4
     private var filterQuery = ""
     private var folderEmptyHint = ""
     private var lastSelectedItem: ImageItem?
@@ -221,10 +230,12 @@ final class GridViewController: ThumbnailBrowserViewController {
     /// 当前目录的直接图片；`selected` 通常是当前单张视图里的那张。
     func configure(
         folderName: String?,
+        folderURL: URL? = nil,
         images: [ImageItem],
         selected: ImageItem?,
         emptyHint: String
     ) {
+        currentFolderKey = folderURL?.standardizedFileURL.path ?? (folderName ?? "")
         titleLabel.stringValue = folderName.flatMap { $0.isEmpty ? nil : $0 }
             ?? L10n.t("网格", "Grid")
 
@@ -465,41 +476,64 @@ final class GridViewController: ThumbnailBrowserViewController {
             return
         }
 
-        if groupGranularity == .all {
-            flowLayout.headerReferenceSize = .zero
-            flowLayout.invalidateLayout()
-            let sorted = GridSorting.sorted(
-                images,
-                dates: dates,
-                key: sortKey,
-                ascending: sortAscending
-            )
-            setImages(sorted)
+        let cacheKey = "\(currentFolderKey)|\(groupGranularity.rawValue)|\(sortKey.rawValue)|\(sortAscending)"
+        let fullSections: [ThumbnailSection]
+
+        if let cached = groupingCache[cacheKey],
+           cached.images == images,
+           cached.dates == dates {
+            fullSections = cached.sections
+            touchGroupingCache(cacheKey)
         } else {
-            flowLayout.headerReferenceSize = NSSize(
-                width: 0,
-                height: Self.sectionHeaderHeight
-            )
-            flowLayout.invalidateLayout()
-            let groups = GridGrouping.groups(
-                items: images,
-                dates: dates,
-                granularity: groupGranularity,
-                sortKey: sortKey,
-                sortAscending: sortAscending
-            )
-            let sections = groups.map { group -> ThumbnailSection in
-                let collapsed = collapsedGroupKeys.contains(group.key)
-                return ThumbnailSection(
-                    title: group.title,
-                    images: collapsed ? [] : group.images,
-                    totalCount: group.images.count,
-                    isCollapsed: collapsed,
-                    groupKey: group.key
+            if groupGranularity == .all {
+                let sorted = GridSorting.sorted(
+                    images,
+                    dates: dates,
+                    key: sortKey,
+                    ascending: sortAscending
                 )
+                fullSections = [ThumbnailSection(title: "", images: sorted)]
+            } else {
+                let groups = GridGrouping.groups(
+                    items: images,
+                    dates: dates,
+                    granularity: groupGranularity,
+                    sortKey: sortKey,
+                    sortAscending: sortAscending
+                )
+                fullSections = groups.map { group in
+                    ThumbnailSection(
+                        title: group.title,
+                        images: group.images,
+                        totalCount: group.images.count,
+                        isCollapsed: false,
+                        groupKey: group.key
+                    )
+                }
             }
-            setSections(sections)
+            groupingCache[cacheKey] = CachedGrouping(
+                images: images,
+                dates: dates,
+                sections: fullSections
+            )
+            touchGroupingCache(cacheKey)
         }
+
+        flowLayout.headerReferenceSize = groupGranularity == .all
+            ? .zero
+            : NSSize(width: 0, height: Self.sectionHeaderHeight)
+        flowLayout.invalidateLayout()
+        let sections = fullSections.map { section in
+            let collapsed = section.groupKey.map(collapsedGroupKeys.contains) ?? false
+            return ThumbnailSection(
+                title: section.title,
+                images: collapsed ? [] : section.images,
+                totalCount: section.totalCount,
+                isCollapsed: collapsed,
+                groupKey: section.groupKey
+            )
+        }
+        setSections(sections)
 
         updateSubtitle()
         updateEmptyState()
@@ -510,6 +544,15 @@ final class GridViewController: ThumbnailBrowserViewController {
             revealPendingSelectionIfPossible()
         } else {
             revealAfterLayout = false
+        }
+    }
+
+    private func touchGroupingCache(_ key: String) {
+        groupingCacheOrder.removeAll { $0 == key }
+        groupingCacheOrder.append(key)
+        while groupingCacheOrder.count > groupingCacheLimit {
+            let oldest = groupingCacheOrder.removeFirst()
+            groupingCache.removeValue(forKey: oldest)
         }
     }
 

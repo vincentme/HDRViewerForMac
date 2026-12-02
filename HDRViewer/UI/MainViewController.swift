@@ -1188,6 +1188,7 @@ final class MainViewController: NSViewController {
         )
         gridViewController.configure(
             folderName: name,
+            folderURL: url,
             images: images,
             selected: preferred,
             emptyHint: emptyHint
