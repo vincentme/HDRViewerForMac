@@ -8,6 +8,22 @@
 
 **文档入口：** [DOCS.md](DOCS.md) · [技术设计](HDR_VIEWER_DESIGN.md) · [SDR→HDR 方案](SDR_TO_HDR_PLAN.md) · [GMNet Spike](SDR_TO_HDR_SPIKE.md) · [HDR 原理教程](HDR_IMAGE_TUTORIAL.md)
 
+**快速导航：** [界面](#界面) · [功能](#功能) · [安装](#安装) · [使用](#使用) · [格式支持](#格式支持) · [从源码构建](#从源码构建) · [已知限制](#已知限制)
+
+## 界面
+
+### 单张视图
+
+![HDR Viewer 单张视图](docs/images/loupe.png)
+
+*目录树、预览、胶片条和右侧信息面板；内容 headroom 超过当前显示范围时，headroom 仪表会提示高光已压缩。截图使用 `Tests/Fixtures/Sample` 样张。*
+
+### 网格视图
+
+![HDR Viewer 网格视图](docs/images/grid.png)
+
+*缩略图网格、文件名筛选、排序和分组控制；图片张数位于网格按钮左侧。截图使用 `Tests/Fixtures/Sample` 样张。*
+
 ## 功能
 
 ### 浏览与显示
