@@ -71,6 +71,16 @@ final class MainViewController: NSViewController {
     private var scanTask: ScanTask?
     private var scanGeneration: UInt64 = 0
     private var isScanning = false
+    /// 同一会话内来回切目录时直接复用最近扫描结果；外部变更由 FSEvents
+    /// 更新，超过 TTL 的缓存重新扫描，避免长时间未监听目录的陈旧列表。
+    private struct CachedScan {
+        let result: ScanResult
+        let createdAt: Date
+    }
+    private var cachedScans: [String: CachedScan] = [:]
+    private var cachedScanOrder: [String] = []
+    private let cachedScanLimit = 4
+    private let cachedScanTTL: TimeInterval = 30
     private var pendingRescan = false
     private var lastSkippedCount = 0
     private var statusResetWorkItem: DispatchWorkItem?
@@ -1006,34 +1016,67 @@ final class MainViewController: NSViewController {
         }
         browserViewController.beginScanning()
         statusLabel.stringValue = L10n.t("扫描中…", "Scanning…")
-        NSLog("[HDRViewer] scan \(rootURL.path)")
 
+        let cacheKey = rootURL.standardizedFileURL.path
+        if !preserveSelection, let cached = cachedScan(for: cacheKey) {
+            NSLog("[HDRViewer] scan cache hit \(rootURL.path)")
+            finishScan(cached.result, root: rootURL, generation: generation)
+            return
+        }
+
+        NSLog("[HDRViewer] scan \(rootURL.path)")
         isScanning = true
         scanTask = scanner.scan(root: rootURL) { [weak self] result in
             guard let self, self.scanGeneration == generation else { return }
-
-            self.isScanning = false
-            self.lastSkippedCount = result.skippedCount
-            NSLog("[HDRViewer] scan done items=\(result.items.count) skipped=\(result.skippedCount)")
-            self.browserViewController.setItems(result.items, root: rootURL)
-            self.updateStatus(count: result.items.count)
-            // 网格模式下扫描会把焦点临时交给目录树，结束后归还给网格；
-            // 用户若正在搜索框输入则保持现状。
-            let responder = self.view.window?.firstResponder
-            if !(responder is NSText || responder is NSTextField) {
-                self.focusNavigationView()
-            }
-
-            // setItems 会重建目录树并回调 folderDidChange，
-            // 由它恢复「上次那张」或首张；同一张图不会重复解码。
-
-            if self.pendingRescan {
-                self.pendingRescan = false
-                self.startScan()
-            }
+            self.finishScan(result, root: rootURL, generation: generation)
         }
 
         focusNavigationView()
+    }
+
+    private func finishScan(_ result: ScanResult, root: URL, generation: UInt64) {
+        guard scanGeneration == generation else { return }
+        isScanning = false
+        scanTask = nil
+        rememberScan(result, for: root.standardizedFileURL.path)
+        lastSkippedCount = result.skippedCount
+        NSLog("[HDRViewer] scan done items=\(result.items.count) skipped=\(result.skippedCount)")
+        browserViewController.setItems(result.items, root: root)
+        updateStatus(count: result.items.count)
+        // 网格模式下扫描会把焦点临时交给目录树，结束后归还给网格；
+        // 用户若正在搜索框输入则保持现状。
+        let responder = view.window?.firstResponder
+        if !(responder is NSText || responder is NSTextField) {
+            focusNavigationView()
+        }
+
+        // setItems 会重建目录树并回调 folderDidChange，
+        // 由它恢复「上次那张」或首张；同一张图不会重复解码。
+
+        if pendingRescan {
+            pendingRescan = false
+            startScan()
+        }
+    }
+
+    private func cachedScan(for key: String) -> CachedScan? {
+        guard let cached = cachedScans[key] else { return nil }
+        guard Date().timeIntervalSince(cached.createdAt) <= cachedScanTTL else {
+            cachedScans.removeValue(forKey: key)
+            cachedScanOrder.removeAll { $0 == key }
+            return nil
+        }
+        return cached
+    }
+
+    private func rememberScan(_ result: ScanResult, for key: String) {
+        cachedScans[key] = CachedScan(result: result, createdAt: Date())
+        cachedScanOrder.removeAll { $0 == key }
+        cachedScanOrder.append(key)
+        while cachedScanOrder.count > cachedScanLimit {
+            let oldest = cachedScanOrder.removeFirst()
+            cachedScans.removeValue(forKey: oldest)
+        }
     }
 
     private func updateStatus(count: Int) {
@@ -1095,6 +1138,10 @@ final class MainViewController: NSViewController {
         NSLog("[HDRViewer] diff applied items=\(result.items.count) removals=\(diff.removals.count) prefixes=\(diff.removedDirectoryPrefixes.count) moves=\(diff.moves.count) upserts=\(diff.upserts.count)")
 
         browserViewController.applyDiff(result.items, changedURLs: result.changedURLs, root: rootURL)
+        rememberScan(
+            ScanResult(items: result.items, skippedCount: lastSkippedCount),
+            for: rootURL.standardizedFileURL.path
+        )
         updateStatus(count: result.items.count)
     }
 
