@@ -130,10 +130,10 @@ final class MainViewController: NSViewController {
     private func buildUI() {
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
-        statusLabel.alignment = .right
+        statusLabel.alignment = .left
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        statusLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 88).isActive = true
+        statusLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 52).isActive = true
         statusLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 220).isActive = true
 
         // 左：全高目录树；中：预览 + 胶片条；右：信息 inspector。
@@ -265,6 +265,7 @@ final class MainViewController: NSViewController {
         imageViewController.onZoomPercentChange = { [weak self] percent in
             self?.zoomPercent = percent
             guard let self else { return }
+            self.updateInspectorZoom()
             self.updateStatus(count: self.browserViewController.allItems.count)
             // 适应窗口时若代理被上采样，percent 也可能 ≥100；只有用户确实
             // 手动放大过（zoom ≠ 模式锚点）才升级，避免大屏上一出图就解全尺寸。
@@ -367,6 +368,7 @@ final class MainViewController: NSViewController {
             self.metadataPanel.updateAdjustments(self.imageViewController.adjustments)
             self.sdrToHDR.prepare(loaded: loaded, item: item)
             self.updateSDRToHDRControl()
+            self.updateInspectorZoom()
             // 如果偏好就是 1:1，代理出图后立即补全尺寸。
             if isPreview, self.imageViewController.currentZoomMode == .actual {
                 self.decode.requestFullResolution()
@@ -686,6 +688,7 @@ final class MainViewController: NSViewController {
         viewMode = mode
         contentContainer.setViewMode(mode)
         onViewModeChange?(mode)
+        updateInspectorZoom()
         updateStatus(count: browserViewController.allItems.count)
 
         if mode == .grid {
@@ -984,6 +987,13 @@ final class MainViewController: NSViewController {
     /// 工具栏右侧的状态文字由 MainWindowController 装进 custom toolbar item。
     var statusToolbarView: NSView { statusLabel }
 
+    private func updateInspectorZoom() {
+        metadataPanel.updateZoom(
+            percent: zoomPercent,
+            visible: currentImage != nil && viewMode == .loupe
+        )
+    }
+
     func toggleMetadata(persist: Bool = true) {
         guard let item = inspectorSplitItem else { return }
         let collapsed = !item.isCollapsed
@@ -1095,9 +1105,7 @@ final class MainViewController: NSViewController {
 
     private func updateStatus(count: Int) {
         let suffix = lastSkippedCount > 0 ? L10n.skipped(lastSkippedCount) : ""
-        // 单张模式下有图像时附带缩放百分比（相对实际像素 1:1）；网格里缩放无意义。
-        let zoomSuffix = currentImage != nil && viewMode == .loupe ? " · \(zoomPercent)%" : ""
-        statusLabel.stringValue = L10n.photos(count) + suffix + zoomSuffix
+        statusLabel.stringValue = L10n.photos(count) + suffix
     }
 
     /// 在状态栏短暂显示提示，几秒后恢复成张数。
@@ -1718,6 +1726,7 @@ final class MainViewController: NSViewController {
         metadataPanel.clear()
         metadataPanel.updateAdjustments(.identity)
         updateSDRToHDRControl()
+        updateInspectorZoom()
         updateBackdrop(for: nil)
     }
 }

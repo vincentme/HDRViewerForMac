@@ -6,6 +6,7 @@ import AppKit
 /// EXIF 采集信息在第 3 期由 `MetadataSummary` 追加一组，面板本身不需要改结构。
 final class MetadataPanelViewController: NSViewController {
     private let headerLabel = NSTextField(labelWithString: L10n.t("信息", "Info"))
+    private let zoomLabel = NSTextField(labelWithString: "")
     private let glassView = GlassSurfaceView(
         cornerRadius: 0,
         tint: Theme.panelGlassTint,
@@ -64,6 +65,14 @@ final class MetadataPanelViewController: NSViewController {
         headerLabel.textColor = .secondaryLabelColor
         headerLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(headerLabel)
+
+        zoomLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
+        zoomLabel.textColor = .secondaryLabelColor
+        zoomLabel.alignment = .right
+        zoomLabel.lineBreakMode = .byTruncatingTail
+        zoomLabel.isHidden = true
+        zoomLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(zoomLabel)
         view.addSubview(copyButton)
 
         histogramTitleLabel.font = .systemFont(ofSize: 10.5, weight: .semibold)
@@ -152,6 +161,10 @@ final class MetadataPanelViewController: NSViewController {
             headerLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
             headerLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
 
+            zoomLabel.trailingAnchor.constraint(equalTo: copyButton.leadingAnchor, constant: -8),
+            zoomLabel.leadingAnchor.constraint(greaterThanOrEqualTo: headerLabel.trailingAnchor, constant: 8),
+            zoomLabel.centerYAnchor.constraint(equalTo: headerLabel.centerYAnchor),
+
             copyButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
             copyButton.centerYAnchor.constraint(equalTo: headerLabel.centerYAnchor),
             copyButton.widthAnchor.constraint(equalToConstant: 18),
@@ -232,6 +245,12 @@ final class MetadataPanelViewController: NSViewController {
         histogramView.histogram = histogram
         headroomView.stats = headroom
         headroomView.isHidden = headroom == nil
+    }
+
+    func updateZoom(percent: Int, visible: Bool) {
+        zoomLabel.stringValue = L10n.t("缩放 \(percent)%", "Zoom \(percent)%")
+        zoomLabel.isHidden = !visible
+        zoomLabel.setAccessibilityLabel(zoomLabel.stringValue)
     }
 
     func updateSDRToHDR(
