@@ -70,9 +70,6 @@ final class MainViewController: NSViewController {
 
     private var scanTask: ScanTask?
     private var scanGeneration: UInt64 = 0
-    /// 同一次 Return 可能同时经过路由和目录树 keyDown；记录刚完成的
-    /// 回到适应动作，让后续处理只消费、不再切网格。
-    private var lastReturnFitResetAt: TimeInterval = 0
     private var isScanning = false
     /// 同一会话内来回切目录时直接复用最近扫描结果；外部变更由 FSEvents
     /// 更新，超过 TTL 的缓存重新扫描，避免长时间未监听目录的陈旧列表。
@@ -659,19 +656,10 @@ final class MainViewController: NSViewController {
     /// 只有已经是适应状态时，Return 才继续承担切网格/单张的旧语义。
     @discardableResult
     func returnToFitIfNeeded() -> Bool {
-        let now = ProcessInfo.processInfo.systemUptime
-        if now - lastReturnFitResetAt < 0.3,
-           viewMode == .loupe,
-           imageViewController.currentZoomMode == .fit,
-           !imageViewController.isImageZoomed {
-            return true
-        }
-
         guard currentImage != nil,
               viewMode == .loupe,
               imageViewController.currentZoomMode != .fit || imageViewController.isImageZoomed
         else { return false }
-        lastReturnFitResetAt = now
         setZoomMode(.fit)
         return true
     }

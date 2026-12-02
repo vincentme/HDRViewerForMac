@@ -58,6 +58,12 @@ final class ViewCommandRouter {
         let responder = window.firstResponder
         guard !(responder is NSText || responder is NSTextField) else { return .notHandled }
 
+        // 目录树自己处理 Return（包括放大时先回到适应）；窗口级路由
+        // 不能再处理同一事件，否则会先回到适应、紧接着又被切到网格。
+        if KeyCode.isReturn(event.keyCode), responder is ImageOutlineView {
+            return .notHandled
+        }
+
         let code = event.keyCode
         let isArrow = code == KeyCode.leftArrow
             || code == KeyCode.rightArrow
