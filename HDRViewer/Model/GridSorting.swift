@@ -25,7 +25,25 @@ enum GridSorting {
         key: GridSortKey,
         ascending: Bool
     ) -> [ImageItem] {
-        items.sorted { lhs, rhs in
+        // 拍摄日期排序会把 ImageIdentity.cacheKey 的计算放进比较器，
+        // 每次比较都重新拼文件 ID 字符串；先算好每条记录的日期。
+        if key == .captureDate {
+            let entries = items.map { item in
+                (
+                    item: item,
+                    date: dates[item.identity.cacheKey] ?? item.modificationDate
+                )
+            }
+            return entries.sorted { lhs, rhs in
+                let comparison = compareOptionalDate(lhs.date, rhs.date)
+                if comparison == 0 {
+                    return ImageItem.isOrderedBefore(lhs.item, rhs.item)
+                }
+                return ascending ? comparison < 0 : comparison > 0
+            }.map(\.item)
+        }
+
+        return items.sorted { lhs, rhs in
             let comparison = compare(lhs, rhs, dates: dates, key: key)
             if comparison == 0 {
                 return ImageItem.isOrderedBefore(lhs, rhs)

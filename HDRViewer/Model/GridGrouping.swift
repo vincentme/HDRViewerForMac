@@ -36,31 +36,55 @@ enum GridGrouping {
             )]
         }
 
-        var buckets: [String: (title: String, date: Date?, images: [ImageItem])] = [:]
+        // 用引用类型桶；元组值里的数组每 append 一次都会复制整个数组，
+        // 八千张同月图片会退化成 O(n²) 的主线程卡顿。
+        final class Bucket {
+            let title: String
+            var date: Date?
+            var images: [ImageItem] = []
+
+            init(title: String, date: Date?) {
+                self.title = title
+                self.date = date
+            }
+        }
+
+        var buckets: [String: Bucket] = [:]
         for item in items {
             let date = dates[item.identity.cacheKey]
             let key: String
-            let title: String
+            let components: DateComponents?
             if let date {
-                let components = calendar.dateComponents([.year, .month], from: date)
-                if granularity == .year {
-                    key = "y-\(components.year ?? 0)"
-                    title = yearTitle(components.year ?? 0)
-                } else {
-                    key = "m-\(components.year ?? 0)-\(components.month ?? 0)"
-                    title = monthTitle(
-                        year: components.year ?? 0,
-                        month: components.month ?? 0
-                    )
-                }
+                let value = calendar.dateComponents([.year, .month], from: date)
+                components = value
+                key = granularity == .year
+                    ? "y-\(value.year ?? 0)"
+                    : "m-\(value.year ?? 0)-\(value.month ?? 0)"
             } else {
+                components = nil
                 key = "unknown"
-                title = L10n.t("未知日期", "Unknown Date")
             }
-            var bucket = buckets[key] ?? (title: title, date: date, images: [])
+
+            let bucket: Bucket
+            if let existing = buckets[key] {
+                bucket = existing
+            } else {
+                let title: String
+                if let components {
+                    title = granularity == .year
+                        ? yearTitle(components.year ?? 0)
+                        : monthTitle(
+                            year: components.year ?? 0,
+                            month: components.month ?? 0
+                        )
+                } else {
+                    title = L10n.t("未知日期", "Unknown Date")
+                }
+                bucket = Bucket(title: title, date: date)
+                buckets[key] = bucket
+            }
             bucket.date = bucket.date ?? date
             bucket.images.append(item)
-            buckets[key] = bucket
         }
 
         return buckets
