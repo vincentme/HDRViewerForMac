@@ -6,7 +6,7 @@ final class ImageAdjustmentsControlView: NSView {
     var onChange: ((ImageAdjustments) -> Void)?
 
     private static let headerHeight: CGFloat = 18
-    private static let expandedHeight: CGFloat = 147
+    private static let expandedHeight: CGFloat = 165
 
     private let headerButton = NSButton()
     private let resetButton = NSButton(title: L10n.t("重置", "Reset"), target: nil, action: nil)
@@ -221,8 +221,10 @@ private final class AdjustmentRow: NSView, NSTextFieldDelegate {
     let kind: Kind
     var onValueChanged: (() -> Void)?
     private let slider: NSSlider
+    private let valueContainer = NSView()
     private let numberField = NSTextField(string: "")
     private let unitLabel = NSTextField(labelWithString: "")
+    private var invalidFeedbackWorkItem: DispatchWorkItem?
 
     init(kind: Kind) {
         self.kind = kind
@@ -256,7 +258,7 @@ private final class AdjustmentRow: NSView, NSTextFieldDelegate {
         slider.action = #selector(sliderChanged)
         slider.translatesAutoresizingMaskIntoConstraints = false
 
-        numberField.font = .monospacedDigitSystemFont(ofSize: 9.5, weight: .regular)
+        numberField.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
         numberField.textColor = .secondaryLabelColor
         numberField.alignment = .right
         numberField.isEditable = true
@@ -273,36 +275,49 @@ private final class AdjustmentRow: NSView, NSTextFieldDelegate {
         numberField.action = #selector(commitValue)
         numberField.translatesAutoresizingMaskIntoConstraints = false
 
-        unitLabel.font = .monospacedDigitSystemFont(ofSize: 9.5, weight: .regular)
+        unitLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
         unitLabel.textColor = .secondaryLabelColor
         unitLabel.isSelectable = false
         unitLabel.isEditable = false
         unitLabel.translatesAutoresizingMaskIntoConstraints = false
 
+        valueContainer.wantsLayer = true
+        valueContainer.layer?.cornerRadius = 4
+        valueContainer.layer?.masksToBounds = true
+        valueContainer.translatesAutoresizingMaskIntoConstraints = false
+        valueContainer.setAccessibilityElement(false)
+        valueContainer.addSubview(numberField)
+        valueContainer.addSubview(unitLabel)
+
         addSubview(titleLabel)
         addSubview(slider)
-        addSubview(numberField)
-        addSubview(unitLabel)
+        addSubview(valueContainer)
         NSLayoutConstraint.activate([
             titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
-            titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-            titleLabel.widthAnchor.constraint(equalToConstant: 44),
+            titleLabel.widthAnchor.constraint(equalToConstant: 54),
+            titleLabel.firstBaselineAnchor.constraint(equalTo: numberField.firstBaselineAnchor),
 
-            slider.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 5),
-            slider.trailingAnchor.constraint(equalTo: numberField.leadingAnchor, constant: -5),
+            slider.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 6),
+            slider.trailingAnchor.constraint(equalTo: valueContainer.leadingAnchor, constant: -6),
             slider.centerYAnchor.constraint(equalTo: centerYAnchor),
 
-            numberField.trailingAnchor.constraint(equalTo: unitLabel.leadingAnchor, constant: -1),
-            numberField.centerYAnchor.constraint(equalTo: centerYAnchor),
-            numberField.widthAnchor.constraint(equalToConstant: 38),
-            numberField.heightAnchor.constraint(equalToConstant: 17),
+            valueContainer.trailingAnchor.constraint(equalTo: trailingAnchor),
+            valueContainer.centerYAnchor.constraint(equalTo: centerYAnchor),
+            valueContainer.widthAnchor.constraint(equalToConstant: 68),
+            valueContainer.heightAnchor.constraint(equalToConstant: 20),
 
-            unitLabel.trailingAnchor.constraint(equalTo: trailingAnchor),
-            unitLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-            unitLabel.widthAnchor.constraint(equalToConstant: 14),
+            numberField.leadingAnchor.constraint(equalTo: valueContainer.leadingAnchor, constant: 4),
+            numberField.trailingAnchor.constraint(equalTo: unitLabel.leadingAnchor, constant: -2),
+            numberField.centerYAnchor.constraint(equalTo: valueContainer.centerYAnchor),
+            numberField.heightAnchor.constraint(equalToConstant: 18),
 
-            heightAnchor.constraint(equalToConstant: 19)
+            unitLabel.trailingAnchor.constraint(equalTo: valueContainer.trailingAnchor, constant: -4),
+            unitLabel.widthAnchor.constraint(equalToConstant: 16),
+            unitLabel.firstBaselineAnchor.constraint(equalTo: numberField.firstBaselineAnchor),
+
+            heightAnchor.constraint(equalToConstant: 22)
         ])
+        setEditingAppearance(false)
         updateLabel()
     }
 
@@ -348,6 +363,7 @@ private final class AdjustmentRow: NSView, NSTextFieldDelegate {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard let number = Double(cleaned) else {
             updateLabel()
+            showInvalidInputFeedback()
             return
         }
         let previous = slider.doubleValue
@@ -360,11 +376,43 @@ private final class AdjustmentRow: NSView, NSTextFieldDelegate {
     }
 
     func controlTextDidBeginEditing(_ obj: Notification) {
+        invalidFeedbackWorkItem?.cancel()
+        invalidFeedbackWorkItem = nil
+        setEditingAppearance(true)
         (numberField.currentEditor() as? NSTextView)?.selectAll(nil)
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
+        setEditingAppearance(false)
         commitValue()
+    }
+
+    private func setEditingAppearance(_ editing: Bool) {
+        let background = editing
+            ? NSColor.textBackgroundColor.withAlphaComponent(0.62)
+            : NSColor.textBackgroundColor.withAlphaComponent(0.16)
+        valueContainer.layer?.backgroundColor = background.cgColor
+        valueContainer.layer?.borderWidth = editing ? 1.5 : 1
+        valueContainer.layer?.borderColor = editing
+            ? NSColor.keyboardFocusIndicatorColor.withAlphaComponent(0.95).cgColor
+            : NSColor.separatorColor.withAlphaComponent(0.55).cgColor
+        numberField.textColor = editing ? .labelColor : .secondaryLabelColor
+    }
+
+    private func showInvalidInputFeedback() {
+        NSSound.beep()
+        valueContainer.layer?.backgroundColor = NSColor.systemRed
+            .withAlphaComponent(0.16)
+            .cgColor
+        valueContainer.layer?.borderWidth = 1
+        valueContainer.layer?.borderColor = NSColor.systemRed.cgColor
+
+        invalidFeedbackWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.setEditingAppearance(false)
+        }
+        invalidFeedbackWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
     }
 
     private func updateLabel() {
