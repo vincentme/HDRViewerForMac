@@ -196,8 +196,8 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 - Ultra HDR JPEG、RAW、动画没有两阶段代理；8K 图仍由各自解码器全尺寸输出。
 - SDR→HDR 只支持 SDR 静态图；保存为 HDR PQ PNG 或 SDR PNG/JPEG，暂不写 ISO 21496-1 / AVIF / Ultra HDR gain map 容器。
 - 解码和 gain map 缓存只在内存，重启后重算；调整参数持久化，缩略图有磁盘缓存。
-- 网格支持单选，不做多选、过滤或递归图片列表；分组日期解析需要遍历当前目录元数据，超大目录以平铺模式最快。
-- 「每个目录上次查看的那张」只在本次运行内有效；EXIF 仅 ImageIO 路径可读，JXL/RAW/Ultra HDR 暂无拍摄参数。
+- 网格支持单选和文件名筛选，不做多选或递归图片列表；分组日期解析需要遍历当前目录元数据，超大目录以平铺模式最快。
+- 「每个目录上次查看的那张」持久化到 Application Support，跨会话有效；EXIF 仅 ImageIO 路径可读，JXL/RAW/Ultra HDR 暂无拍摄参数。
 
 ## 文档
 

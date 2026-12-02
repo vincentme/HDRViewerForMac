@@ -11,13 +11,13 @@ enum DisplayBrightness {
         CGDirectDisplayID,
         UnsafeMutablePointer<Float>
     ) -> Int32
+    private typealias CanChangeBrightness = @convention(c) (CGDirectDisplayID) -> Bool
 
     private static let getBrightness: GetBrightness? = {
-        let path = "/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices"
-        guard let handle = dlopen(path, RTLD_NOW),
-              let symbol = dlsym(handle, "DisplayServicesGetBrightness")
-        else { return nil }
-        return unsafeBitCast(symbol, to: GetBrightness.self)
+        displayServicesSymbol("DisplayServicesGetBrightness")
+    }()
+    private static let canChangeBrightness: CanChangeBrightness? = {
+        displayServicesSymbol("DisplayServicesCanChangeBrightness")
     }()
 
     /// 0...1；无背光/外接屏不支持时返回 nil。
@@ -28,8 +28,21 @@ enum DisplayBrightness {
         ] as? NSNumber
         let displayID = screenNumber?.uint32Value ?? CGMainDisplayID()
 
+        // 某些外接屏会返回 1.0 但不是可调背光；这种情况显示“—”更诚实。
+        if let canChangeBrightness, !canChangeBrightness(displayID) {
+            return nil
+        }
+
         var value: Float = 0
         guard getBrightness(displayID, &value) == 0 else { return nil }
         return min(max(value, 0), 1)
+    }
+
+    private static func displayServicesSymbol<T>(_ name: String) -> T? {
+        let path = "/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices"
+        guard let handle = dlopen(path, RTLD_NOW),
+              let symbol = dlsym(handle, name)
+        else { return nil }
+        return unsafeBitCast(symbol, to: T.self)
     }
 }
