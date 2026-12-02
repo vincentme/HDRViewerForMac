@@ -62,6 +62,8 @@
    - 终端执行 `xattr -dr com.apple.quarantine /Applications/HDRViewer.app`
 4. 可选 Finder 右键集成：菜单「设置 → Finder 扩展…」打开系统扩展管理，启用 **HDR Viewer Finder**；之后在 Finder 中右键文件夹或窗口空白处，可选择「在 HDR Viewer 中打开」。
 
+   如果右键菜单没有出现，先完全退出 HDRViewer，删除其他位置的旧 `HDRViewer.app`（例如下载目录或解压目录），只保留 `/Applications/HDRViewer.app`，重新打开后在终端执行 `killall Finder`，再到系统设置里关闭并重新启用 **HDR Viewer Finder**。macOS 会缓存旧扩展注册，仅覆盖安装有时不会生效。
+
 压缩包内附 `LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md` 与 `Licenses/`。
 
 ## 使用

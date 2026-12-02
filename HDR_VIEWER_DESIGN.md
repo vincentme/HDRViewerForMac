@@ -1478,7 +1478,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | Xcode 工程 | 完成 | Swift 5、AppKit 纯代码 UI；部署目标 macOS 15.0 |
 | 本地文件夹浏览 | 完成 | 始终递归扫描子目录；目录树按层级展示，胶片条只显示当前目录的直接图片 |
 | 单文件打开 | 完成 | Finder「打开方式」/命令行传图片文件时，以父目录为根扫描，扫描完成后选中该文件并切到单张；`Info.plist` 注册 `public.image`、JXL 与常见 RAW 为 Viewer |
-| Finder 右键扩展 | 完成 | 内嵌 `HDRViewerFinder` Finder Sync 扩展，注册根目录并在文件夹/Finder 空白处提供「在 HDR Viewer 中打开」；通过 `hdrviewer://open?path=` 通知主 App，避免沙盒扩展直接打开文件夹被 LaunchServices 拦截；主 App 的「设置 → Finder 扩展…」打开系统扩展管理 |
+| Finder 右键扩展 | 完成 | 内嵌 `HDRViewerFinder` Finder Sync 扩展，监控挂载卷并在文件夹/Finder 空白处提供「在 HDR Viewer 中打开」；扩展用 `NSWorkspace` 启动同一 App 包内的宿主，再用 `DistributedNotificationCenter` 发送路径，冷启动会在 1 秒后补发；主 App 的「设置 → Finder 扩展…」打开系统扩展管理 |
 | 拖放打开 | 完成 | 主窗口根视图接受 `.fileURL`，拖入文件夹打开目录，拖入支持的图片打开其父目录并选中该图 |
 | 扫描规则 | 完成 | 跳过隐藏文件、package、符号链接；递归模式显示相对路径；自然排序 |
 | ImageIO 解码 | 完成 | `kCGImageSourceDecodeToHDR`；macOS 26+ 开启 `kCGComputeHDRStats` |

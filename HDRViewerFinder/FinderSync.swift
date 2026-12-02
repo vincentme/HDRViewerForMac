@@ -1,5 +1,6 @@
 import Cocoa
 import FinderSync
+import os
 
 /// Finder 右键扩展。
 ///
@@ -9,22 +10,45 @@ final class FinderSync: FIFinderSync {
     private let menuTitle = Locale.preferredLanguages.first?.hasPrefix("zh") == true
         ? "在 HDR Viewer 中打开"
         : "Open in HDR Viewer"
+    private let logger = Logger(subsystem: "com.yunlu.HDRViewer", category: "FinderSync")
+    /// Finder 通过 IPC 取走菜单后 representedObject 不一定保留，用实例状态兜底。
+    private var pendingTarget: URL?
 
     override init() {
         super.init()
-        FIFinderSyncController.default().directoryURLs = [URL(fileURLWithPath: "/")]
+        updateWatchedDirectories()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didMountNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.updateWatchedDirectories()
+        }
+    }
+
+    private func updateWatchedDirectories() {
+        var volumes = Set(
+            FileManager.default.mountedVolumeURLs(
+                includingResourceValuesForKeys: nil,
+                options: [.skipHiddenVolumes]
+            ) ?? []
+        )
+        volumes.insert(URL(fileURLWithPath: "/"))
+        FIFinderSyncController.default().directoryURLs = volumes
     }
 
     override func menu(for menuKind: FIMenuKind) -> NSMenu? {
         let controller = FIFinderSyncController.default()
+        let selected = controller.selectedItemURLs()
+        let targeted = controller.targetedURL()
         let target: URL?
 
         switch menuKind {
         case .contextualMenuForItems,
              .contextualMenuForSidebar:
-            target = controller.selectedItemURLs()?.first
+            target = selected?.first ?? targeted
         case .contextualMenuForContainer:
-            target = controller.targetedURL()
+            target = targeted
         default:
             return nil
         }
@@ -39,63 +63,55 @@ final class FinderSync: FIFinderSync {
         )
         item.target = self
         item.representedObject = target
+        pendingTarget = target
         menu.addItem(item)
         return menu
     }
 
     @objc private func openInViewer(_ sender: NSMenuItem) {
-        guard let target = sender.representedObject as? URL else { return }
-
-        // 不走 NSWorkspace.open(folder, withApplicationAt:)：Finder Sync
-        // 在沙盒里用文件 URL 启动主 App 容易被 LaunchServices 的文件类型
-        // 注册拦截。改用自定义 scheme，由主 App 解析路径。
-        var components = URLComponents()
-        components.scheme = "hdrviewer"
-        components.host = "open"
-        components.queryItems = [
-            URLQueryItem(name: "path", value: target.standardizedFileURL.path)
-        ]
-        guard let url = components.url else {
-            NSLog("[HDRViewerFinder] invalid open URL")
+        let target = (sender.representedObject as? URL) ?? pendingTarget
+        guard let target else {
+            logger.error("action target missing")
             return
         }
-
-        if !NSWorkspace.shared.open(url) {
-            NSLog("[HDRViewerFinder] scheme open failed; app may not be launched yet")
-            openWithHostApplication(target)
-        }
-    }
-
-    private func openWithHostApplication(_ target: URL) {
         guard let appURL = hostApplicationURL else {
-            NSLog("[HDRViewerFinder] host app not found")
+            logger.error("host app not found")
             return
         }
-        let configuration = NSWorkspace.OpenConfiguration()
-        NSWorkspace.shared.open(
-            [target],
-            withApplicationAt: appURL,
-            configuration: configuration
+
+        let launchConfiguration = NSWorkspace.OpenConfiguration()
+        launchConfiguration.activates = true
+        NSWorkspace.shared.openApplication(
+            at: appURL,
+            configuration: launchConfiguration
         ) { _, error in
             if let error {
-                NSLog("[HDRViewerFinder] open failed: \(error.localizedDescription)")
+                self.logger.error("launch failed: \(error.localizedDescription, privacy: .public)")
+            }
+            // 冷启动时第一次通知可能早于观察者注册，启动后再补发一次。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                self.postOpenPath(target.path)
             }
         }
     }
 
-    /// 扩展位于 HDRViewer.app/Contents/PlugIns/HDRViewerFinder.appex。
-    /// 优先用 LaunchServices 查 Bundle ID，找不到时沿父目录回到 .app。
-    private var hostApplicationURL: URL? {
-        if let url = NSWorkspace.shared.urlForApplication(
-            withBundleIdentifier: "com.yunlu.HDRViewer"
-        ) {
-            return url
-        }
+    private func postOpenPath(_ path: String) {
+        DistributedNotificationCenter.default().post(
+            name: Notification.Name("com.yunlu.HDRViewer.openPath"),
+            object: path
+        )
+    }
 
+    /// 扩展位于 HDRViewer.app/Contents/PlugIns/HDRViewerFinder.appex。
+    /// 必须优先用内嵌关系找到宿主，不能只按 Bundle ID 查，否则可能拿到旧副本。
+    private var hostApplicationURL: URL? {
         var url = Bundle.main.bundleURL
         while url.pathExtension != "app", url.path != "/" {
             url.deleteLastPathComponent()
         }
-        return url.pathExtension == "app" ? url : nil
+        if url.pathExtension == "app" {
+            return url
+        }
+        return NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.yunlu.HDRViewer")
     }
 }

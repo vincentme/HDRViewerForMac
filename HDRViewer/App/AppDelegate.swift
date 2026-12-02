@@ -5,6 +5,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Launch Services 可能在 applicationDidFinishLaunching 之前送来打开事件。
     private var pendingOpenURL: URL?
 
+    override init() {
+        super.init()
+        // 尽早注册；Finder 扩展可能在这个进程刚启动后发通知。
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(handleOpenPathNotification(_:)),
+            name: Notification.Name("com.yunlu.HDRViewer.openPath"),
+            object: nil
+        )
+    }
+
+    @objc private func handleOpenPathNotification(_ notification: Notification) {
+        guard let path = notification.object as? String, !path.isEmpty else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.handleOpenURLs([URL(fileURLWithPath: path)])
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 外观可在「设置 → 外观」里切换，默认跟随系统。
         AppearancePreferences.apply()
@@ -19,7 +37,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let pendingOpenURL {
             self.pendingOpenURL = nil
             controller.openURL(at: pendingOpenURL)
-        } else if let path = arguments.first, !path.hasPrefix("-") {
+        } else if let index = arguments.firstIndex(of: "--open-path"),
+                  arguments.indices.contains(index + 1) {
+            controller.openURL(at: URL(fileURLWithPath: arguments[index + 1]))
+        } else if let path = arguments.first(where: {
+            !$0.hasPrefix("-") && FileManager.default.fileExists(atPath: $0)
+        }) {
             controller.openURL(at: URL(fileURLWithPath: path))
         }
 
@@ -203,6 +226,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 支持 `open -a HDR Viewer ~/Pictures`、Finder「打开方式」、Dock 拖放；
     /// 目录和多张图里的第一张都交给 `openURL` 分流。
     func application(_ application: NSApplication, open urls: [URL]) {
+        handleOpenURLs(urls)
+    }
+
+    /// 旧式单文件打开事件；Finder 的「打开方式」和 NSWorkspace 打开单个
+    /// 文件/文件夹时可能走这里，而不是 `open urls`。
+    func application(_ sender: NSApplication, openFile filename: String) -> Bool {
+        handleOpenURLs([URL(fileURLWithPath: filename)])
+        return true
+    }
+
+    func application(_ sender: NSApplication, openFiles filenames: [String]) {
+        handleOpenURLs(filenames.map { URL(fileURLWithPath: $0) })
+    }
+
+    private func handleOpenURLs(_ urls: [URL]) {
         guard let rawURL = urls.first else { return }
         let url = Self.resolveOpenURL(rawURL) ?? rawURL
         guard let windowController else {
