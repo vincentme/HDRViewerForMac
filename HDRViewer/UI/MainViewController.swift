@@ -1613,6 +1613,7 @@ final class MainViewController: NSViewController {
         }
         metadataPanel.updateSDRToHDR(
             available: available && sdrToHDR.isAvailable,
+            isHDRSource: currentLoadedImage.map { $0.metadata.contentHeadroom > 1.01 } ?? false,
             enabled: sdrToHDR.isEnabled,
             strength: sdrToHDR.strength,
             status: status

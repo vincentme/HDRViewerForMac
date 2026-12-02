@@ -41,6 +41,8 @@ final class MetadataPanelViewController: NSViewController {
     private let statsStack = NSStackView()
     private let sdrToHDRControl = SDRToHDRControlView()
     private let adjustmentsControl = ImageAdjustmentsControlView()
+    private var sdrToHDRTopConstraint: NSLayoutConstraint!
+    private var sdrToHDRHeightConstraint: NSLayoutConstraint!
     private var collapsedSections: Set<String> = []
 
     var onSDRToHDRToggle: ((Bool) -> Void)?
@@ -124,6 +126,12 @@ final class MetadataPanelViewController: NSViewController {
         contentStack.spacing = 3
         contentStack.translatesAutoresizingMaskIntoConstraints = false
 
+        sdrToHDRTopConstraint = sdrToHDRControl.topAnchor.constraint(
+            equalTo: statsStack.bottomAnchor,
+            constant: 8
+        )
+        sdrToHDRHeightConstraint = sdrToHDRControl.heightAnchor.constraint(equalToConstant: 76)
+
         documentView.addSubview(contentStack)
         documentView.translatesAutoresizingMaskIntoConstraints = false
 
@@ -160,10 +168,10 @@ final class MetadataPanelViewController: NSViewController {
             headroomView.widthAnchor.constraint(equalTo: statsStack.widthAnchor),
             headroomView.heightAnchor.constraint(equalToConstant: 44),
 
-            sdrToHDRControl.topAnchor.constraint(equalTo: statsStack.bottomAnchor, constant: 8),
+            sdrToHDRTopConstraint,
             sdrToHDRControl.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
             sdrToHDRControl.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
-            sdrToHDRControl.heightAnchor.constraint(equalToConstant: 76),
+            sdrToHDRHeightConstraint,
 
             adjustmentsControl.topAnchor.constraint(equalTo: sdrToHDRControl.bottomAnchor, constant: 4),
             adjustmentsControl.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
@@ -226,11 +234,26 @@ final class MetadataPanelViewController: NSViewController {
         headroomView.isHidden = headroom == nil
     }
 
-    func updateSDRToHDR(available: Bool, enabled: Bool, strength: Float, status: String?) {
+    func updateSDRToHDR(
+        available: Bool,
+        isHDRSource: Bool,
+        enabled: Bool,
+        strength: Float,
+        status: String?
+    ) {
+        setSDRToHDRVisible(!isHDRSource)
         sdrToHDRControl.setAvailable(available)
         sdrToHDRControl.setToggle(enabled)
         sdrToHDRControl.setStrength(strength)
         sdrToHDRControl.setStatus(status)
+    }
+
+    private func setSDRToHDRVisible(_ visible: Bool) {
+        let hidden = !visible
+        guard sdrToHDRControl.isHidden != hidden else { return }
+        sdrToHDRControl.isHidden = hidden
+        sdrToHDRTopConstraint.constant = hidden ? 0 : 8
+        sdrToHDRHeightConstraint.constant = hidden ? 0 : 76
     }
 
     func updateAdjustments(_ adjustments: ImageAdjustments) {

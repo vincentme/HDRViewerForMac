@@ -37,6 +37,7 @@
 ### SDR→HDR
 
 - 使用本地 Core ML GMNet（`G_realworld`），一次推理生成单通道 gain map。
+- 原生 HDR 图（内容 headroom > 1.01）不需要 SDR→HDR 时，信息面板会整块隐藏强度控件；SDR 图仍保留开关和强度调节。
 - 强度 11 档（0–100%，默认 50%）；改变强度只更新 shader uniform 和 headroom，不重新推理。
 - 全局开关默认关闭但跨启动保持；开启后已解码/预取的邻图会在低优先级队列后台生成 gain map。
 - gain map 缓存在内存中（32 张 / 512MB），不做跨启动持久化；解码和 gain map 都不落盘。
