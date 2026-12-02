@@ -80,7 +80,7 @@
 2. 解压，把 `HDRViewer for Mac.app`（Finder 显示为 **HDRViewer for Mac**）拖进 `/Applications`
 3. 首次打开会被 Gatekeeper 拦截——应用以 ad-hoc 签名分发：
    - 打开「系统设置 → 隐私与安全性」，在底部点「仍要打开」；或
-   - 终端执行 `xattr -dr com.apple.quarantine /Applications/HDRViewer for Mac.app`
+   - 终端执行 `xattr -dr com.apple.quarantine "/Applications/HDRViewer for Mac.app"`
 4. 可选 Finder 右键集成：菜单「设置 → Finder 扩展…」打开系统扩展管理，启用 **HDRViewer for Mac Finder**；之后在 Finder 中右键文件夹或窗口空白处，可选择「在 HDRViewer for Mac 中打开」。
 
    如果右键菜单没有出现，先完全退出 HDRViewer，删除其他位置的旧 `HDRViewer for Mac.app`（例如下载目录或解压目录），只保留 `/Applications/HDRViewer for Mac.app`，重新打开后在终端执行 `killall Finder`，再到系统设置里关闭并重新启用 **HDRViewer for Mac Finder**。macOS 会缓存旧扩展注册，仅覆盖安装有时不会生效。
@@ -94,7 +94,7 @@
 | 操作 | 方式 |
 |---|---|
 | 打开文件夹 | 菜单「文件 → 打开文件夹…」（`Cmd+O`） |
-| 命令行打开 | `HDRViewer for Mac.app/Contents/MacOS/HDRViewer ~/Pictures` 或 `... ~/Pictures/photo.jpg` |
+| 命令行打开 | `"/Applications/HDRViewer for Mac.app/Contents/MacOS/HDRViewer" ~/Pictures` 或 `... ~/Pictures/photo.jpg` |
 | Finder 打开 | 拖文件夹/图片到 Dock 图标，或 `open -a "HDRViewer for Mac" ~/Pictures` |
 | Finder 右键打开文件夹 | 启用「设置 → Finder 扩展…」后，右键文件夹或空白处 →「在 HDRViewer for Mac 中打开」 |
 | 拖到窗口打开 | 把文件夹或支持的图片文件拖到 HDRViewer for Mac 窗口 |
