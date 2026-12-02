@@ -34,7 +34,7 @@ final class PhotoDateResolver {
         var seen = Set<String>()
 
         for item in items {
-            let key = item.identity.cacheKey
+            let key = item.cacheKey
             guard seen.insert(key).inserted else { continue }
             if let cached = cache.object(forKey: key as NSString) {
                 result[key] = cached as Date
@@ -64,7 +64,7 @@ final class PhotoDateResolver {
         var seen = Set<String>()
 
         for item in items {
-            let key = item.identity.cacheKey
+            let key = item.cacheKey
             guard seen.insert(key).inserted else { continue }
             if results[key] == nil {
                 missing.append(item)
@@ -82,7 +82,7 @@ final class PhotoDateResolver {
             let operation = BlockOperation()
             operation.addExecutionBlock { [weak self, weak operation] in
                 guard let self, operation?.isCancelled != true else { return }
-                let key = item.identity.cacheKey
+                let key = item.cacheKey
                 let date = self.readDate(for: item)
                 if let date {
                     self.cache.setObject(date as NSDate, forKey: key as NSString)

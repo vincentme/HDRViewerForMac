@@ -31,7 +31,7 @@ enum GridSorting {
             let entries = items.map { item in
                 (
                     item: item,
-                    date: dates[item.identity.cacheKey] ?? item.modificationDate
+                    date: dates[item.cacheKey] ?? item.modificationDate
                 )
             }
             return entries.sorted { lhs, rhs in
@@ -93,7 +93,7 @@ enum GridSorting {
 
     /// 日期解析结果包含拍摄日期和文件时间回退；未解析时先用修改时间占位。
     private static func captureDate(_ item: ImageItem, dates: [String: Date]) -> Date? {
-        dates[item.identity.cacheKey] ?? item.modificationDate
+        dates[item.cacheKey] ?? item.modificationDate
     }
 
     private static func compareText(_ lhs: String, _ rhs: String) -> Int {

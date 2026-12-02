@@ -9,6 +9,8 @@ struct ImageItem: Hashable {
     let fileID: Data?
     let creationDate: Date?
     let fileSize: Int64
+    /// 分组/排序会反复查同一张图的日期，缓存拼接好的身份 key。
+    let cacheKey: String
 
     init(
         url: URL,
@@ -24,6 +26,11 @@ struct ImageItem: Hashable {
         self.fileID = fileID
         self.creationDate = creationDate
         self.fileSize = fileSize
+        self.cacheKey = ImageIdentity(
+            fileID: fileID,
+            path: url.path,
+            modificationDate: modificationDate
+        ).cacheKey
     }
 
     /// 列表顺序：按相对路径自然排序，`photo-2` 在 `photo-10` 前。

@@ -51,7 +51,7 @@ enum GridGrouping {
 
         var buckets: [String: Bucket] = [:]
         for item in items {
-            let date = dates[item.identity.cacheKey]
+            let date = dates[item.cacheKey]
             let key: String
             let components: DateComponents?
             if let date {

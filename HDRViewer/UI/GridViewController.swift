@@ -536,7 +536,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         var result: [String: Date] = [:]
         for item in images {
             if let date = item.modificationDate {
-                result[item.identity.cacheKey] = date
+                result[item.cacheKey] = date
             }
         }
         return result
@@ -549,7 +549,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         guard !cached.isEmpty else { return }
         latestDates.merge(cached) { _, cachedDate in cachedDate }
         datesResolved = latestImages.allSatisfy {
-            cached[$0.identity.cacheKey] != nil
+            cached[$0.cacheKey] != nil
         }
     }
 
