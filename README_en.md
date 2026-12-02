@@ -75,13 +75,13 @@ Supports SDR/HDR still images, animations, RAW, Ultra HDR, ISO 21496-1 gain maps
 ## Installation
 
 1. Download `HDRViewer-for-Mac-<version>-macos15-arm64.zip` from [Releases](../../releases).
-2. Unzip it and drag `HDRViewer.app` into `/Applications` (Finder displays it as **HDRViewer for Mac**).
+2. Unzip it and drag `HDRViewer for Mac.app` into `/Applications` (Finder displays it as **HDRViewer for Mac**).
 3. The first launch is blocked by Gatekeeper—the app is distributed with an ad-hoc signature:
    - Open “System Settings → Privacy & Security” and click “Open Anyway” at the bottom; or
-   - Run `xattr -dr com.apple.quarantine /Applications/HDRViewer.app` in Terminal.
+   - Run `xattr -dr com.apple.quarantine /Applications/HDRViewer for Mac.app` in Terminal.
 4. Optional Finder context-menu integration: open “Settings → Finder Extension…” to manage system extensions and enable **HDRViewer for Mac Finder**. Then right-click a folder or the background of a Finder window and choose “Open in HDRViewer for Mac”.
 
-   If the menu item does not appear, quit HDRViewer completely, delete older copies of `HDRViewer.app` elsewhere (for example, Downloads or an unzipped folder), keeping only `/Applications/HDRViewer.app`, relaunch it, run `killall Finder`, then turn **HDRViewer for Mac Finder** off and on in System Settings. macOS caches the old extension registration, so overwriting the app alone may not take effect.
+   If the menu item does not appear, quit HDRViewer completely, delete older copies of `HDRViewer for Mac.app` elsewhere (for example, Downloads or an unzipped folder), keeping only `/Applications/HDRViewer for Mac.app`, relaunch it, run `killall Finder`, then turn **HDRViewer for Mac Finder** off and on in System Settings. macOS caches the old extension registration, so overwriting the app alone may not take effect.
 
 The archive includes `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` and the `Licenses/` directory.
 
@@ -92,7 +92,7 @@ The archive includes `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` and the `Lice
 | Action | How |
 |---|---|
 | Open a folder | Menu “File → Open Folder…” (`Cmd+O`) |
-| Open from the command line | `HDRViewer.app/Contents/MacOS/HDRViewer ~/Pictures` or `... ~/Pictures/photo.jpg` |
+| Open from the command line | `HDRViewer for Mac.app/Contents/MacOS/HDRViewer ~/Pictures` or `... ~/Pictures/photo.jpg` |
 | Open from Finder | Drag a folder/image onto the Dock icon, or `open -a "HDRViewer for Mac" ~/Pictures` |
 | Open a folder from Finder’s context menu | Enable “Settings → Finder Extension…”, then right-click a folder or the background → “Open in HDRViewer for Mac” |
 | Drag onto the window | Drag a folder or a supported image file onto the HDRViewer for Mac window |

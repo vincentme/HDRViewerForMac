@@ -1,6 +1,6 @@
 # 第三方组件许可
 
-本应用在 `HDRViewer.app/Contents/Frameworks` 与 `Contents/Resources` 中分发下列第三方组件。
+本应用在 `HDRViewer for Mac.app/Contents/Frameworks` 与 `Contents/Resources` 中分发下列第三方组件。
 完整许可文本随包附在 `Licenses/` 目录（由 `scripts/package-release.sh` 收集）。
 
 | 组件 | 版本 | 许可 | 用途 |

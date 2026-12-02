@@ -102,7 +102,7 @@ final class FinderSync: FIFinderSync {
         )
     }
 
-    /// 扩展位于 HDRViewer.app/Contents/PlugIns/HDRViewerFinder.appex。
+    /// 扩展位于 HDRViewer for Mac.app/Contents/PlugIns/HDRViewerFinder.appex。
     /// 必须优先用内嵌关系找到宿主，不能只按 Bundle ID 查，否则可能拿到旧副本。
     private var hostApplicationURL: URL? {
         var url = Bundle.main.bundleURL

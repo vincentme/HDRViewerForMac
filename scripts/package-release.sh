@@ -8,7 +8,7 @@
 #   VERSION=0.2 ./scripts/package-release.sh  # 覆盖版本号
 #   OUT=/tmp/dist ./scripts/package-release.sh
 #
-# 包里包含：HDRViewer.app（ad-hoc 签名）、LICENSE、NOTICE、THIRD_PARTY_NOTICES.md、Licenses/。
+# 包里包含：HDRViewer for Mac.app（ad-hoc 签名）、LICENSE、NOTICE、THIRD_PARTY_NOTICES.md、Licenses/。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -82,7 +82,8 @@ fi
 info "收集第三方许可"
 STAGE="$(mktemp -d)/stage"
 mkdir -p "$STAGE/Licenses"
-ditto "$APP" "$STAGE/HDRViewer.app"
+APP_BUNDLE_NAME="HDRViewer for Mac"
+ditto "$APP" "$STAGE/$APP_BUNDLE_NAME.app"
 
 for package in libjxl brotli highway lcms libjpeg-turbo; do
   source_file="$VCPKG_SHARE/$package/copyright"
@@ -110,7 +111,7 @@ cp "$ROOT/NOTICE" "$STAGE/NOTICE"
 info "打包"
 mkdir -p "$OUT"
 rm -f "$OUT/$ZIP_NAME"
-# 不带 --keepParent：压缩包根目录直接是 HDRViewer.app、LICENSE、NOTICE、Licenses、THIRD_PARTY_NOTICES.md
+# 不带 --keepParent：压缩包根目录直接是 HDRViewer for Mac.app、LICENSE、NOTICE、Licenses、THIRD_PARTY_NOTICES.md
 ditto -c -k "$STAGE" "$OUT/$ZIP_NAME"
 
 SIZE="$(du -h "$OUT/$ZIP_NAME" | awk '{print $1}')"
