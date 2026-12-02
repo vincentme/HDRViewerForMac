@@ -34,7 +34,7 @@ final class MainViewController: NSViewController {
         handle.onEndDrag = { [weak self] in self?.endSidebarEdgeDrag() }
         return handle
     }()
-    private let folderMemory = FolderMemory()
+    private let folderMemory = FolderMemory(fileURL: FolderMemory.defaultFileURL())
     private var currentFolderURL: URL?
     private var currentFolderItems: [ImageItem] = []
     /// Finder / 命令行打开单张图时，等扫描完成后再选中这张，而不是回到目录记忆。
@@ -408,6 +408,7 @@ final class MainViewController: NSViewController {
 
     deinit {
         folderWatcher.stop()
+        folderMemory.flush()
         NotificationCenter.default.removeObserver(self)
     }
 
@@ -1254,6 +1255,11 @@ final class MainViewController: NSViewController {
     private func remember(_ item: ImageItem) {
         guard let folder = currentFolderURL else { return }
         folderMemory.remember(item, in: folder, images: currentFolderItems)
+    }
+
+    /// 应用退出前把目录记忆写盘；窗口或控制器提前释放时也不会丢最后一次选择。
+    func flushFolderMemory() {
+        folderMemory.flush()
     }
 
     // MARK: - 文件右键菜单 / 保存

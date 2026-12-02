@@ -32,9 +32,10 @@
 - Finder：内置 Finder Sync 扩展，支持从 Finder 文件夹/空白处右键打开目录；主窗口支持拖入文件夹或图片文件。
 - 网格：平铺/年/月分组、组折叠、文件名/拍摄/创建/修改日期/大小排序、正反序、捏合缩放、文件名筛选与 `Cmd+F`、每张图调整参数持久化；分组日期持久化到 `photo-dates.json`，切目录优先同步命中；同会话最近目录的扫描结果和分组结果按目录缓存复用。
 - 编辑：曝光/对比度/高光/阴影/白点/黑点；HDR/PQ PNG 与 SDR PNG/JPEG 导出；支持另存为/另存为后删除原图（二次确认）；右键可复制当前图像或文件 URL；解码失败可重试。
+- 目录记忆：每个目录最后查看的图片跨会话保存（`folder-memory.json`），按文件 ID 跟随改名。
 - SDR→HDR：Core ML GMNet、gain map、11 档强度、邻图预取、HUD 耗时；gain map 只做内存缓存；原生 HDR 图（内容 headroom > 1.01）隐藏强度控件。
 - 稳定性：系统内存压力下裁剪非当前图解码缓存；CI workflow 已加入仓库。
-- 测试：150 个（1 个真实 RAW 跳过），24 个 baseline fixtures。
+- 测试：151 个（1 个真实 RAW 跳过），24 个 baseline fixtures。
 - 当前主要缺口集中在 CI 实跑验证、性能门槛、gain map 容器导出、UltraHDR/RAW 两阶段代理、参考白/绝对亮度模式；详见 15.8。
 
 ---
@@ -1699,7 +1700,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 - **依赖与分发**：libjxl / libultrahdr 以 `minos 15.0` 动态链接并嵌入 `Contents/Frameworks`；当前只编 arm64、ad-hoc 签名、不启用 App Sandbox。缩略图磁盘缓存只有全量清理，没有按文件夹清理。
 - **浏览性能**：内存缓存默认物理内存 1/4（2–8GB），按 `宽×高×8` 估算而非硬上限；预取前进 3 + 后退 1，最多 2 路并发；连续快速切换仍可能落到 Quick Look 预览。
 - **扫描**：首次打开和手动刷新仍是一次性全量扫描；`ScanTask` 可取消，但没有进度 UI。FSEvents 是日常增量路径。
-- **测试**：现有 149 个测试（1 个 RAW 跳过）覆盖解码、色彩、gain map、网格排序/分组、缓存裁剪和导出等；未覆盖 DPX/PFM、自动 4K/8K 内存峰值门槛和完整 UI 截图回归。
+- **测试**：现有 151 个测试（1 个 RAW 跳过）覆盖解码、色彩、gain map、网格排序/分组、目录记忆、缓存裁剪和导出等；未覆盖 DPX/PFM、自动 4K/8K 内存峰值门槛和完整 UI 截图回归。
 - **float TIFF**：ImageIO 解出 32-bit 浮点但 `CGImage` 不带色彩空间；当前按线性直通，严格色彩管理需要按 `ProfileName` 补 profile。
 - **SDR→HDR**：仅 SDR 单帧；gain map 只做内存缓存（32 张 / 512MB），不跨启动持久化；保存是 PQ PNG/SDR PNG/JPEG，暂不写 ISO 21496-1/AVIF/Ultra HDR 容器。
 - **调整参数**：持久化在 Application Support，按文件身份 + 修改时间区分；解码缓存和 gain map 不持久化。
@@ -1766,7 +1767,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 
 **2. CI 与性能/UI 回归**
 
-- 现状：本地有 149 个测试和 24 个 baseline fixtures；`.github/workflows/ci.yml` 已在仓库中，但还没有远端运行结果、性能门槛和自动 UI 截图。
+- 现状：本地有 151 个测试和 24 个 baseline fixtures；`.github/workflows/ci.yml` 已在仓库中，但还没有远端运行结果、性能门槛和自动 UI 截图。
 - 下一步：
   - 先让 GitHub Actions 在 macOS 15 跑通测试和 Release，再扩到 macOS 26、TSan/ASan、baseline 解码；
   - 截图回归覆盖工具栏溢出、网格、侧栏宽度、胶片条死区等关键布局；

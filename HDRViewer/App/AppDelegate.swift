@@ -268,6 +268,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         AdjustmentStore.shared.flush()
         PhotoDateResolver.shared.flush()
+        windowController?.mainViewController.flushFolderMemory()
     }
 
     @objc private func showAboutPanel(_ sender: Any?) {

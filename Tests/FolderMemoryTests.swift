@@ -73,4 +73,25 @@ final class FolderMemoryTests: XCTestCase {
         XCTAssertEqual(memory.preferredImage(in: folder, from: a)?.url, a[1].url)
         XCTAssertEqual(memory.preferredImage(in: other, from: a)?.url, a[0].url)
     }
+
+    func testPersistsAcrossInstances() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FolderMemoryTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fileURL = directory.appendingPathComponent("folder-memory.json")
+        let images = [item("a.png"), item("b.png")]
+
+        let memory = FolderMemory(fileURL: fileURL, debounce: 0)
+        let id = Data([7, 8, 9])
+        let selected = item("b.png", fileID: id)
+        memory.remember(selected, in: folder, images: [images[0], selected])
+        memory.flush()
+
+        let reloaded = FolderMemory(fileURL: fileURL, debounce: 0)
+        let renamed = item("renamed.png", fileID: id)
+        XCTAssertEqual(
+            reloaded.preferredImage(in: folder, from: [images[0], renamed])?.url,
+            renamed.url
+        )
+    }
 }
