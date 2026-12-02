@@ -20,6 +20,7 @@
 - 网格支持「全部 / 年 / 月」日期分组、逐组折叠和触控板捏合切换分组颗粒；日期优先级为 EXIF 拍摄时间 → 文件修改时间 → 创建时间。
 - 网格分组按需读取 EXIF，默认平铺不读取；读取最多 4 路并发，切目录会取消旧任务。
 - 网格支持按文件名即时筛选；`Cmd+F` 在网格中聚焦筛选框，在单张模式中聚焦目录搜索。
+- 网格分组日期（EXIF 拍摄时间/文件时间）会持久化缓存，切回大型目录时直接同步分组；缓存只存日期，不存图像或缩略图。
 - Finder 右键集成（需启用 Finder 扩展）：文件夹或 Finder 空白处可直接「在 HDR Viewer 中打开」。
 - 可以把文件夹（或支持的图片文件）直接拖到 HDR Viewer 窗口打开。
 
@@ -172,7 +173,7 @@ python3 scripts/gmnet_export.py \
 xcodebuild -project HDRViewer.xcodeproj -scheme HDRViewer -configuration Debug build
 
 # 测试
-xcodebuild test -project HDRViewer.xcodeproj -scheme HDRViewer -derivedDataPath build  # 149 tests
+xcodebuild test -project HDRViewer.xcodeproj -scheme HDRViewer -derivedDataPath build  # 150 tests
 
 # 编辑菜单 Cmd+F：网格筛选文件名 / 单张搜索目录
 # CI：.github/workflows/ci.yml 在 macOS 15 上跑依赖构建、测试和 Release 编译

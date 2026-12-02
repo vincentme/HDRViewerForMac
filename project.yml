@@ -234,6 +234,7 @@ targets:
       - path: HDRViewer/Services/ImageExportService.swift
       - path: HDRViewer/Services/SDRToHDRInference.swift
       - path: HDRViewer/Services/AdjustmentStore.swift
+      - path: HDRViewer/Services/PhotoDateStore.swift
       - path: HDRViewer/Services/PhotoDateResolver.swift
       - path: HDRViewer/Model/ImageAdjustments.swift
       - path: HDRViewer/Services/FrameProvider.swift

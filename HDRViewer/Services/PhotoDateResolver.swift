@@ -6,11 +6,13 @@ import ImageIO
 ///
 /// 优先级：EXIF 拍摄时间 → 文件修改时间 → 文件创建时间。
 /// 修改时间通常比创建时间更接近原始拍摄/导出时间，复制或导入后也不容易被重置。
-/// 解析结果按 `ImageIdentity.cacheKey` 缓存在内存中，不落盘。
+/// 解析结果按 `ImageIdentity.cacheKey` 缓存在内存，并持久化到
+/// `PhotoDateStore`，切换大型目录时可以直接同步取到分组日期。
 final class PhotoDateResolver {
     static let shared = PhotoDateResolver()
 
     private let cache = NSCache<NSString, NSDate>()
+    private let store = PhotoDateStore.shared
     /// 限制并发，避免大目录一次创建上千个 ImageIO 读取任务导致风火轮。
     private let operationQueue: OperationQueue = {
         let queue = OperationQueue()
@@ -21,7 +23,33 @@ final class PhotoDateResolver {
     }()
 
     private init() {
-        cache.countLimit = 4096
+        cache.countLimit = 8192
+    }
+
+    /// 同步读取已缓存的日期；内存没有时再批量查持久化缓存。
+    /// 大型目录切回来时用这个结果直接分组，避免先用修改时间重排。
+    func cachedDates(for items: [ImageItem]) -> [String: Date] {
+        var result: [String: Date] = [:]
+        var missingKeys: [String] = []
+        var seen = Set<String>()
+
+        for item in items {
+            let key = item.identity.cacheKey
+            guard seen.insert(key).inserted else { continue }
+            if let cached = cache.object(forKey: key as NSString) {
+                result[key] = cached as Date
+            } else {
+                missingKeys.append(key)
+            }
+        }
+
+        guard !missingKeys.isEmpty else { return result }
+        let persisted = store.dates(for: missingKeys)
+        for (key, date) in persisted {
+            cache.setObject(date as NSDate, forKey: key as NSString)
+            result[key] = date
+        }
+        return result
     }
 
     func resolve(
@@ -31,16 +59,14 @@ final class PhotoDateResolver {
         // 切目录/切模式时取消上一批未开始的读取；旧回调由调用方 token 丢弃。
         operationQueue.cancelAllOperations()
 
-        var results: [String: Date] = [:]
+        var results = cachedDates(for: items)
         var missing: [ImageItem] = []
         var seen = Set<String>()
 
         for item in items {
             let key = item.identity.cacheKey
             guard seen.insert(key).inserted else { continue }
-            if let cached = cache.object(forKey: key as NSString) {
-                results[key] = cached as Date
-            } else {
+            if results[key] == nil {
                 missing.append(item)
             }
         }
@@ -60,6 +86,7 @@ final class PhotoDateResolver {
                 let date = self.readDate(for: item)
                 if let date {
                     self.cache.setObject(date as NSDate, forKey: key as NSString)
+                    self.store.set(date, for: key)
                     resultLock.lock()
                     results[key] = date
                     resultLock.unlock()
@@ -74,6 +101,10 @@ final class PhotoDateResolver {
         group.notify(queue: .main) {
             completion(results)
         }
+    }
+
+    func flush() {
+        store.flush()
     }
 
     private func readDate(for item: ImageItem) -> Date? {

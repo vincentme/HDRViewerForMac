@@ -254,9 +254,11 @@ final class GridViewController: ThumbnailBrowserViewController {
 
         // 平铺模式先用文件时间排序，不读取 EXIF；年/月模式先用修改时间
         // 即时分组，再异步补拍摄时间，避免大目录首次打开风火轮。
-        let provisional = provisionalDates(for: images)
-        latestDates = provisional
-        applyOrderedImages(filteredImages, dates: provisional, selected: selected)
+        // 已缓存的日期同步合并，切回大目录时不会再先按修改时间跳一下。
+        latestDates = provisionalDates(for: images)
+        datesResolved = false
+        mergeCachedDates()
+        applyOrderedImages(filteredImages, dates: latestDates, selected: selected)
         startDateResolutionIfNeeded()
     }
 
@@ -357,6 +359,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         sortKey = GridSortKey(rawValue: sortPopup.indexOfSelectedItem) ?? .name
         ViewPreferences.gridSort = sortKey
         sortPopup.selectItem(at: sortKey.rawValue)
+        mergeCachedDates()
         applyOrderedImages(
             filteredImages,
             dates: latestDates,
@@ -408,6 +411,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         groupGranularity = granularity
         groupingControl.selectedSegment = granularity.rawValue
         ViewPreferences.gridGranularity = granularity
+        mergeCachedDates()
         applyOrderedImages(
             filteredImages,
             dates: latestDates,
@@ -536,6 +540,17 @@ final class GridViewController: ThumbnailBrowserViewController {
             }
         }
         return result
+    }
+
+    /// 只同步查缓存，不碰文件；全命中时无需再显示“读取拍摄时间…”。
+    private func mergeCachedDates() {
+        guard needsCaptureDates, !datesResolved else { return }
+        let cached = PhotoDateResolver.shared.cachedDates(for: latestImages)
+        guard !cached.isEmpty else { return }
+        latestDates.merge(cached) { _, cachedDate in cachedDate }
+        datesResolved = latestImages.allSatisfy {
+            cached[$0.identity.cacheKey] != nil
+        }
     }
 
     #if DEBUG
