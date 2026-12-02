@@ -203,12 +203,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 支持 `open -a HDR Viewer ~/Pictures`、Finder「打开方式」、Dock 拖放；
     /// 目录和多张图里的第一张都交给 `openURL` 分流。
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard let url = urls.first else { return }
+        guard let rawURL = urls.first else { return }
+        let url = Self.resolveOpenURL(rawURL) ?? rawURL
         guard let windowController else {
             if pendingOpenURL == nil { pendingOpenURL = url }
             return
         }
         windowController.openURL(at: url)
+    }
+
+    /// Finder Sync 扩展通过自定义 URL scheme 传递路径，避免沙盒扩展直接
+    /// 用 LaunchServices 打开文件夹时被文件类型注册拦截。
+    private static func resolveOpenURL(_ url: URL) -> URL? {
+        guard url.scheme?.lowercased() == "hdrviewer",
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let path = components.queryItems?.first(where: { $0.name == "path" })?.value,
+              !path.isEmpty
+        else { return nil }
+        return URL(fileURLWithPath: path)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

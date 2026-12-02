@@ -29,7 +29,7 @@
 ### 0.1 当前实现快照
 
 - 浏览：单张 EDR 预览、网格、递归目录树、FSEvents 增量、胶片条、动画、HUD、直方图、EXIF。
-- Finder：内置 Finder Sync 扩展，支持从 Finder 文件夹/空白处右键打开目录。
+- Finder：内置 Finder Sync 扩展，支持从 Finder 文件夹/空白处右键打开目录；主窗口支持拖入文件夹或图片文件。
 - 网格：平铺/年/月分组、组折叠、文件名/拍摄/创建/修改日期/大小排序、正反序、捏合缩放、文件名筛选与 `Cmd+F`、每张图调整参数持久化。
 - 编辑：曝光/对比度/高光/阴影/白点/黑点；HDR/PQ PNG 与 SDR PNG/JPEG 导出；支持另存为/另存为后删除原图（二次确认）；右键可复制当前图像或文件 URL；解码失败可重试。
 - SDR→HDR：Core ML GMNet、gain map、11 档强度、邻图预取、HUD 耗时；gain map 只做内存缓存。
@@ -1478,7 +1478,8 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | Xcode 工程 | 完成 | Swift 5、AppKit 纯代码 UI；部署目标 macOS 15.0 |
 | 本地文件夹浏览 | 完成 | 始终递归扫描子目录；目录树按层级展示，胶片条只显示当前目录的直接图片 |
 | 单文件打开 | 完成 | Finder「打开方式」/命令行传图片文件时，以父目录为根扫描，扫描完成后选中该文件并切到单张；`Info.plist` 注册 `public.image`、JXL 与常见 RAW 为 Viewer |
-| Finder 右键扩展 | 完成 | 内嵌 `HDRViewerFinder` Finder Sync 扩展，注册根目录并在文件夹/Finder 空白处提供「在 HDR Viewer 中打开」；主 App 的「设置 → Finder 扩展…」打开系统扩展管理 |
+| Finder 右键扩展 | 完成 | 内嵌 `HDRViewerFinder` Finder Sync 扩展，注册根目录并在文件夹/Finder 空白处提供「在 HDR Viewer 中打开」；通过 `hdrviewer://open?path=` 通知主 App，避免沙盒扩展直接打开文件夹被 LaunchServices 拦截；主 App 的「设置 → Finder 扩展…」打开系统扩展管理 |
+| 拖放打开 | 完成 | 主窗口根视图接受 `.fileURL`，拖入文件夹打开目录，拖入支持的图片打开其父目录并选中该图 |
 | 扫描规则 | 完成 | 跳过隐藏文件、package、符号链接；递归模式显示相对路径；自然排序 |
 | ImageIO 解码 | 完成 | `kCGImageSourceDecodeToHDR`；macOS 26+ 开启 `kCGComputeHDRStats` |
 | JXL 解码 | 完成 | libjxl，4 worker 线程；保留原始 PQ/HLG；全量解码后由 Core Image 缩放到最长边 8192 |

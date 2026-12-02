@@ -45,11 +45,32 @@ final class FinderSync: FIFinderSync {
 
     @objc private func openInViewer(_ sender: NSMenuItem) {
         guard let target = sender.representedObject as? URL else { return }
+
+        // 不走 NSWorkspace.open(folder, withApplicationAt:)：Finder Sync
+        // 在沙盒里用文件 URL 启动主 App 容易被 LaunchServices 的文件类型
+        // 注册拦截。改用自定义 scheme，由主 App 解析路径。
+        var components = URLComponents()
+        components.scheme = "hdrviewer"
+        components.host = "open"
+        components.queryItems = [
+            URLQueryItem(name: "path", value: target.standardizedFileURL.path)
+        ]
+        guard let url = components.url else {
+            NSLog("[HDRViewerFinder] invalid open URL")
+            return
+        }
+
+        if !NSWorkspace.shared.open(url) {
+            NSLog("[HDRViewerFinder] scheme open failed; app may not be launched yet")
+            openWithHostApplication(target)
+        }
+    }
+
+    private func openWithHostApplication(_ target: URL) {
         guard let appURL = hostApplicationURL else {
             NSLog("[HDRViewerFinder] host app not found")
             return
         }
-
         let configuration = NSWorkspace.OpenConfiguration()
         NSWorkspace.shared.open(
             [target],

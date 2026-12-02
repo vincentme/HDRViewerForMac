@@ -71,6 +71,29 @@ enum Theme {
 /// 跟随外观的窗口底色视图；窗口/预览容器共用。
 final class ThemedBackgroundView: NSView {
     var onAppearanceChange: (() -> Void)?
+    /// 只有主窗口根视图设置；子视图不注册，拖放会落到根视图。
+    var onDropURLs: (([URL]) -> Void)? {
+        didSet {
+            if onDropURLs == nil {
+                unregisterDraggedTypes()
+            } else {
+                registerForDraggedTypes([.fileURL])
+            }
+        }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+    }
+
+    convenience init() {
+        self.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) 未实现")
+    }
 
     override var wantsUpdateLayer: Bool { true }
 
@@ -82,5 +105,23 @@ final class ThemedBackgroundView: NSView {
         super.viewDidChangeEffectiveAppearance()
         needsDisplay = true
         onAppearanceChange?()
+    }
+
+    private func droppedURLs(_ sender: NSDraggingInfo) -> [URL] {
+        sender.draggingPasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL] ?? []
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        droppedURLs(sender).isEmpty ? [] : .copy
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let urls = droppedURLs(sender)
+        guard !urls.isEmpty else { return false }
+        onDropURLs?(urls)
+        return true
     }
 }

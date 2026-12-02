@@ -47,6 +47,10 @@ targets:
         LSApplicationCategoryType: public.app-category.graphics-design
         NSPrincipalClass: NSApplication
         NSHighResolutionCapable: true
+        CFBundleURLTypes:
+          - CFBundleURLName: com.yunlu.HDRViewer.open
+            CFBundleURLSchemes:
+              - hdrviewer
         LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"

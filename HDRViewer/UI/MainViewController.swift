@@ -84,6 +84,9 @@ final class MainViewController: NSViewController {
         root.onAppearanceChange = { [weak self] in
             self?.imageViewController.refreshThemeAppearance()
         }
+        root.onDropURLs = { [weak self] urls in
+            self?.handleDroppedURLs(urls)
+        }
         view = root
         view.wantsLayer = true
         buildUI()
@@ -426,6 +429,20 @@ final class MainViewController: NSViewController {
             openFolder(at: url)
         } else {
             openImageFile(at: url)
+        }
+    }
+
+    private func handleDroppedURLs(_ urls: [URL]) {
+        guard let first = urls.first else { return }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: first.path, isDirectory: &isDirectory) else {
+            showTransientStatus(L10n.t("找不到文件：\(first.lastPathComponent)", "File not found: \(first.lastPathComponent)"))
+            return
+        }
+        if isDirectory.boolValue {
+            openFolder(at: first)
+        } else {
+            openURL(at: first)
         }
     }
 

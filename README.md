@@ -21,6 +21,7 @@
 - 网格分组按需读取 EXIF，默认平铺不读取；读取最多 4 路并发，切目录会取消旧任务。
 - 网格支持按文件名即时筛选；`Cmd+F` 在网格中聚焦筛选框，在单张模式中聚焦目录搜索。
 - Finder 右键集成（需启用 Finder 扩展）：文件夹或 Finder 空白处可直接「在 HDR Viewer 中打开」。
+- 可以把文件夹（或支持的图片文件）直接拖到 HDR Viewer 窗口打开。
 
 ### 编辑与保存
 
@@ -73,6 +74,7 @@
 | 命令行打开 | `HDRViewer.app/Contents/MacOS/HDRViewer ~/Pictures` 或 `... ~/Pictures/photo.jpg` |
 | Finder 打开 | 拖文件夹/图片到 Dock 图标，或 `open -a "HDR Viewer" ~/Pictures` |
 | Finder 右键打开文件夹 | 启用「设置 → Finder 扩展…」后，右键文件夹或空白处 →「在 HDR Viewer 中打开」 |
+| 拖到窗口打开 | 把文件夹或支持的图片文件拖到 HDR Viewer 窗口 |
 | 打开单张 | Finder 右键图片 →「打开方式」→「HDR Viewer」；以父目录为列表并选中该图 |
 | 上一张 / 下一张 | `←` / `→`；`Cmd+[` / `Cmd+]` 等价 |
 | 切换单张 / 网格 | `E` / `G`，或菜单「查看 → 视图模式」 |
