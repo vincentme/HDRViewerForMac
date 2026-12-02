@@ -1,6 +1,6 @@
 # Baseline image fixtures
 
-这是给 HDR Viewer 后续回归测试用的小型图像基准集。文件都经过重命名，前缀是两位序号；`manifest.json` 记录每个文件的格式、来源、尺寸、位深、帧数、HDR 机制和观测到的 content headroom。
+这是给 HDRViewer for Mac 后续回归测试用的小型图像基准集。文件都经过重命名，前缀是两位序号；`manifest.json` 记录每个文件的格式、来源、尺寸、位深、帧数、HDR 机制和观测到的 content headroom。
 
 ## 覆盖范围
 

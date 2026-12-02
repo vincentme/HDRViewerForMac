@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "HDR Viewer baseline image fixtures",
+  "description": "HDRViewer for Mac baseline image fixtures",
   "files": [
     {
       "name": "01-sdr-jpeg-srgb.jpg",

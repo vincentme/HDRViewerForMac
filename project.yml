@@ -24,7 +24,7 @@ settings:
     OTHER_SWIFT_FLAGS: "$(inherited) -Xcc -DCI_SILENCE_GL_DEPRECATION"
     GENERATE_INFOPLIST_FILE: YES
     INFOPLIST_KEY_NSPrincipalClass: NSApplication
-    INFOPLIST_KEY_CFBundleDisplayName: HDR Viewer
+    INFOPLIST_KEY_CFBundleDisplayName: HDRViewer for Mac
     INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.graphics-design
     MARKETING_VERSION: "0.1"
     CURRENT_PROJECT_VERSION: "1"
@@ -43,7 +43,8 @@ targets:
     info:
       path: HDRViewer/Info.plist
       properties:
-        CFBundleDisplayName: HDR Viewer
+        CFBundleName: HDRViewer for Mac
+        CFBundleDisplayName: HDRViewer for Mac
         LSApplicationCategoryType: public.app-category.graphics-design
         NSPrincipalClass: NSApplication
         NSHighResolutionCapable: true
@@ -196,7 +197,8 @@ targets:
     info:
       path: HDRViewerFinder/Info.plist
       properties:
-        CFBundleDisplayName: HDR Viewer Finder
+        CFBundleName: HDRViewer for Mac Finder
+        CFBundleDisplayName: HDRViewer for Mac Finder
         CFBundlePackageType: XPC!
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"

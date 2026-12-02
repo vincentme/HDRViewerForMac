@@ -8,8 +8,8 @@ import os
 /// 当前选中的 URL 交给宿主 App，不在沙盒里读取文件内容。
 final class FinderSync: FIFinderSync {
     private let menuTitle = Locale.preferredLanguages.first?.hasPrefix("zh") == true
-        ? "在 HDR Viewer 中打开"
-        : "Open in HDR Viewer"
+        ? "在 HDRViewer for Mac 中打开"
+        : "Open in HDRViewer for Mac"
     private let logger = Logger(subsystem: "com.yunlu.HDRViewer", category: "FinderSync")
     /// Finder 通过 IPC 取走菜单后 representedObject 不一定保留，用实例状态兜底。
     private var pendingTarget: URL?

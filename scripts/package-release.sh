@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # 打一个可发布的 arm64 Release 包：
-#   dist/HDRViewer-<version>-macos15-arm64.zip
+#   dist/HDRViewer-for-Mac-<version>-macos15-arm64.zip
 #
 # 用法：
 #   ./scripts/package-release.sh              # 版本取 project.yml 的 MARKETING_VERSION
@@ -19,7 +19,7 @@ VCPKG_SHARE="$ROOT/vendor/vcpkg_installed/arm64-osx-min15/share"
 
 VERSION="${VERSION:-$(awk -F': *' '/^[[:space:]]*MARKETING_VERSION:/ {print $2; exit}' "$ROOT/project.yml" | tr -d '"')}"
 VERSION="${VERSION:-0.0}"
-ZIP_NAME="HDRViewer-${VERSION}-macos15-arm64.zip"
+ZIP_NAME="HDRViewer-for-Mac-${VERSION}-macos15-arm64.zip"
 APP="$DERIVED/Build/Products/Release/HDRViewer.app"
 
 info() { printf '\033[1;34m==>\033[0m %s\n' "$1"; }

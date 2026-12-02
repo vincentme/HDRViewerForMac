@@ -1,4 +1,4 @@
-# HDR Viewer for macOS
+# HDRViewer for Mac
 
 **Language:** [简体中文](README.md) · English
 
@@ -14,13 +14,13 @@ Supports SDR/HDR still images, animations, RAW, Ultra HDR, ISO 21496-1 gain maps
 
 ### Single-image view
 
-![HDR Viewer single-image view](docs/images/loupe.png)
+![HDRViewer for Mac single-image view](docs/images/loupe.png)
 
 *Directory tree, preview, filmstrip and right-hand inspector. When content headroom exceeds the current display range, the headroom gauge warns that highlights are being compressed. Screenshot uses the `Tests/Fixtures/Sample` images.*
 
 ### Grid view
 
-![HDR Viewer grid view](docs/images/grid.png)
+![HDRViewer for Mac grid view](docs/images/grid.png)
 
 *Thumbnail grid with filename filtering, sorting and grouping controls; the image count sits to the left of the grid button. Screenshot uses the `Tests/Fixtures/Sample` images.*
 
@@ -38,8 +38,8 @@ Supports SDR/HDR still images, animations, RAW, Ultra HDR, ISO 21496-1 gain maps
 - Live filename filtering in the grid; `Cmd+F` focuses the filter field in grid mode and the folder search field in single-image mode.
 - Each folder remembers its last viewed image across sessions (up to 512 folders). Renames are followed by file identity; deleted files fall back to the original index or the first image.
 - Grouping dates (EXIF capture time/file time) are persisted. Scan and grouping results for the four most recent folders are reused within the same session (scan cache: 30 seconds), so returning to a folder restores its grid immediately; only lists and dates are cached, never images or thumbnails.
-- Finder context-menu integration (requires enabling the Finder extension): open a folder or the current Finder window in HDR Viewer directly.
-- Drag a folder (or a supported image file) onto the HDR Viewer window to open it.
+- Finder context-menu integration (requires enabling the Finder extension): open a folder or the current Finder window in HDRViewer for Mac directly.
+- Drag a folder (or a supported image file) onto the HDRViewer for Mac window to open it.
 
 ### Editing and export
 
@@ -74,14 +74,14 @@ Supports SDR/HDR still images, animations, RAW, Ultra HDR, ISO 21496-1 gain maps
 
 ## Installation
 
-1. Download `HDRViewer-<version>-macos15-arm64.zip` from [Releases](../../releases).
-2. Unzip it and drag `HDRViewer.app` into `/Applications`.
+1. Download `HDRViewer-for-Mac-<version>-macos15-arm64.zip` from [Releases](../../releases).
+2. Unzip it and drag `HDRViewer.app` into `/Applications` (Finder displays it as **HDRViewer for Mac**).
 3. The first launch is blocked by Gatekeeper—the app is distributed with an ad-hoc signature:
    - Open “System Settings → Privacy & Security” and click “Open Anyway” at the bottom; or
    - Run `xattr -dr com.apple.quarantine /Applications/HDRViewer.app` in Terminal.
-4. Optional Finder context-menu integration: open “Settings → Finder Extension…” to manage system extensions and enable **HDR Viewer Finder**. Then right-click a folder or the background of a Finder window and choose “Open in HDR Viewer”.
+4. Optional Finder context-menu integration: open “Settings → Finder Extension…” to manage system extensions and enable **HDRViewer for Mac Finder**. Then right-click a folder or the background of a Finder window and choose “Open in HDRViewer for Mac”.
 
-   If the menu item does not appear, quit HDRViewer completely, delete older copies of `HDRViewer.app` elsewhere (for example, Downloads or an unzipped folder), keeping only `/Applications/HDRViewer.app`, relaunch it, run `killall Finder`, then turn **HDR Viewer Finder** off and on in System Settings. macOS caches the old extension registration, so overwriting the app alone may not take effect.
+   If the menu item does not appear, quit HDRViewer completely, delete older copies of `HDRViewer.app` elsewhere (for example, Downloads or an unzipped folder), keeping only `/Applications/HDRViewer.app`, relaunch it, run `killall Finder`, then turn **HDRViewer for Mac Finder** off and on in System Settings. macOS caches the old extension registration, so overwriting the app alone may not take effect.
 
 The archive includes `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` and the `Licenses/` directory.
 
@@ -93,10 +93,10 @@ The archive includes `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` and the `Lice
 |---|---|
 | Open a folder | Menu “File → Open Folder…” (`Cmd+O`) |
 | Open from the command line | `HDRViewer.app/Contents/MacOS/HDRViewer ~/Pictures` or `... ~/Pictures/photo.jpg` |
-| Open from Finder | Drag a folder/image onto the Dock icon, or `open -a "HDR Viewer" ~/Pictures` |
-| Open a folder from Finder’s context menu | Enable “Settings → Finder Extension…”, then right-click a folder or the background → “Open in HDR Viewer” |
-| Drag onto the window | Drag a folder or a supported image file onto the HDR Viewer window |
-| Open a single image | Finder right-click → “Open With” → “HDR Viewer”; lists the parent folder and selects the image |
+| Open from Finder | Drag a folder/image onto the Dock icon, or `open -a "HDRViewer for Mac" ~/Pictures` |
+| Open a folder from Finder’s context menu | Enable “Settings → Finder Extension…”, then right-click a folder or the background → “Open in HDRViewer for Mac” |
+| Drag onto the window | Drag a folder or a supported image file onto the HDRViewer for Mac window |
+| Open a single image | Finder right-click → “Open With” → “HDRViewer for Mac”; lists the parent folder and selects the image |
 | Previous / next image | `←` / `→`; `Cmd+[` / `Cmd+]` also work |
 | Toggle single-image / grid | `E` / `G`, or menu “View → View Mode” |
 | Grid navigation | Arrow keys; Return/Esc returns to single image; double-click opens |
@@ -197,7 +197,7 @@ xcodebuild test -project HDRViewer.xcodeproj -scheme HDRViewer -derivedDataPath 
 # CI: .github/workflows/ci.yml builds dependencies, runs tests and compiles Release on macOS 15
 
 # Release package
-./scripts/package-release.sh                 # dist/HDRViewer-<version>-macos15-arm64.zip
+./scripts/package-release.sh                 # dist/HDRViewer-for-Mac-<version>-macos15-arm64.zip
 VERSION=0.2 ./scripts/package-release.sh     # override the version
 ```
 
@@ -235,4 +235,5 @@ Third-party dynamic libraries distributed with the app (libjxl, libultrahdr, Bro
 The six photographs in [`Tests/Fixtures/Sample`](Tests/Fixtures/Sample) were taken by **yunlu** and are licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). You may copy, distribute, modify and use them commercially,
 provided you give appropriate credit, include a link to the license, and indicate whether changes were made. This license
-applies only to the sample photographs and does not change the Apache-2.0 license covering the source code.
+applies only to the sample photographs and does not change the Apache-2.0 license covering the source code; see
+[`Tests/Fixtures/Sample/LICENSE.md`](Tests/Fixtures/Sample/LICENSE.md).

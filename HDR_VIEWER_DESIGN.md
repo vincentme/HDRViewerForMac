@@ -1,4 +1,4 @@
-# HDR Viewer for macOS 技术方案
+# HDRViewer for Mac 技术方案
 
 > 版本：0.1
 >
@@ -1479,7 +1479,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | Xcode 工程 | 完成 | Swift 5、AppKit 纯代码 UI；部署目标 macOS 15.0 |
 | 本地文件夹浏览 | 完成 | 始终递归扫描子目录；目录树按层级展示，胶片条只显示当前目录的直接图片 |
 | 单文件打开 | 完成 | Finder「打开方式」/命令行传图片文件时，以父目录为根扫描，扫描完成后选中该文件并切到单张；`Info.plist` 注册 `public.image`、JXL 与常见 RAW 为 Viewer |
-| Finder 右键扩展 | 完成 | 内嵌 `HDRViewerFinder` Finder Sync 扩展，监控挂载卷并在文件夹/Finder 空白处提供「在 HDR Viewer 中打开」；扩展用 `NSWorkspace` 启动同一 App 包内的宿主，再用 `DistributedNotificationCenter` 发送路径，冷启动会在 1 秒后补发；主 App 的「设置 → Finder 扩展…」打开系统扩展管理 |
+| Finder 右键扩展 | 完成 | 内嵌 `HDRViewerFinder` Finder Sync 扩展，监控挂载卷并在文件夹/Finder 空白处提供「在 HDRViewer for Mac 中打开」；扩展用 `NSWorkspace` 启动同一 App 包内的宿主，再用 `DistributedNotificationCenter` 发送路径，冷启动会在 1 秒后补发；主 App 的「设置 → Finder 扩展…」打开系统扩展管理 |
 | 拖放打开 | 完成 | 主窗口根视图接受 `.fileURL`，拖入文件夹打开目录，拖入支持的图片打开其父目录并选中该图 |
 | 扫描规则 | 完成 | 跳过隐藏文件、package、符号链接；递归模式显示相对路径；自然排序 |
 | ImageIO 解码 | 完成 | `kCGImageSourceDecodeToHDR`；macOS 26+ 开启 `kCGComputeHDRStats` |
@@ -1526,7 +1526,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 多帧 / 动画 | 完成 | ImageIO 容器（HEICS、动画 AVIF/WebP、GIF、APNG、多页 TIFF）按需逐帧解码；JXL 动画由 libjxl 顺序解出全部帧。播放条支持播放/暂停、拖动进度、上一帧/下一帧（空格、`,`、`.`），HUD 显示「第 k/N 帧 · fps」 |
 | 逐帧缓存 | 完成 | `FrameCache` 按字节预算做 LRU（默认 256MB），播放时提前解下一帧；`ImageIOFrameProvider` 内存里只留缓存中的几帧 |
 | 开源许可 | 完成 | 源码采用 **Apache-2.0**（`LICENSE` 全文 + `NOTICE` 署名）；发布包根目录附 `LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md` 与 `Licenses/`，满足 Apache-2.0 的随分发义务 |
-| README 与 Release 打包 | 完成 | `README.md` 覆盖安装（含 Gatekeeper 放行）、命令行/Finder 打开、格式矩阵、构建与测试；`scripts/package-release.sh` 构建 Release、校验 arm64 与签名、收集第三方许可，产出 `dist/HDRViewer-<版本>-macos15-arm64.zip` |
+| README 与 Release 打包 | 完成 | `README.md` 覆盖安装（含 Gatekeeper 放行）、命令行/Finder 打开、格式矩阵、构建与测试；`scripts/package-release.sh` 构建 Release、校验 arm64 与签名、收集第三方许可，产出 `dist/HDRViewer-for-Mac-<版本>-macos15-arm64.zip` |
 | ISO 21496-1 端到端 | 完成 | 用 ImageIO 的 `kCGImageDestinationEncodeToISOGainmap` 生成 HEIC/AVIF（float 图 + `CGImageCreateCopyWithContentHeadroom` 标记 headroom），测试覆盖「解析 `HDRToneMap` 元数据 → 取增益图像素 → GPU 融合」，并与 ImageIO 的 HDR 解码逐带对照 |
 | 目录栏可达性 | 完成 | 外层 sidebar 分隔线的命中区两侧各加宽 4pt；折叠后没有分隔线可拖，窗口左缘留一条 8pt 透明命中带（`SidebarEdgeHandleView`），按下即展开、继续拖动调宽；菜单项补上 `⌃⌘S` |
 | A+B 暗房界面 | 完成 | 统一 `NSToolbar`（侧栏跟踪分隔线 + 居中标题）、全高目录树、右侧信息 inspector；`sourceList` 内嵌圆角选中、等宽数字；窗口底层模糊底图 + 侧栏/检查器/工具栏玻璃；悬浮玻璃胶片条 + 播放条/HUD 自动避让；`GlassSurfaceView` 在 26 用 Liquid Glass、15 用 HUD/sidebar 毛玻璃 |
@@ -1729,7 +1729,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 - 已在 `hdviewer_mac` 初始化 git 仓库，默认分支 `main`。
 - `.gitignore` 忽略 `build/`、`DerivedData/`、`xcuserdata/`、`.DS_Store`、`*.xcresult`、`*.log`、`vendor/`。
 - 首次提交已完成；后续按功能增量提交。
-- 「关于 HDR Viewer」显示版本号、构建 Commit、UTC 构建时间和当前 `Bundle.main.bundleURL.path`；打包脚本通过 `BUILD_COMMIT` / `BUILD_TIME` 构建设置注入 Info.plist，post-build 同时生成 `Contents/Resources/BuildInfo.plist`，About 在 Info 仍为 unknown 时回退到该资源；工作区有未提交修改时 Commit 带 `-dirty`。这样可以直接区分 Finder「打开方式」实际启动的是哪个构建副本。
+- 「关于 HDRViewer for Mac」显示版本号、构建 Commit、UTC 构建时间和当前 `Bundle.main.bundleURL.path`；打包脚本通过 `BUILD_COMMIT` / `BUILD_TIME` 构建设置注入 Info.plist，post-build 同时生成 `Contents/Resources/BuildInfo.plist`，About 在 Info 仍为 unknown 时回退到该资源；工作区有未提交修改时 Commit 带 `-dirty`。这样可以直接区分 Finder「打开方式」实际启动的是哪个构建副本。
 
 ### 15.8 改进路线图（P0 / P1 / P2）
 

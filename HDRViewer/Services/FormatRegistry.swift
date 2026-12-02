@@ -15,7 +15,7 @@ enum FormatRegistry {
             }
         }
 
-        // ImageIO 能识别 UTI、但不适合作为 HDR Viewer 主路径的格式。
+        // ImageIO 能识别 UTI，但不适合作为 HDRViewer for Mac 主路径的格式。
         extensions.remove("svg")
         extensions.remove("pdf")
 

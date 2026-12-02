@@ -1,4 +1,4 @@
-# HDR Viewer for macOS
+# HDRViewer for Mac
 
 **语言：** 简体中文 · [English](README_en.md)
 
@@ -16,13 +16,13 @@
 
 ### 单张视图
 
-![HDR Viewer 单张视图](docs/images/loupe.png)
+![HDRViewer for Mac 单张视图](docs/images/loupe.png)
 
 *目录树、预览、胶片条和右侧信息面板；内容 headroom 超过当前显示范围时，headroom 仪表会提示高光已压缩。截图使用 `Tests/Fixtures/Sample` 样张。*
 
 ### 网格视图
 
-![HDR Viewer 网格视图](docs/images/grid.png)
+![HDRViewer for Mac 网格视图](docs/images/grid.png)
 
 *缩略图网格、文件名筛选、排序和分组控制；图片张数位于网格按钮左侧。截图使用 `Tests/Fixtures/Sample` 样张。*
 
@@ -40,8 +40,8 @@
 - 网格支持按文件名即时筛选；`Cmd+F` 在网格中聚焦筛选框，在单张模式中聚焦目录搜索。
 - 每个目录最后查看的图片会跨会话记住（最多 512 个目录）；文件改名后优先按文件身份跟随，文件被删除时回退到原索引或第一张。
 - 网格分组日期（EXIF 拍摄时间/文件时间）会持久化缓存；同一会话最近 4 个目录的扫描结果和分组结果也会复用（扫描缓存 30 秒），返回目录直接恢复网格，缓存只存列表/日期，不存图像或缩略图。
-- Finder 右键集成（需启用 Finder 扩展）：文件夹或 Finder 空白处可直接「在 HDR Viewer 中打开」。
-- 可以把文件夹（或支持的图片文件）直接拖到 HDR Viewer 窗口打开。
+- Finder 右键集成（需启用 Finder 扩展）：文件夹或 Finder 空白处可直接「在 HDRViewer for Mac 中打开」。
+- 可以把文件夹（或支持的图片文件）直接拖到 HDRViewer for Mac 窗口打开。
 
 ### 编辑与保存
 
@@ -76,14 +76,14 @@
 
 ## 安装
 
-1. 从 [Releases](../../releases) 下载 `HDRViewer-<版本>-macos15-arm64.zip`
-2. 解压，把 `HDRViewer.app` 拖进 `/Applications`
+1. 从 [Releases](../../releases) 下载 `HDRViewer-for-Mac-<版本>-macos15-arm64.zip`
+2. 解压，把 `HDRViewer.app`（Finder 显示为 **HDRViewer for Mac**）拖进 `/Applications`
 3. 首次打开会被 Gatekeeper 拦截——应用以 ad-hoc 签名分发：
    - 打开「系统设置 → 隐私与安全性」，在底部点「仍要打开」；或
    - 终端执行 `xattr -dr com.apple.quarantine /Applications/HDRViewer.app`
-4. 可选 Finder 右键集成：菜单「设置 → Finder 扩展…」打开系统扩展管理，启用 **HDR Viewer Finder**；之后在 Finder 中右键文件夹或窗口空白处，可选择「在 HDR Viewer 中打开」。
+4. 可选 Finder 右键集成：菜单「设置 → Finder 扩展…」打开系统扩展管理，启用 **HDRViewer for Mac Finder**；之后在 Finder 中右键文件夹或窗口空白处，可选择「在 HDRViewer for Mac 中打开」。
 
-   如果右键菜单没有出现，先完全退出 HDRViewer，删除其他位置的旧 `HDRViewer.app`（例如下载目录或解压目录），只保留 `/Applications/HDRViewer.app`，重新打开后在终端执行 `killall Finder`，再到系统设置里关闭并重新启用 **HDR Viewer Finder**。macOS 会缓存旧扩展注册，仅覆盖安装有时不会生效。
+   如果右键菜单没有出现，先完全退出 HDRViewer，删除其他位置的旧 `HDRViewer.app`（例如下载目录或解压目录），只保留 `/Applications/HDRViewer.app`，重新打开后在终端执行 `killall Finder`，再到系统设置里关闭并重新启用 **HDRViewer for Mac Finder**。macOS 会缓存旧扩展注册，仅覆盖安装有时不会生效。
 
 压缩包内附 `LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md` 与 `Licenses/`。
 
@@ -95,10 +95,10 @@
 |---|---|
 | 打开文件夹 | 菜单「文件 → 打开文件夹…」（`Cmd+O`） |
 | 命令行打开 | `HDRViewer.app/Contents/MacOS/HDRViewer ~/Pictures` 或 `... ~/Pictures/photo.jpg` |
-| Finder 打开 | 拖文件夹/图片到 Dock 图标，或 `open -a "HDR Viewer" ~/Pictures` |
-| Finder 右键打开文件夹 | 启用「设置 → Finder 扩展…」后，右键文件夹或空白处 →「在 HDR Viewer 中打开」 |
-| 拖到窗口打开 | 把文件夹或支持的图片文件拖到 HDR Viewer 窗口 |
-| 打开单张 | Finder 右键图片 →「打开方式」→「HDR Viewer」；以父目录为列表并选中该图 |
+| Finder 打开 | 拖文件夹/图片到 Dock 图标，或 `open -a "HDRViewer for Mac" ~/Pictures` |
+| Finder 右键打开文件夹 | 启用「设置 → Finder 扩展…」后，右键文件夹或空白处 →「在 HDRViewer for Mac 中打开」 |
+| 拖到窗口打开 | 把文件夹或支持的图片文件拖到 HDRViewer for Mac 窗口 |
+| 打开单张 | Finder 右键图片 →「打开方式」→「HDRViewer for Mac」；以父目录为列表并选中该图 |
 | 上一张 / 下一张 | `←` / `→`；`Cmd+[` / `Cmd+]` 等价 |
 | 切换单张 / 网格 | `E` / `G`，或菜单「查看 → 视图模式」 |
 | 网格内导航 | 方向键；Return/Esc 返回单张；双击打开 |
@@ -199,7 +199,7 @@ xcodebuild test -project HDRViewer.xcodeproj -scheme HDRViewer -derivedDataPath 
 # CI：.github/workflows/ci.yml 在 macOS 15 上跑依赖构建、测试和 Release 编译
 
 # Release 包
-./scripts/package-release.sh                 # dist/HDRViewer-<版本>-macos15-arm64.zip
+./scripts/package-release.sh                 # dist/HDRViewer-for-Mac-<版本>-macos15-arm64.zip
 VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 ```
 
@@ -238,4 +238,5 @@ GMNet 模型与转换代码使用 MIT 许可。完整清单见 [`THIRD_PARTY_NOT
 
 [`Tests/Fixtures/Sample`](Tests/Fixtures/Sample) 中的 6 张照片由 **yunlu** 拍摄，采用
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可。可以自由复制、分发、修改和商用，
-但需要保留署名、附上许可链接，并注明是否做过修改。该许可仅适用于这些样张照片，不改变源代码的 Apache-2.0 许可。
+但需要保留署名、附上许可链接，并注明是否做过修改。该许可仅适用于这些样张照片，不改变源代码的 Apache-2.0 许可；
+详见 [`Tests/Fixtures/Sample/LICENSE.md`](Tests/Fixtures/Sample/LICENSE.md)。

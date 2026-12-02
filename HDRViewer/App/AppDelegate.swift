@@ -223,7 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    /// 支持 `open -a HDR Viewer ~/Pictures`、Finder「打开方式」、Dock 拖放；
+    /// 支持 `open -a "HDRViewer for Mac" ~/Pictures`、Finder「打开方式」、Dock 拖放；
     /// 目录和多张图里的第一张都交给 `openURL` 分流。
     func application(_ application: NSApplication, open urls: [URL]) {
         handleOpenURLs(urls)
@@ -332,14 +332,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
         let aboutItem = NSMenuItem(
-            title: L10n.t("关于 HDR Viewer", "About HDR Viewer"),
+            title: L10n.t("关于 HDRViewer for Mac", "About HDRViewer for Mac"),
             action: #selector(showAboutPanel(_:)),
             keyEquivalent: ""
         )
         aboutItem.target = self
         appMenu.addItem(aboutItem)
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: L10n.t("退出 HDR Viewer", "Quit HDR Viewer"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: L10n.t("退出 HDRViewer for Mac", "Quit HDRViewer for Mac"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appMenuItem.submenu = appMenu
 
         let fileMenuItem = NSMenuItem(title: L10n.t("文件", "File"), action: nil, keyEquivalent: "")
