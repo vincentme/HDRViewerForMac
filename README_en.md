@@ -12,6 +12,10 @@ Supports SDR/HDR still images, animations, RAW, Ultra HDR, ISO 21496-1 gain maps
 
 ## Interface
 
+[![HDRViewer for Mac promo video](docs/video/poster.jpg)](docs/video/HDRViewer-for-Mac-promo.mp4)
+
+**Promo video:** [Watch the 73-second demo](docs/video/HDRViewer-for-Mac-promo.mp4)
+
 ### Single-image view
 
 ![HDRViewer for Mac single-image view](docs/images/loupe.png)

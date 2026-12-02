@@ -14,6 +14,10 @@
 
 ## 界面
 
+[![HDRViewer for Mac 宣传视频](docs/video/poster.jpg)](docs/video/HDRViewer-for-Mac-promo.mp4)
+
+**宣传视频：** [观看 73 秒宣传视频](docs/video/HDRViewer-for-Mac-promo.mp4)
+
 ### 单张视图
 
 ![HDRViewer for Mac 单张视图](docs/images/loupe.png)
