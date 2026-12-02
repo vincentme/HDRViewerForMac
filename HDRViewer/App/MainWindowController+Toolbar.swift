@@ -26,7 +26,7 @@ extension MainWindowController: NSToolbarDelegate {
         // 面板上；面板收起时自动贴回窗口右缘。
         [
             .sidebarTrackingSeparator, .sidebarToggle, .space, .openGroup, .flexibleSpace,
-            .viewMode, .status, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle,
+            .status, .viewMode, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle,
             .inspectorTrackingSeparator
         ]
     }
@@ -34,7 +34,7 @@ extension MainWindowController: NSToolbarDelegate {
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [
             .sidebarTrackingSeparator, .sidebarToggle, .space, .openGroup, .flexibleSpace,
-            .viewMode, .status, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle,
+            .status, .viewMode, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle,
             .inspectorTrackingSeparator
         ]
     }

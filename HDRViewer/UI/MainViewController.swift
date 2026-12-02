@@ -130,8 +130,8 @@ final class MainViewController: NSViewController {
     private func buildUI() {
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
-        statusLabel.alignment = .left
-        statusLabel.lineBreakMode = .byTruncatingTail
+        statusLabel.alignment = .right
+        statusLabel.lineBreakMode = .byTruncatingHead
         statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         statusLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 52).isActive = true
         statusLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 220).isActive = true
