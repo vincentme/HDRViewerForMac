@@ -179,7 +179,7 @@ final class MetadataPanelViewController: NSViewController {
             histogramHeaderStack.widthAnchor.constraint(equalTo: statsStack.widthAnchor),
             histogramHeaderStack.heightAnchor.constraint(equalToConstant: 20),
             headroomView.widthAnchor.constraint(equalTo: statsStack.widthAnchor),
-            headroomView.heightAnchor.constraint(equalToConstant: 64),
+            headroomView.heightAnchor.constraint(equalToConstant: 76),
 
             sdrToHDRTopConstraint,
             sdrToHDRControl.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),

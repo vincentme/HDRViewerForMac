@@ -97,6 +97,9 @@ final class MetadataHUDView: NSView {
         let brightness = displayBrightness.map {
             "\(Int(($0 * 100).rounded()))%"
         } ?? "—"
+        let compression = displayedContentHeadroom > displayHeadroom + 0.01
+            ? (L10n.t(" · HDR 高光已压缩", " · HDR highlights compressed"))
+            : ""
         let alpha = metadata.hasAlpha ? "Alpha" : L10n.t("无 Alpha", "No Alpha")
 
         let frameLine: String
@@ -109,7 +112,7 @@ final class MetadataHUDView: NSView {
 
         var text = """
         \(metadata.width) × \(metadata.height)  ·  \(metadata.bitDepth)-bit  ·  \(metadata.colorSpaceName)
-        \(L10n.t("内容 headroom", "Content headroom")) \(content)  ·  \(L10n.t("显示 headroom", "Display headroom")) \(current) / \(L10n.t("潜在", "Potential")) \(potential)  ·  \(L10n.t("屏幕亮度档位", "Brightness level")) \(brightness)
+        \(L10n.t("内容 headroom", "Content headroom")) \(content)  ·  \(L10n.t("显示 headroom", "Display headroom")) \(current) / \(L10n.t("潜在", "Potential")) \(potential)  ·  \(L10n.t("屏幕亮度档位", "Brightness level")) \(brightness)\(compression)
         \(frameLine)
         """
 

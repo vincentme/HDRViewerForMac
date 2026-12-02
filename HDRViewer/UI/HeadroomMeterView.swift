@@ -45,6 +45,21 @@ final class HeadroomMeterView: NSView {
 
     private let contentColor = Theme.accent
     private let displayColor = NSColor(srgbRed: 0.24, green: 0.72, blue: 0.45, alpha: 1)
+    private let warningColor = NSColor.systemOrange
+
+    private var compressionWarning: String? {
+        guard let stats, stats.content > stats.display + 0.01 else { return nil }
+        if stats.display <= 1.01 {
+            return L10n.t(
+                "当前为 SDR 显示范围：HDR 高光已压缩",
+                "SDR display range: HDR highlights compressed"
+            )
+        }
+        return L10n.t(
+            "显示余量不足：HDR 高光已压缩",
+            "Display range limited: HDR highlights compressed"
+        )
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -150,6 +165,17 @@ final class HeadroomMeterView: NSView {
             at: NSPoint(x: 0, y: 47),
             withAttributes: hintAttributes
         )
+
+        if let warning = compressionWarning {
+            let warningAttributes: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 9, weight: .medium),
+                .foregroundColor: warningColor
+            ]
+            (warning as NSString).draw(
+                at: NSPoint(x: 0, y: 60),
+                withAttributes: warningAttributes
+            )
+        }
     }
 
     private func drawValue(
@@ -186,22 +212,24 @@ final class HeadroomMeterView: NSView {
         let brightness = stats.brightness.map {
             "\(Int(($0 * 100).rounded()))%"
         } ?? "—"
-        setAccessibilityValue(
-            L10n.isChinese
-                ? String(
-                    format: "内容 %.2f 倍，显示 %.2f 倍，屏幕潜在 %.2f 倍，屏幕亮度档位 %@",
-                    stats.content,
-                    stats.display,
-                    stats.potential,
-                    brightness
-                )
-                : String(
-                    format: "Content %.2f times, display %.2f times, potential %.2f times, brightness level %@",
-                    stats.content,
-                    stats.display,
-                    stats.potential,
-                    brightness
-                )
-        )
+        var value = L10n.isChinese
+            ? String(
+                format: "内容 %.2f 倍，显示 %.2f 倍，屏幕潜在 %.2f 倍，屏幕亮度档位 %@",
+                stats.content,
+                stats.display,
+                stats.potential,
+                brightness
+            )
+            : String(
+                format: "Content %.2f times, display %.2f times, potential %.2f times, brightness level %@",
+                stats.content,
+                stats.display,
+                stats.potential,
+                brightness
+            )
+        if let warning = compressionWarning {
+            value += "，" + warning
+        }
+        setAccessibilityValue(value)
     }
 }
