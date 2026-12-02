@@ -45,7 +45,7 @@ final class MetadataSummaryTests: XCTestCase {
         XCTAssertEqual(imageRows[L10n.t("位深", "Bit depth")], "10-bit")
         XCTAssertEqual(imageRows[L10n.t("帧", "Frames")], L10n.t("1 帧", "1 frame"))
         XCTAssertEqual(imageRows[L10n.t("色彩空间", "Color space")], "kCGColorSpaceExtendedLinearSRGB")
-        XCTAssertEqual(imageRows[L10n.t("headroom", "Headroom")], "1.00×")
+        XCTAssertNil(imageRows[L10n.t("headroom", "Headroom")], "headroom 由顶部仪表展示，不重复列行")
         XCTAssertNil(imageRows[L10n.t("方向", "Orientation")], "正向不需要单独显示")
         XCTAssertNil(imageRows[L10n.t("代理", "Proxy")], "全尺寸不显示代理")
     }
@@ -68,7 +68,7 @@ final class MetadataSummaryTests: XCTestCase {
         XCTAssertEqual(imageRows[L10n.t("帧", "Frames")], L10n.frameSummary(count: 12, fps: 10))
         XCTAssertEqual(imageRows[L10n.t("方向", "Orientation")], "→")
         XCTAssertEqual(imageRows[L10n.t("代理", "Proxy")], L10n.proxy(width: 5000, height: 2500, factor: 2))
-        XCTAssertEqual(imageRows[L10n.t("headroom", "Headroom")], "4.24×")
+        XCTAssertNil(imageRows[L10n.t("headroom", "Headroom")])
     }
 
     func testCaptureSection() {
