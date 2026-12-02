@@ -201,7 +201,7 @@ xcodebuild test -project HDRViewer.xcodeproj -scheme HDRViewer -derivedDataPath 
 VERSION=0.2 ./scripts/package-release.sh     # override the version
 ```
 
-Test media is generated at runtime; the repository also contains 24 baseline fixtures (see [`manifest.json`](Tests/Fixtures/Baseline/manifest.json)) and six [`Tests/Fixtures/Sample`](Tests/Fixtures/Sample) images used in the screenshots.
+Test media is generated at runtime; the repository also contains 24 baseline fixtures (see [`manifest.json`](Tests/Fixtures/Baseline/manifest.json)) and six [`Tests/Fixtures/Sample`](Tests/Fixtures/Sample) images used in the screenshots (photographed by yunlu, CC BY 4.0; see [License](#license)).
 Real RAW media is not committed; point `HDRVIEWER_TEST_SAMPLES=~/Pictures/2025/04` at a directory to use it.
 
 ## Known limitations
@@ -229,3 +229,10 @@ Full documentation navigation: [DOCS.md](DOCS.md). Common entry points:
 The source code is licensed under the **Apache License 2.0**; see [`LICENSE`](LICENSE) for the full text and [`NOTICE`](NOTICE) for attribution.
 
 Third-party dynamic libraries distributed with the app (libjxl, libultrahdr, Brotli, Highway, Little CMS, libjpeg-turbo) retain their respective licenses; the GMNet model and conversion code use the MIT license. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for the complete list; full license texts are included in the `Licenses/` directory of every release.
+
+### Sample image license
+
+The six photographs in [`Tests/Fixtures/Sample`](Tests/Fixtures/Sample) were taken by **yunlu** and are licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). You may copy, distribute, modify and use them commercially,
+provided you give appropriate credit, include a link to the license, and indicate whether changes were made. This license
+applies only to the sample photographs and does not change the Apache-2.0 license covering the source code.

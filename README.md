@@ -203,7 +203,7 @@ xcodebuild test -project HDRViewer.xcodeproj -scheme HDRViewer -derivedDataPath 
 VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 ```
 
-测试素材在运行时生成，仓库另有 24 个 baseline fixtures（见 [`manifest.json`](Tests/Fixtures/Baseline/manifest.json)）和 6 张 [`Tests/Fixtures/Sample`](Tests/Fixtures/Sample) 界面样张。
+测试素材在运行时生成，仓库另有 24 个 baseline fixtures（见 [`manifest.json`](Tests/Fixtures/Baseline/manifest.json)）和 6 张 [`Tests/Fixtures/Sample`](Tests/Fixtures/Sample) 界面样张（由 yunlu 拍摄，CC BY 4.0；见[许可](#许可)）。
 真实 RAW 素材不入库，可用 `HDRVIEWER_TEST_SAMPLES=~/Pictures/2025/04` 指定目录。
 
 ## 已知限制
@@ -233,3 +233,9 @@ VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 随包分发的第三方动态库（libjxl、libultrahdr、Brotli、Highway、Little CMS、libjpeg-turbo）各自保留原许可；
 GMNet 模型与转换代码使用 MIT 许可。完整清单见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)，
 许可全文随每个发布包放在 `Licenses/` 目录。
+
+### 样张许可
+
+[`Tests/Fixtures/Sample`](Tests/Fixtures/Sample) 中的 6 张照片由 **yunlu** 拍摄，采用
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可。可以自由复制、分发、修改和商用，
+但需要保留署名、附上许可链接，并注明是否做过修改。该许可仅适用于这些样张照片，不改变源代码的 Apache-2.0 许可。

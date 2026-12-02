@@ -16,3 +16,21 @@ limitations under the License.
 This product bundles third-party dynamic libraries in
 HDRViewer.app/Contents/Frameworks. Their licenses are listed in
 THIRD_PARTY_NOTICES.md and reproduced in full under Licenses/.
+
+Sample images
+=============
+
+The six photographs in Tests/Fixtures/Sample are provided under the
+following terms:
+
+Copyright 2026 yunlu <zhang.yunlu@qq.com>
+
+Licensed under the Creative Commons Attribution 4.0 International
+License (CC BY 4.0):
+https://creativecommons.org/licenses/by/4.0/
+
+You may copy, distribute, modify and use the images commercially,
+provided you give appropriate credit, provide a link to the license,
+and indicate if changes were made. This license applies only to the
+sample photographs and does not change the Apache-2.0 license covering
+the source code.
