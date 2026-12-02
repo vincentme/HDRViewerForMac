@@ -54,9 +54,9 @@ targets:
         LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        # 由 post-build 脚本在每次构建时覆盖为真实值。
-        BuildCommit: unknown
-        BuildTime: unknown
+        # 打包脚本通过构建设置注入；本地 Xcode 构建由 BuildInfo.plist 回退。
+        BuildCommit: $(BUILD_COMMIT)
+        BuildTime: $(BUILD_TIME)
         CFBundleDocumentTypes:
           - CFBundleTypeName: Image
             CFBundleTypeRole: Viewer
@@ -99,6 +99,8 @@ targets:
         LIBRARY_SEARCH_PATHS: $(VENDOR_PREFIX)/lib $(VCPKG_PREFIX)/lib
         OTHER_LDFLAGS: -ljxl -ljxl_threads -luhdr
         LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
+        BUILD_COMMIT: unknown
+        BUILD_TIME: unknown
     postBuildScripts:
       - name: Embed vendor dylibs
         basedOnDependencyAnalysis: false
@@ -156,6 +158,23 @@ targets:
             /usr/libexec/PlistBuddy -c "Add :BuildCommit string $BUILD_COMMIT" "$PLIST"
           /usr/libexec/PlistBuddy -c "Set :BuildTime $BUILD_TIME" "$PLIST" 2>/dev/null || \
             /usr/libexec/PlistBuddy -c "Add :BuildTime string $BUILD_TIME" "$PLIST"
+
+          # ProcessInfoPlistFile 可能在本脚本之后覆盖 Info.plist，另写一份资源
+          # 供 About 面板回退，避免 commit/time 变回 unknown。
+          BUILD_INFO="$TARGET_BUILD_DIR/$WRAPPER_NAME/Contents/Resources/BuildInfo.plist"
+          mkdir -p "$(dirname "$BUILD_INFO")"
+          cat > "$BUILD_INFO" <<BUILD_INFO_EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>BuildCommit</key>
+              <string>${BUILD_COMMIT}</string>
+              <key>BuildTime</key>
+              <string>${BUILD_TIME}</string>
+          </dict>
+          </plist>
+          BUILD_INFO_EOF
 
           # 本脚本排在 Xcode 的 CodeSign 之后，删掉副本后必须重新签名并把 bundle 重新封包，
           # 否则 _CodeSignature/CodeResources 会引用已删除的文件。

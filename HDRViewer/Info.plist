@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>BuildCommit</key>
-	<string>unknown</string>
+	<string>$(BUILD_COMMIT)</string>
 	<key>BuildTime</key>
-	<string>unknown</string>
+	<string>$(BUILD_TIME)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

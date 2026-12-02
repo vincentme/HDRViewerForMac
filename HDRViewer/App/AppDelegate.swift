@@ -270,9 +270,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func showAboutPanel(_ sender: Any?) {
-        let info = Bundle.main.infoDictionary ?? [:]
+        let info = buildInfo()
         func value(_ key: String) -> String {
-            info[key] as? String ?? "unknown"
+            if let value = info[key] as? String, !value.isEmpty, value != "unknown" {
+                return value
+            }
+            return "unknown"
         }
 
         let version = value("CFBundleShortVersionString")
@@ -297,6 +300,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ]
         )
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+    }
+
+    /// Xcode 的 Info.plist 处理可能晚于构建脚本，资源里的快照是可靠回退。
+    private func buildInfo() -> [String: Any] {
+        var info = Bundle.main.infoDictionary ?? [:]
+        guard let url = Bundle.main.url(forResource: "BuildInfo", withExtension: "plist"),
+              let data = try? Data(contentsOf: url),
+              let snapshot = try? PropertyListSerialization.propertyList(
+                  from: data,
+                  options: [],
+                  format: nil
+              ) as? [String: Any]
+        else { return info }
+
+        for (key, value) in snapshot {
+            let current = info[key] as? String
+            if current == nil || current?.isEmpty == true || current == "unknown" {
+                info[key] = value
+            }
+        }
+        return info
     }
 
     private func buildMenu(openFolderTarget: MainWindowController) {

@@ -28,6 +28,14 @@ fail() { printf '\033[1;31m错误:\033[0m %s\n' "$1" >&2; exit 1; }
 command -v xcodebuild >/dev/null 2>&1 || fail "找不到 xcodebuild，请安装 Xcode"
 [ -d "$VENDOR_LIB" ] || fail "缺少 vendor 依赖，先运行 ./scripts/build-deps.sh"
 
+BUILD_COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || true)"
+[ -n "$BUILD_COMMIT" ] || BUILD_COMMIT="unknown"
+if [ "$BUILD_COMMIT" != "unknown" ] && \
+   [ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]; then
+  BUILD_COMMIT="${BUILD_COMMIT}-dirty"
+fi
+BUILD_TIME="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+
 info "构建 Release (arm64, ${DERIVED})"
 xcodebuild \
   -project "$ROOT/HDRViewer.xcodeproj" \
@@ -36,6 +44,8 @@ xcodebuild \
   -derivedDataPath "$DERIVED" \
   ARCHS=arm64 \
   ONLY_ACTIVE_ARCH=NO \
+  BUILD_COMMIT="$BUILD_COMMIT" \
+  BUILD_TIME="$BUILD_TIME" \
   build > "$DERIVED/build.log" 2>&1 || {
     tail -30 "$DERIVED/build.log" >&2
     fail "构建失败，完整日志见 $DERIVED/build.log"
