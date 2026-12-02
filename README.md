@@ -201,7 +201,7 @@ xcodebuild test -project HDRViewer.xcodeproj -scheme HDRViewer -derivedDataPath 
 VERSION=0.2 ./scripts/package-release.sh     # 覆盖版本号
 ```
 
-测试素材在运行时生成，仓库另有 24 个 baseline fixtures，清单见 [`Tests/Fixtures/Baseline/manifest.json`](Tests/Fixtures/Baseline/manifest.json)。
+测试素材在运行时生成，仓库另有 24 个 baseline fixtures（见 [`manifest.json`](Tests/Fixtures/Baseline/manifest.json)）和 6 张 [`Tests/Fixtures/Sample`](Tests/Fixtures/Sample) 界面样张。
 真实 RAW 素材不入库，可用 `HDRVIEWER_TEST_SAMPLES=~/Pictures/2025/04` 指定目录。
 
 ## 已知限制
