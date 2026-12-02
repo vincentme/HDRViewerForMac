@@ -109,7 +109,7 @@ final class MetadataHUDView: NSView {
 
         var text = """
         \(metadata.width) × \(metadata.height)  ·  \(metadata.bitDepth)-bit  ·  \(metadata.colorSpaceName)
-        \(L10n.t("内容 headroom", "Content headroom")) \(content)  ·  \(L10n.t("显示 headroom", "Display headroom")) \(current) / \(L10n.t("潜在", "Potential")) \(potential)  ·  \(L10n.t("屏幕亮度", "Brightness")) \(brightness)
+        \(L10n.t("内容 headroom", "Content headroom")) \(content)  ·  \(L10n.t("显示 headroom", "Display headroom")) \(current) / \(L10n.t("潜在", "Potential")) \(potential)  ·  \(L10n.t("屏幕亮度档位", "Brightness level")) \(brightness)
         \(frameLine)
         """
 

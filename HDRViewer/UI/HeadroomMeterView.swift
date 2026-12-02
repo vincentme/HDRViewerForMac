@@ -17,7 +17,7 @@ final class HeadroomMeterView: NSView {
                         format: """
                         内容 headroom：图像自身相对 SDR 白（1×）的高光余量。
                         显示 headroom：当前屏幕可显示的 HDR 余量；内容超过显示时会被压缩。
-                        屏幕亮度：%@。亮度、参考模式和热状态会影响系统提供的显示 headroom；这里显示的是当前有效值。屏幕潜在能力：%.2f×。
+                        屏幕亮度档位：%@（系统亮度设置，不是 SDR 白占面板峰值亮度的比例）。亮度、参考模式和热状态会影响系统提供的显示 headroom；这里显示的是当前有效值。屏幕潜在能力：%.2f×。
                         """,
                         brightness,
                         value.potential
@@ -26,7 +26,7 @@ final class HeadroomMeterView: NSView {
                         format: """
                         Content headroom: highlight range in the image above SDR white (1×).
                         Display headroom: HDR range the current screen can show; content above it is tone-mapped.
-                        Screen brightness: %@. Brightness, reference mode, and thermal state affect the effective display headroom shown here. Display potential: %.2f×.
+                        Screen brightness level: %@ (a system brightness setting, not the fraction of panel peak used by SDR white). Brightness, reference mode, and thermal state affect the effective display headroom shown here. Display potential: %.2f×.
                         """,
                         brightness,
                         value.potential
@@ -139,12 +139,12 @@ final class HeadroomMeterView: NSView {
         } ?? "—"
         let brightnessHint = stats.brightness == nil
             ? L10n.t(
-                "屏幕亮度不可读 · 显示余量由系统决定",
-                "Screen brightness unavailable · display range is system-managed"
+                "屏幕亮度档位不可读 · 显示余量由系统决定",
+                "Screen brightness level unavailable · display range is system-managed"
             )
             : L10n.t(
-                "屏幕亮度 \(brightness) · 亮度会影响显示余量",
-                "Brightness \(brightness) · affects display range"
+                "屏幕亮度档位 \(brightness) · 亮度会影响显示余量",
+                "Brightness level \(brightness) · affects display range"
             )
         (brightnessHint as NSString).draw(
             at: NSPoint(x: 0, y: 47),
@@ -189,14 +189,14 @@ final class HeadroomMeterView: NSView {
         setAccessibilityValue(
             L10n.isChinese
                 ? String(
-                    format: "内容 %.2f 倍，显示 %.2f 倍，屏幕潜在 %.2f 倍，屏幕亮度 %@",
+                    format: "内容 %.2f 倍，显示 %.2f 倍，屏幕潜在 %.2f 倍，屏幕亮度档位 %@",
                     stats.content,
                     stats.display,
                     stats.potential,
                     brightness
                 )
                 : String(
-                    format: "Content %.2f times, display %.2f times, potential %.2f times, brightness %@",
+                    format: "Content %.2f times, display %.2f times, potential %.2f times, brightness level %@",
                     stats.content,
                     stats.display,
                     stats.potential,
