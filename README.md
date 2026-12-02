@@ -94,8 +94,8 @@
 | 操作 | 方式 |
 |---|---|
 | 打开文件夹 | 菜单「文件 → 打开文件夹…」（`Cmd+O`） |
-| 命令行打开 | `"/Applications/HDRViewer for Mac.app/Contents/MacOS/HDRViewer" ~/Pictures` 或 `... ~/Pictures/photo.jpg` |
-| Finder 打开 | 拖文件夹/图片到 Dock 图标，或 `open -a "HDRViewer for Mac" ~/Pictures` |
+| 命令行打开 | `open -b com.yunlu.HDRViewer ~/Pictures` 或 `... ~/Pictures/photo.jpg`；也可直接运行 App 内的短名可执行文件 |
+| Finder 打开 | 拖文件夹/图片到 Dock 图标，或 `open -b com.yunlu.HDRViewer ~/Pictures` |
 | Finder 右键打开文件夹 | 启用「设置 → Finder 扩展…」后，右键文件夹或空白处 →「在 HDRViewer for Mac 中打开」 |
 | 拖到窗口打开 | 把文件夹或支持的图片文件拖到 HDRViewer for Mac 窗口 |
 | 打开单张 | Finder 右键图片 →「打开方式」→「HDRViewer for Mac」；以父目录为列表并选中该图 |

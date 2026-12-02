@@ -92,8 +92,8 @@ The archive includes `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` and the `Lice
 | Action | How |
 |---|---|
 | Open a folder | Menu “File → Open Folder…” (`Cmd+O`) |
-| Open from the command line | `"/Applications/HDRViewer for Mac.app/Contents/MacOS/HDRViewer" ~/Pictures` or `... ~/Pictures/photo.jpg` |
-| Open from Finder | Drag a folder/image onto the Dock icon, or `open -a "HDRViewer for Mac" ~/Pictures` |
+| Open from the command line | `open -b com.yunlu.HDRViewer ~/Pictures` or `... ~/Pictures/photo.jpg`; the short executable inside the app can also be invoked directly |
+| Open from Finder | Drag a folder/image onto the Dock icon, or `open -b com.yunlu.HDRViewer ~/Pictures` |
 | Open a folder from Finder’s context menu | Enable “Settings → Finder Extension…”, then right-click a folder or the background → “Open in HDRViewer for Mac” |
 | Drag onto the window | Drag a folder or a supported image file onto the HDRViewer for Mac window |
 | Open a single image | Finder right-click → “Open With” → “HDRViewer for Mac”; lists the parent folder and selects the image |

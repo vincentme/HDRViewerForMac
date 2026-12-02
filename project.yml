@@ -43,7 +43,7 @@ targets:
     info:
       path: HDRViewer/Info.plist
       properties:
-        CFBundleName: HDRViewer for Mac
+        CFBundleName: HDRViewer
         CFBundleDisplayName: HDRViewer for Mac
         LSApplicationCategoryType: public.app-category.graphics-design
         NSPrincipalClass: NSApplication
@@ -197,7 +197,7 @@ targets:
     info:
       path: HDRViewerFinder/Info.plist
       properties:
-        CFBundleName: HDRViewer for Mac Finder
+        CFBundleName: HDRViewerFinder
         CFBundleDisplayName: HDRViewer for Mac Finder
         CFBundlePackageType: XPC!
         CFBundleShortVersionString: "$(MARKETING_VERSION)"

@@ -223,7 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    /// 支持 `open -a "HDRViewer for Mac" ~/Pictures`、Finder「打开方式」、Dock 拖放；
+    /// 支持 `open -b com.yunlu.HDRViewer ~/Pictures`、Finder「打开方式」、Dock 拖放；
     /// 目录和多张图里的第一张都交给 `openURL` 分流。
     func application(_ application: NSApplication, open urls: [URL]) {
         handleOpenURLs(urls)
@@ -301,7 +301,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .paragraphStyle: paragraph
             ]
         )
-        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .credits: credits,
+            .applicationName: "HDRViewer for Mac"
+        ])
     }
 
     /// Xcode 的 Info.plist 处理可能晚于构建脚本，资源里的快照是可靠回退。
