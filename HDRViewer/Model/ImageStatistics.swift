@@ -18,4 +18,6 @@ struct HeadroomStats {
     let content: Float
     let display: Float
     let potential: Float
+    /// 当前屏幕亮度（0...1）；不可读时为 nil。
+    let brightness: Float?
 }

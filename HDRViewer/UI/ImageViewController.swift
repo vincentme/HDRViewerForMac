@@ -75,6 +75,8 @@ final class ImageViewController: NSViewController {
     private var contentHeadroom: Float = 1
     private var displayHeadroom: Float = 1
     private var potentialHeadroom: Float = 1
+    private var displayBrightness: Float?
+    private var brightnessTimer: Timer?
     private var histogramToken: UInt64 = 0
     private var histogramBase: HistogramBase?
     private var histogramWorkItem: DispatchWorkItem?
@@ -261,12 +263,20 @@ final class ImageViewController: NSViewController {
     }
 
     deinit {
+        brightnessTimer?.invalidate()
         observerTokens.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
     override func viewDidAppear() {
         super.viewDidAppear()
         updateHeadroom()
+        startBrightnessTimer()
+    }
+
+    override func viewWillDisappear() {
+        super.viewWillDisappear()
+        brightnessTimer?.invalidate()
+        brightnessTimer = nil
     }
 
     private func registerScreenObservers() {
@@ -287,16 +297,37 @@ final class ImageViewController: NSViewController {
         })
     }
 
+    private func startBrightnessTimer() {
+        brightnessTimer?.invalidate()
+        let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            self?.updateHeadroom()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        brightnessTimer = timer
+    }
+
     private func updateHeadroom() {
         let screen = view.window?.screen ?? NSScreen.main
         let current = Float(screen?.maximumExtendedDynamicRangeColorComponentValue ?? 1.0)
         let potentialValue = screen?.maximumPotentialExtendedDynamicRangeColorComponentValue ?? CGFloat(current)
         let potential = Float(potentialValue)
+        let brightness = DisplayBrightness.forScreen(screen)
 
-        displayHeadroom = max(current, 1.0)
+        let nextDisplay = max(current, 1.0)
+        guard nextDisplay != displayHeadroom
+            || potential != potentialHeadroom
+            || brightness != displayBrightness
+        else { return }
+
+        displayHeadroom = nextDisplay
         potentialHeadroom = potential
+        displayBrightness = brightness
         renderer?.setDisplayHeadroom(displayHeadroom)
-        hud.setDisplayHeadroom(displayHeadroom, potential: potentialHeadroom)
+        hud.setDisplayHeadroom(
+            displayHeadroom,
+            potential: potentialHeadroom,
+            brightness: displayBrightness
+        )
         notifyStats()
         metalView.setNeedsDisplay(metalView.bounds)
     }
@@ -306,7 +337,8 @@ final class ImageViewController: NSViewController {
             HeadroomStats(
                 content: contentHeadroom,
                 display: displayHeadroom,
-                potential: potentialHeadroom
+                potential: potentialHeadroom,
+                brightness: displayBrightness
             )
         }
         onInspectorStatsChanged?(currentHistogram, stats)

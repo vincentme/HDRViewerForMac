@@ -7,6 +7,7 @@ final class MetadataHUDView: NSView {
     private var metadata: ImageMetadata?
     private var displayHeadroom: Float = 1.0
     private var potentialHeadroom: Float = 1.0
+    private var displayBrightness: Float?
     private var showsDebugInfo = false
     private var playbackFrame: Int?
     /// SDR→HDR 生成后的显示 headroom；nil 时使用原始 metadata。
@@ -54,9 +55,10 @@ final class MetadataHUDView: NSView {
         rebuildDetails()
     }
 
-    func setDisplayHeadroom(_ current: Float, potential: Float) {
+    func setDisplayHeadroom(_ current: Float, potential: Float, brightness: Float?) {
         displayHeadroom = current
         potentialHeadroom = potential
+        displayBrightness = brightness
         rebuildDetails()
     }
 
@@ -92,6 +94,9 @@ final class MetadataHUDView: NSView {
         let content = String(format: "%.2f×", displayedContentHeadroom)
         let current = String(format: "%.2f×", displayHeadroom)
         let potential = String(format: "%.2f×", potentialHeadroom)
+        let brightness = displayBrightness.map {
+            "\(Int(($0 * 100).rounded()))%"
+        } ?? "—"
         let alpha = metadata.hasAlpha ? "Alpha" : L10n.t("无 Alpha", "No Alpha")
 
         let frameLine: String
@@ -104,7 +109,7 @@ final class MetadataHUDView: NSView {
 
         var text = """
         \(metadata.width) × \(metadata.height)  ·  \(metadata.bitDepth)-bit  ·  \(metadata.colorSpaceName)
-        \(L10n.t("内容 headroom", "Content headroom")) \(content)  ·  \(L10n.t("显示 headroom", "Display headroom")) \(current) / \(L10n.t("潜在", "Potential")) \(potential)
+        \(L10n.t("内容 headroom", "Content headroom")) \(content)  ·  \(L10n.t("显示 headroom", "Display headroom")) \(current) / \(L10n.t("潜在", "Potential")) \(potential)  ·  \(L10n.t("屏幕亮度", "Brightness")) \(brightness)
         \(frameLine)
         """
 

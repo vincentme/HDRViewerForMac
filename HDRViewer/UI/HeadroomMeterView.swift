@@ -8,21 +8,28 @@ import AppKit
 final class HeadroomMeterView: NSView {
     var stats: HeadroomStats? {
         didSet {
-            toolTip = stats.map {
-                L10n.isChinese
+            toolTip = stats.map { value in
+                let brightness = value.brightness.map {
+                    "\(Int(($0 * 100).rounded()))%"
+                } ?? "—"
+                return L10n.isChinese
                     ? String(
                         format: """
                         内容 headroom：图像自身相对 SDR 白（1×）的高光余量。
-                        显示 headroom：当前屏幕可显示的 HDR 余量；内容超过显示时会被压缩。屏幕潜在能力：%.2f×。
+                        显示 headroom：当前屏幕可显示的 HDR 余量；内容超过显示时会被压缩。
+                        屏幕亮度：%@。亮度、参考模式和热状态会影响系统提供的显示 headroom；这里显示的是当前有效值。屏幕潜在能力：%.2f×。
                         """,
-                        $0.potential
+                        brightness,
+                        value.potential
                     )
                     : String(
                         format: """
                         Content headroom: highlight range in the image above SDR white (1×).
-                        Display headroom: HDR range the current screen can show; content above it is tone-mapped. Display potential: %.2f×.
+                        Display headroom: HDR range the current screen can show; content above it is tone-mapped.
+                        Screen brightness: %@. Brightness, reference mode, and thermal state affect the effective display headroom shown here. Display potential: %.2f×.
                         """,
-                        $0.potential
+                        brightness,
+                        value.potential
                     )
             }
             updateAccessibility()
@@ -114,16 +121,33 @@ final class HeadroomMeterView: NSView {
             ovalIn: NSRect(x: markerX - 2, y: barY - 6, width: 4, height: 4)
         ).fill()
 
-        let hint = L10n.t(
-            "内容：图像高光余量 · 显示：屏幕可显示范围",
-            "Content: image highlights · Display: screen range"
-        )
         let hintAttributes: [NSAttributedString.Key: Any] = [
             .font: hintFont,
             .foregroundColor: NSColor.secondaryLabelColor
         ]
+        let hint = L10n.t(
+            "内容：图像高光余量 · 显示：屏幕可显示范围",
+            "Content: image highlights · Display: screen range"
+        )
         (hint as NSString).draw(
-            at: NSPoint(x: 0, y: 36),
+            at: NSPoint(x: 0, y: 34),
+            withAttributes: hintAttributes
+        )
+
+        let brightness = stats.brightness.map {
+            "\(Int(($0 * 100).rounded()))%"
+        } ?? "—"
+        let brightnessHint = stats.brightness == nil
+            ? L10n.t(
+                "屏幕亮度不可读 · 显示余量由系统决定",
+                "Screen brightness unavailable · display range is system-managed"
+            )
+            : L10n.t(
+                "屏幕亮度 \(brightness) · 亮度会影响显示余量",
+                "Brightness \(brightness) · affects display range"
+            )
+        (brightnessHint as NSString).draw(
+            at: NSPoint(x: 0, y: 47),
             withAttributes: hintAttributes
         )
     }
@@ -159,19 +183,24 @@ final class HeadroomMeterView: NSView {
             setAccessibilityValue(nil)
             return
         }
+        let brightness = stats.brightness.map {
+            "\(Int(($0 * 100).rounded()))%"
+        } ?? "—"
         setAccessibilityValue(
             L10n.isChinese
                 ? String(
-                    format: "内容 %.2f 倍，显示 %.2f 倍，屏幕潜在 %.2f 倍",
+                    format: "内容 %.2f 倍，显示 %.2f 倍，屏幕潜在 %.2f 倍，屏幕亮度 %@",
                     stats.content,
                     stats.display,
-                    stats.potential
+                    stats.potential,
+                    brightness
                 )
                 : String(
-                    format: "Content %.2f times, display %.2f times, potential %.2f times",
+                    format: "Content %.2f times, display %.2f times, potential %.2f times, brightness %@",
                     stats.content,
                     stats.display,
-                    stats.potential
+                    stats.potential,
+                    brightness
                 )
         )
     }

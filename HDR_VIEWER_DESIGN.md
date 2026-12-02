@@ -252,8 +252,8 @@
 - 外层 sidebar 的 `.thin` 分隔线命中区向两侧各加宽 4pt；折叠后没有分隔线可拖，窗口左缘留一条 8pt 透明的 `SidebarEdgeHandleView`，按下即展开、继续拖动调宽。
 - 外观支持跟随系统 / 浅色 / 深色；`Theme` 用动态色，侧栏选中在浅色下用浅蓝底深字，深色下用蓝底白字；玻璃、底图与层背景在 `viewDidChangeEffectiveAppearance` 里刷新。
 - 图片画布默认跟随主题：深色炭灰 / 浅色暖灰；`ToneMapPipeline` 的清屏色改用 `MTKView.clearColor`，不再硬编码黑色。
-- 右侧 inspector 顶部固定 HDR 直方图（-8…+4 EV，标出 1× 与内容 headroom，可切换亮度 / RGB）和共用刻度的内容 / 显示 headroom 仪表：蓝条表示图像内容高光余量，绿色竖标表示当前屏幕可显示范围；直方图在 192px 缩略图上异步计算，用 token 丢弃换图后的旧结果；参数按图像 / 拍摄 / 文件分组并可折叠，文件分组放最后，显示目录、大小、修改时间、格式。
-- 潜在 headroom 是屏幕的固定能力（如 16×），不作为常驻仪表行；放在仪表 tooltip 与 Cmd+D HUD 里。
+- 右侧 inspector 顶部固定 HDR 直方图（-8…+4 EV，标出 1× 与内容 headroom，可切换亮度 / RGB）和共用刻度的内容 / 显示 headroom 仪表：蓝条表示图像内容高光余量，绿色竖标表示当前屏幕可显示范围；仪表同时显示屏幕亮度，并在 tooltip 说明亮度/参考模式/热状态会影响系统提供的有效 display headroom；直方图在 192px 缩略图上异步计算，用 token 丢弃换图后的旧结果；参数按图像 / 拍摄 / 文件分组并可折叠，文件分组放最后，显示目录、大小、修改时间、格式。
+- 潜在 headroom 是屏幕的固定能力（如 16×），不作为常驻仪表行；放在仪表 tooltip 与 Cmd+D HUD 里。屏幕亮度通过可选的 DisplayServices 只读 SPI 每秒刷新，读不到时显示“—”；显示 headroom 仍以 `NSScreen.maximumExtendedDynamicRangeColorComponentValue` 的当前有效值为准，不做亮度到 headroom 的自定义换算。
 - 主菜单补全标准「编辑」菜单，搜索框与可选中的参数值支持 Cmd+A / C / V。
 - 左栏顶部是目录搜索框，按名称定位并选中目录；F 通过本地 key monitor 一键收起 / 恢复左右侧栏、胶片条和 HUD，文本输入获得焦点时放行字符；启动时信息面板按 `HDRViewer.MetadataHidden` 恢复，避免 split autosave 记住禅模式下的折叠状态。
 - HUD 默认关闭，`Cmd+D`、工具栏 HUD 按钮或「查看 → 显示 HUD」切换；禅模式不写入胶片条 / HUD 的用户偏好，退出时恢复进入前状态。
