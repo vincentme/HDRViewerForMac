@@ -231,7 +231,8 @@ final class MainViewController: NSViewController {
             return true
         }
         browserViewController.onToggleViewMode = { [weak self] in
-            self?.toggleViewMode()
+            guard let self, !self.returnToFitIfNeeded() else { return }
+            self.toggleViewMode()
         }
         filmstripViewController.onTogglePlayback = { [weak self] in
             self?.imageViewController.togglePlayback()
@@ -649,6 +650,18 @@ final class MainViewController: NSViewController {
     /// Return 的循环切换；菜单、工具栏、G/E 统一走 `setViewMode`。
     func toggleViewMode() {
         setViewMode(viewMode == .grid ? .loupe : .grid)
+    }
+
+    /// 单张模式下 Return 的第一优先级：从 1:1、填充或自由缩放回到适应。
+    /// 只有已经是适应状态时，Return 才继续承担切网格/单张的旧语义。
+    @discardableResult
+    func returnToFitIfNeeded() -> Bool {
+        guard currentImage != nil,
+              viewMode == .loupe,
+              imageViewController.currentZoomMode != .fit || imageViewController.isImageZoomed
+        else { return false }
+        setZoomMode(.fit)
+        return true
     }
 
     /// 网格模式的方向键由路由先确保焦点在网格上，再由网格的 keyDown 处理。

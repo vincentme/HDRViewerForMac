@@ -70,6 +70,11 @@ final class ViewCommandRouter {
         let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
         guard event.modifierFlags.intersection(blocked).isEmpty else { return .notHandled }
 
+        // 先处理放大状态的 Return：回到适应，不继续切视图。
+        if isReturn, mainViewController.returnToFitIfNeeded() {
+            return .consumed
+        }
+
         if mainViewController.viewMode == .grid {
             if isArrow {
                 guard mainViewController.hasNavigableImages else { return .consumed }
