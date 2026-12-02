@@ -1,5 +1,7 @@
 # HDR Viewer for macOS
 
+**语言：** 简体中文 · [English](README_en.md)
+
 原生 macOS HDR 图像浏览器。图像统一进入**线性 BT.2020**（`extendedLinearITUR_2020`）浮点工作空间，
 完成 gain map 融合和 tone mapping 后写入 `rgba16Float` 的 `CAMetalLayer`，交由系统 EDR 合成器输出。
 
