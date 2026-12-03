@@ -50,6 +50,10 @@ final class MainViewController: NSViewController {
     private let folderMemory = FolderMemory(fileURL: FolderMemory.defaultFileURL())
     private var currentFolderURL: URL?
     private var currentFolderItems: [ImageItem] = []
+    private var currentFolderDisplayName: String?
+    private var currentFolderEmptyHint = ""
+    /// 切换目录时先让网格算好排序，暂不把中间顺序同步给胶片条。
+    private var isApplyingFolderChange = false
     /// Finder / 命令行打开单张图时，等扫描完成后再选中这张，而不是回到目录记忆。
     private var pendingOpenImageURL: URL?
     /// 当前显示的图片由解码编排器持有，视图层只读。
@@ -129,6 +133,11 @@ final class MainViewController: NSViewController {
         }
         updateSidebarEdgeHandle()
         updateInspectorEdgeHandle()
+        filmstripViewController.setSort(
+            key: gridViewController.currentSortKey,
+            ascending: gridViewController.currentSortAscending
+        )
+        filmstripViewController.setSortControlsVisible(viewMode == .loupe)
         focusNavigationView()
     }
 
@@ -245,6 +254,15 @@ final class MainViewController: NSViewController {
             guard let self else { return }
             self.showImage(item)
             self.setViewMode(.loupe)
+        }
+        gridViewController.onOrderedImagesChange = { [weak self] ordered in
+            self?.gridOrderDidChange(ordered)
+        }
+        gridViewController.onSortChange = { [weak self] key, ascending in
+            self?.filmstripViewController.setSort(key: key, ascending: ascending)
+        }
+        filmstripViewController.onSortChanged = { [weak self] key, ascending in
+            self?.gridViewController.setSort(key: key, ascending: ascending)
         }
         browserViewController.onNavigateImage = { [weak self] offset in
             guard let self, self.browserViewController.selectedFolderHasImages else { return false }
@@ -753,6 +771,11 @@ final class MainViewController: NSViewController {
         let changed = viewMode != mode
         viewMode = mode
         contentContainer.setViewMode(mode)
+        filmstripViewController.setSort(
+            key: gridViewController.currentSortKey,
+            ascending: gridViewController.currentSortAscending
+        )
+        filmstripViewController.setSortControlsVisible(mode == .loupe)
         onViewModeChange?(mode)
         updateInspectorZoom()
         updateStatus(count: browserViewController.allItems.count)
@@ -1133,6 +1156,8 @@ final class MainViewController: NSViewController {
             contentContainer.setFilmstripAvailable(false)
             currentFolderURL = nil
             currentFolderItems = []
+            currentFolderDisplayName = nil
+            currentFolderEmptyHint = ""
         }
         browserViewController.beginScanning()
         statusLabel.stringValue = L10n.t("扫描中…", "Scanning…")
@@ -1277,6 +1302,8 @@ final class MainViewController: NSViewController {
                 "No direct images here; \(descendantCount) image\(descendantCount == 1 ? "" : "s") in subfolders"
             )
             : L10n.t("这个目录没有图片", "No images in this folder")
+        currentFolderDisplayName = name
+        currentFolderEmptyHint = emptyHint
 
         contentContainer.setFilmstripAvailable(!images.isEmpty)
 
@@ -1298,16 +1325,29 @@ final class MainViewController: NSViewController {
             preferred = folderMemory.preferredImage(in: url, from: images)
         }
 
-        filmstripViewController.configure(
-            folderName: name,
-            images: images,
-            selected: preferred,
-            emptyHint: emptyHint
-        )
+        // 网格先按当前排序偏好排出顺序，胶片条和单张模式的前后导航共用这份顺序。
+        isApplyingFolderChange = true
         gridViewController.configure(
             folderName: name,
             folderURL: url,
             images: images,
+            selected: preferred,
+            emptyHint: emptyHint
+        )
+        isApplyingFolderChange = false
+
+        let ordered = gridViewController.orderedImages.isEmpty && !images.isEmpty
+            ? images
+            : gridViewController.orderedImages
+        currentFolderItems = ordered
+        filmstripViewController.setSort(
+            key: gridViewController.currentSortKey,
+            ascending: gridViewController.currentSortAscending
+        )
+        filmstripViewController.setSortControlsVisible(viewMode == .loupe)
+        filmstripViewController.configure(
+            folderName: name,
+            images: ordered,
             selected: preferred,
             emptyHint: emptyHint
         )
@@ -1319,6 +1359,26 @@ final class MainViewController: NSViewController {
         }
 
         showImage(preferred)
+    }
+
+    /// 网格排序变化（排序键、方向或拍摄时间解析完成）：同步胶片条与前后导航顺序。
+    private func gridOrderDidChange(_ ordered: [ImageItem]) {
+        guard !isApplyingFolderChange,
+              !isScanning,
+              !ordered.isEmpty,
+              ordered != currentFolderItems
+        else { return }
+
+        currentFolderItems = ordered
+        filmstripViewController.configure(
+            folderName: currentFolderDisplayName,
+            images: ordered,
+            selected: currentImage ?? filmstripViewController.currentItem,
+            emptyHint: currentFolderEmptyHint
+        )
+        if let currentImage {
+            decode.updateCurrentItem(currentImage, images: ordered)
+        }
     }
 
     /// 显示一张图：同一张不重复解码，改名只更新路径，其余交给解码编排器。

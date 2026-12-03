@@ -103,7 +103,7 @@ The archive includes `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` and the `Lice
 | Drag onto the window | Drag a folder or a supported image file onto the HDRViewer for Mac window |
 | Open a single image | Finder right-click → “Open With” → “HDRViewer for Mac”; lists the parent folder and selects the image |
 | Previous / next image | `←` / `→`; `Cmd+[` / `Cmd+]` also work |
-| First / last image | `Home` / `End`, or `Cmd+←` / `Cmd+→` (grid uses the current filter and sort order) |
+| First / last image | `Home` / `End`, or `Cmd+←` / `Cmd+→` (follows the current sort; grid also applies the current filter) |
 | Toggle single-image / grid | `E` / `G`, or menu “View → View Mode” |
 | Grid navigation | Arrow keys; Return/Esc returns to single image; double-click opens |
 | Return while zoomed in single view | Returns to Fit first; when already fit, Return follows the Zen rule and toggles grid/single image |
@@ -122,7 +122,7 @@ The archive includes `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` and the `Lice
 | Background style | Menu “View → Background Style”: Follow Theme / White / Gray / Black / Custom |
 | Thumbnail size | Menu “View → Thumbnail Size”: Small / Medium / Large |
 | Grid grouping | “All / Year / Month” at the top of the grid, or trackpad pinch |
-| Grid sorting | Sort menu at the top of the grid + ↑/↓ |
+| Sorting | In single-image mode at the right of the filmstrip header, in grid mode at the top of the grid; both share the same sort key and direction, so the filmstrip and ←/→ navigation always agree |
 | Grid filtering | Filter field at the top of the grid, filtering by filename/relative path as you type |
 | Collapse / expand filmstrip | Click the arrow on the right side of the title bar |
 | Hide / show folder sidebar | `Ctrl+Cmd+S`, toolbar button or the “View” menu |

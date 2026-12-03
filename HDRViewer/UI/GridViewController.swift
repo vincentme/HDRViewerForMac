@@ -6,6 +6,10 @@ import AppKit
 /// 底部 section inset 会为悬浮胶片条让出空间。
 final class GridViewController: ThumbnailBrowserViewController {
     var onOpenImage: ((ImageItem) -> Void)?
+    /// 当前排序结果（未应用筛选），供胶片条和单张模式的前后导航复用。
+    var onOrderedImagesChange: (([ImageItem]) -> Void)?
+    /// 排序方式变化（网格头部或单张模式控件），用于同步另一处控件。
+    var onSortChange: ((GridSortKey, Bool) -> Void)?
 
     private static let sectionHeaderHeight: CGFloat = 36
     private static let sectionHeaderIdentifier = NSUserInterfaceItemIdentifier("GridSectionHeader")
@@ -34,6 +38,8 @@ final class GridViewController: ThumbnailBrowserViewController {
     private var collapsedGroupKeys: Set<String> = []
     private var latestImages: [ImageItem] = []
     private var latestDates: [String: Date] = [:]
+    /// 按当前排序键排好序的全量图片；不带网格筛选，供单张模式复用。
+    private(set) var orderedImages: [ImageItem] = []
     private var currentFolderKey = ""
     private struct CachedGrouping {
         let images: [ImageItem]
@@ -227,6 +233,9 @@ final class GridViewController: ThumbnailBrowserViewController {
 
     // MARK: - 数据入口
 
+    var currentSortKey: GridSortKey { sortKey }
+    var currentSortAscending: Bool { sortAscending }
+
     /// 当前目录的直接图片；`selected` 通常是当前单张视图里的那张。
     func configure(
         folderName: String?,
@@ -257,6 +266,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         datesResolved = false
         guard hasImages else {
             latestDates = [:]
+            orderedImages = []
             clearImages()
             updateEmptyState()
             updateLayoutMetrics()
@@ -270,6 +280,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         datesResolved = false
         mergeCachedDates()
         applyOrderedImages(filteredImages, dates: latestDates, selected: selected)
+        publishOrderedImages()
         startDateResolutionIfNeeded()
     }
 
@@ -292,6 +303,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         dateResolutionInFlight = false
         latestImages = []
         latestDates = [:]
+        orderedImages = []
         filterQuery = ""
         filterField.stringValue = ""
         collapsedGroupKeys = []
@@ -366,28 +378,35 @@ final class GridViewController: ThumbnailBrowserViewController {
         setGranularity(granularity)
     }
 
-    @objc private func sortChanged() {
-        sortKey = GridSortKey(rawValue: sortPopup.indexOfSelectedItem) ?? .name
-        ViewPreferences.gridSort = sortKey
-        sortPopup.selectItem(at: sortKey.rawValue)
+    /// 网格头部和单张模式共用同一个排序入口；偏好同步持久化。
+    func setSort(key: GridSortKey, ascending: Bool) {
+        let changed = sortKey != key || sortAscending != ascending
+        sortKey = key
+        sortAscending = ascending
+        ViewPreferences.gridSort = key
+        ViewPreferences.gridSortAscending = ascending
+        sortPopup.selectItem(at: key.rawValue)
+        updateDirectionButton()
         mergeCachedDates()
         applyOrderedImages(
             filteredImages,
             dates: latestDates,
             selected: currentItem ?? lastSelectedItem
         )
+        publishOrderedImages()
         startDateResolutionIfNeeded()
+        if changed {
+            onSortChange?(key, ascending)
+        }
+    }
+
+    @objc private func sortChanged() {
+        let key = GridSortKey(rawValue: sortPopup.indexOfSelectedItem) ?? .name
+        setSort(key: key, ascending: sortAscending)
     }
 
     @objc private func sortDirectionChanged() {
-        sortAscending.toggle()
-        ViewPreferences.gridSortAscending = sortAscending
-        updateDirectionButton()
-        applyOrderedImages(
-            filteredImages,
-            dates: latestDates,
-            selected: currentItem ?? lastSelectedItem
-        )
+        setSort(key: sortKey, ascending: !sortAscending)
     }
 
     private func updateDirectionButton() {
@@ -395,6 +414,19 @@ final class GridViewController: ThumbnailBrowserViewController {
         directionButton.toolTip = sortAscending
             ? L10n.t("当前升序，点击切换为降序", "Ascending; click for descending")
             : L10n.t("当前降序，点击切换为升序", "Descending; click for ascending")
+    }
+
+    /// 发布未筛选的排序结果；胶片条和单张模式的前后导航共用这份顺序。
+    private func publishOrderedImages() {
+        let ordered = GridSorting.sorted(
+            latestImages,
+            dates: latestDates,
+            key: sortKey,
+            ascending: sortAscending
+        )
+        guard ordered != orderedImages else { return }
+        orderedImages = ordered
+        onOrderedImagesChange?(ordered)
     }
 
     private func handleMagnify(_ amount: CGFloat) {
@@ -440,8 +472,9 @@ final class GridViewController: ThumbnailBrowserViewController {
               !datesResolved,
               !dateResolutionInFlight,
               !latestImages.isEmpty,
-              !filteredImages.isEmpty,
-              !view.isHidden,
+              // 单张模式下也要为「拍摄日期」排序解析日期；分组用的日期
+              // 仍等网格可见后再读，避免只想浏览单张时做额外工作。
+              sortKey == .captureDate || (!filteredImages.isEmpty && !view.isHidden),
               view.window != nil
         else { return }
 
@@ -459,6 +492,7 @@ final class GridViewController: ThumbnailBrowserViewController {
                 dates: dates,
                 selected: self.currentItem ?? self.lastSelectedItem
             )
+            self.publishOrderedImages()
         }
     }
 

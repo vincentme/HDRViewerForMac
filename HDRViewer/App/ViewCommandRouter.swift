@@ -19,7 +19,10 @@ final class ViewCommandRouter {
     func install() {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            self?.handle(event) ?? event
+            // handle 用 nil 表示“已消费”，不能写 `self?.handle(event) ?? event`：
+            // 可选链会把消费返回的 nil 当成 self 不存在，事件会再次漏给响应者。
+            guard let self else { return event }
+            return self.handle(event)
         }
     }
 

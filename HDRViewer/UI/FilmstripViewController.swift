@@ -6,11 +6,17 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
     var onTogglePlayback: (() -> Void)?
     var onPreviousFrame: (() -> Void)?
     var onNextFrame: (() -> Void)?
+    /// 单张模式下的排序控件；与网格共用同一份排序偏好。
+    var onSortChanged: ((GridSortKey, Bool) -> Void)?
 
     private let titleLabel = NSTextField(labelWithString: L10n.t("胶片", "Filmstrip"))
     private let subtitleLabel = NSTextField(labelWithString: "")
     private let hintLabel = EmptyStateView(font: .systemFont(ofSize: 11.5), color: .tertiaryLabelColor)
     private let collapseButton = NSButton()
+    private let sortPopup = NSPopUpButton()
+    private let sortDirectionButton = NSButton()
+    private var sortKey: GridSortKey = ViewPreferences.gridSort
+    private var sortAscending = ViewPreferences.gridSortAscending
 
     private var isCollapsed = false
     /// 视图隐藏 / 折叠时收到选中变化，等重新可见后再滚动。
@@ -53,8 +59,35 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
         collapseButton.target = self
         collapseButton.action = #selector(toggleCollapse(_:))
         collapseButton.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(collapseButton)
         updateCollapseButton(collapsed: false)
+
+        sortPopup.addItems(withTitles: GridSortKey.allCases.map(\.title))
+        sortPopup.selectItem(at: sortKey.rawValue)
+        sortPopup.controlSize = .small
+        sortPopup.setAccessibilityLabel(L10n.t("排序方式", "Sort order"))
+        sortPopup.target = self
+        sortPopup.action = #selector(sortChanged)
+        sortPopup.setContentHuggingPriority(.required, for: .horizontal)
+        sortPopup.toolTip = L10n.t("排序方式（与网格共用）", "Sort order (shared with grid)")
+
+        sortDirectionButton.title = sortAscending ? "↑" : "↓"
+        sortDirectionButton.isBordered = false
+        sortDirectionButton.bezelStyle = .inline
+        sortDirectionButton.font = .systemFont(ofSize: 13, weight: .semibold)
+        sortDirectionButton.setAccessibilityLabel(L10n.t("排序方向", "Sort direction"))
+        sortDirectionButton.target = self
+        sortDirectionButton.action = #selector(sortDirectionChanged)
+        sortDirectionButton.translatesAutoresizingMaskIntoConstraints = false
+        updateSortDirectionTooltip()
+
+        let headerControls = NSStackView(views: [sortPopup, sortDirectionButton, collapseButton])
+        headerControls.orientation = .horizontal
+        headerControls.alignment = .centerY
+        headerControls.spacing = 6
+        headerControls.detachesHiddenViews = true
+        headerControls.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(headerControls)
+        setSortControlsVisible(ViewPreferences.viewMode == .loupe)
 
         let layout = NSCollectionViewFlowLayout()
         layout.scrollDirection = .horizontal
@@ -109,12 +142,14 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
 
             subtitleLabel.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 8),
             subtitleLabel.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
-            subtitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: collapseButton.leadingAnchor, constant: -8),
+            subtitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: headerControls.leadingAnchor, constant: -8),
 
-            collapseButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
-            collapseButton.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            headerControls.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
+            headerControls.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+
             collapseButton.widthAnchor.constraint(equalToConstant: 18),
             collapseButton.heightAnchor.constraint(equalToConstant: 18),
+            sortDirectionButton.widthAnchor.constraint(equalToConstant: 18),
 
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -158,6 +193,7 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
         subtitleLabel.stringValue = folderName.map { "\($0) · \(L10n.photos(images.count))" } ?? ""
         setImages(images)
         setHint(images.isEmpty ? emptyHint : nil)
+        setSortControlsEnabled(!images.isEmpty)
         updateCollectionFrame()
         applySelection(selected)
     }
@@ -167,7 +203,51 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
         pendingRevealIndex = nil
         clearImages()
         setHint(nil)
+        setSortControlsEnabled(false)
         updateCollectionFrame()
+    }
+
+    /// 与网格共用排序状态：单张模式下直接在这里切换。
+    func setSort(key: GridSortKey, ascending: Bool) {
+        sortKey = key
+        sortAscending = ascending
+        sortPopup.selectItem(at: key.rawValue)
+        updateSortDirectionButton()
+        updateSortDirectionTooltip()
+    }
+
+    /// 排序控件只在单张模式显示；网格有自己的同一套控件。
+    func setSortControlsVisible(_ visible: Bool) {
+        sortPopup.isHidden = !visible
+        sortDirectionButton.isHidden = !visible
+    }
+
+    func setSortControlsEnabled(_ enabled: Bool) {
+        sortPopup.isEnabled = enabled
+        sortDirectionButton.isEnabled = enabled
+    }
+
+    private func updateSortDirectionButton() {
+        sortDirectionButton.title = sortAscending ? "↑" : "↓"
+    }
+
+    private func updateSortDirectionTooltip() {
+        sortDirectionButton.toolTip = sortAscending
+            ? L10n.t("当前升序，点击切换为降序", "Ascending; click for descending")
+            : L10n.t("当前降序，点击切换为升序", "Descending; click for ascending")
+    }
+
+    @objc private func sortChanged() {
+        let key = GridSortKey(rawValue: sortPopup.indexOfSelectedItem) ?? .name
+        sortKey = key
+        onSortChanged?(key, sortAscending)
+    }
+
+    @objc private func sortDirectionChanged() {
+        sortAscending.toggle()
+        updateSortDirectionButton()
+        updateSortDirectionTooltip()
+        onSortChanged?(sortKey, sortAscending)
     }
 
     /// `selectItems` 的滚动参数在手动管理 frame 的 collection view 上不生效，
