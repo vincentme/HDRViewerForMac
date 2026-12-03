@@ -912,6 +912,18 @@ final class MainViewController: NSViewController {
 
     private var zenRestoreState: (sidebar: Bool, inspector: Bool, filmstrip: Bool, hud: Bool)?
     var isZenMode: Bool { zenRestoreState != nil }
+    /// 原生全屏同样属于沉浸浏览：预览铺到窗口顶边，不留标题栏安全区。
+    private var isWindowFullScreen = false
+
+    func setWindowFullScreen(_ fullScreen: Bool) {
+        guard isWindowFullScreen != fullScreen else { return }
+        isWindowFullScreen = fullScreen
+        updateImmersiveLayout()
+    }
+
+    private func updateImmersiveLayout() {
+        contentContainer.setImageFullBleed(isZenMode || isWindowFullScreen)
+    }
 
     /// F：一键收起左右侧栏、胶片条和 HUD；再按恢复进入前的状态。
     func toggleZenMode() {
@@ -928,6 +940,7 @@ final class MainViewController: NSViewController {
             contentContainer.setFilmstripHidden(restore.filmstrip, persist: false)
             setHUDVisible(restore.hud, persist: false)
             zenRestoreState = nil
+            updateImmersiveLayout()
             updateSidebarEdgeHandle()
             return
         }
@@ -941,6 +954,7 @@ final class MainViewController: NSViewController {
                 inspectorCollapsed: false,
                 restoreFocus: true
             )
+            updateImmersiveLayout()
             updateSidebarEdgeHandle()
             return
         }
@@ -959,6 +973,7 @@ final class MainViewController: NSViewController {
             restoreFocus: false
         )
         contentContainer.setFilmstripHidden(true, persist: false)
+        updateImmersiveLayout()
         setHUDVisible(false, persist: false)
         updateSidebarEdgeHandle()
     }

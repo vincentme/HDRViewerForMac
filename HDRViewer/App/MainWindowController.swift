@@ -75,6 +75,7 @@ final class MainWindowController: NSWindowController {
         window.isReleasedWhenClosed = false
 
         self.init(window: window)
+        window.delegate = self
         // 工具栏状态同步：缩放模式 / 胶片条可见性变化（菜单、快捷键、禅模式、
         // 目录切换都汇聚到这两条路径）实时反映到工具栏控件上。
         mainViewController.onZoomModeChange = { [weak self] mode in
@@ -204,6 +205,15 @@ final class MainWindowController: NSWindowController {
 
     @objc func toggleZenMode(_ sender: Any?) {
         mainViewController.toggleZenMode()
+        updateToolbarVisibility()
+    }
+
+    /// 禅模式和原生全屏都属于沉浸浏览：隐藏工具栏，只留图像。
+    /// 退出禅模式或全屏后恢复；全屏退出时若仍在禅模式则继续保持隐藏。
+    private func updateToolbarVisibility() {
+        let immersive = mainViewController.isZenMode
+            || window?.styleMask.contains(.fullScreen) == true
+        window?.toolbar?.isVisible = !immersive
     }
 
     @objc func toggleSidebar(_ sender: Any?) {
@@ -369,5 +379,17 @@ final class MainWindowController: NSWindowController {
 
     @objc func clearSDRToHDRCache(_ sender: Any?) {
         mainViewController.clearSDRToHDRCache()
+    }
+}
+
+extension MainWindowController: NSWindowDelegate {
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        mainViewController.setWindowFullScreen(true)
+        updateToolbarVisibility()
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        mainViewController.setWindowFullScreen(false)
+        updateToolbarVisibility()
     }
 }

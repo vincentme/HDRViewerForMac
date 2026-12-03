@@ -127,7 +127,7 @@ The archive includes `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` and the `Lice
 | Hide / show folder sidebar | `Ctrl+Cmd+S`, toolbar button or the “View” menu |
 | Hide / show inspector | Toolbar button or “View → Show Inspector” |
 | HUD | `Cmd+D`, toolbar button or “View → Show HUD” |
-| Zen mode | `F`: hides both sidebars, filmstrip and HUD; characters pass through while typing in text fields |
+| Zen mode | `F`: hides both sidebars, toolbar, filmstrip and HUD, with the preview filling the window; characters pass through while typing in text fields |
 | Histogram mode | Toggle luminance / RGB next to the “Histogram” title on the right |
 | Appearance | Menu “Settings → Appearance”: Follow System / Light / Dark |
 

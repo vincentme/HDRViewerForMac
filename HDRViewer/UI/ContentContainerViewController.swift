@@ -19,6 +19,9 @@ final class ContentContainerViewController: NSViewController {
     private var filmstripHeightConstraint: NSLayoutConstraint!
     private var imageViewConstraints: [NSLayoutConstraint] = []
     private var viewMode: ViewPreferences.ViewMode = .loupe
+    /// 禅模式等沉浸场景让预览铺到窗口顶边，由透明标题栏覆盖，
+    /// 而不是从安全区（标题栏 / 工具栏下方）开始留一条空白。
+    private var isImageFullBleed = false
 
     /// 胶片条可见性/高度变化后回调（隐藏、折叠、目录无图都会走到），
     /// 工具栏开关按钮用它同步图标与可用状态。
@@ -75,13 +78,8 @@ final class ContentContainerViewController: NSViewController {
             equalToConstant: effectiveHeight()
         )
 
-        // 工具栏是悬浮的：预览从安全区下方开始，侧栏/检查器仍保持全高。
-        imageViewConstraints = [
-            imageView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            imageView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            imageView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            imageView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
-        ]
+        // 工具栏是悬浮的：预览默认从安全区下方开始，侧栏/检查器仍保持全高。
+        imageViewConstraints = makeImageViewConstraints()
 
         NSLayoutConstraint.activate(imageViewConstraints + [
             gridView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
@@ -108,6 +106,30 @@ final class ContentContainerViewController: NSViewController {
         if !isFilmstripAvailable || isFilmstripHidden { return 0 }
         if isFilmstripCollapsed { return Self.collapsedHeight }
         return storedHeight
+    }
+
+    private func makeImageViewConstraints() -> [NSLayoutConstraint] {
+        let imageView = imageViewController.view
+        let top = isImageFullBleed
+            ? imageView.topAnchor.constraint(equalTo: view.topAnchor)
+            : imageView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
+        return [
+            top,
+            imageView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            imageView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            imageView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        ]
+    }
+
+    /// 沉浸模式：预览顶边贴窗口顶部，画面铺到透明标题栏下面。
+    /// 网格模式不生效，切回单张时按当前状态重建约束。
+    func setImageFullBleed(_ fullBleed: Bool) {
+        guard isImageFullBleed != fullBleed else { return }
+        isImageFullBleed = fullBleed
+        guard imageViewController.view.superview != nil else { return }
+        NSLayoutConstraint.deactivate(imageViewConstraints)
+        imageViewConstraints = makeImageViewConstraints()
+        NSLayoutConstraint.activate(imageViewConstraints)
     }
 
     /// 播放条 / HUD 需要让出的底部空间。
@@ -143,6 +165,7 @@ final class ContentContainerViewController: NSViewController {
             if imageViewController.view.superview == nil {
                 let imageView = imageViewController.view
                 view.addSubview(imageView, positioned: .below, relativeTo: gridViewController.view)
+                imageViewConstraints = makeImageViewConstraints()
                 NSLayoutConstraint.activate(imageViewConstraints)
             }
             imageViewController.refreshDisplay()
