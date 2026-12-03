@@ -65,6 +65,12 @@ final class ViewCommandRouter {
         }
 
         let code = event.keyCode
+        if let selectLast = KeyCode.boundarySelection(for: event) {
+            guard mainViewController.hasNavigableImages else { return .consumed }
+            mainViewController.selectBoundaryImage(last: selectLast)
+            return .consumed
+        }
+
         let isArrow = code == KeyCode.leftArrow
             || code == KeyCode.rightArrow
             || code == KeyCode.upArrow

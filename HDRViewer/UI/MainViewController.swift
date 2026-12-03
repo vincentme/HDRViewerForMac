@@ -1023,6 +1023,15 @@ final class MainViewController: NSViewController {
         filmstripViewController.selectRelative(offset: 1)
     }
 
+    func selectBoundaryImage(last: Bool) {
+        guard hasNavigableImages else { return }
+        if viewMode == .grid {
+            gridViewController.selectBoundary(last: last)
+        } else {
+            filmstripViewController.selectBoundary(last: last)
+        }
+    }
+
     private func startScan(preserveSelection: Bool = true) {
         guard let rootURL else { return }
 

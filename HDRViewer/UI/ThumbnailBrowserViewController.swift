@@ -248,6 +248,11 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
         select(index: target, notify: true)
     }
 
+    func selectBoundary(last: Bool) {
+        guard !images.isEmpty else { return }
+        select(index: last ? images.count - 1 : 0, notify: true)
+    }
+
     func select(index: Int, notify: Bool) {
         guard images.indices.contains(index),
               let indexPath = indexPath(forFlatIndex: index)

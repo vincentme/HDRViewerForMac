@@ -102,6 +102,7 @@ The archive includes `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` and the `Lice
 | Drag onto the window | Drag a folder or a supported image file onto the HDRViewer for Mac window |
 | Open a single image | Finder right-click → “Open With” → “HDRViewer for Mac”; lists the parent folder and selects the image |
 | Previous / next image | `←` / `→`; `Cmd+[` / `Cmd+]` also work |
+| First / last image | `Home` / `End`, or `Cmd+←` / `Cmd+→` (grid uses the current filter and sort order) |
 | Toggle single-image / grid | `E` / `G`, or menu “View → View Mode” |
 | Grid navigation | Arrow keys; Return/Esc returns to single image; double-click opens |
 | Return while zoomed in single view | Returns to Fit first; when already fit, Return follows the Zen rule and toggles grid/single image |

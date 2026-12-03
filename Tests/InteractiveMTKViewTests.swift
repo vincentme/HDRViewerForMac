@@ -45,4 +45,39 @@ final class InteractiveMTKViewTests: XCTestCase {
         XCTAssertEqual(capturedAnchor.x, 50, accuracy: 0.001)
         XCTAssertEqual(capturedAnchor.y, 80, accuracy: 0.001)
     }
+
+    func testBoundarySelectionKeys() throws {
+        XCTAssertEqual(KeyCode.boundarySelection(for: try keyEvent(KeyCode.home)), false)
+        XCTAssertEqual(KeyCode.boundarySelection(for: try keyEvent(KeyCode.end)), true)
+        XCTAssertEqual(
+            KeyCode.boundarySelection(for: try keyEvent(KeyCode.leftArrow, modifiers: .command)),
+            false
+        )
+        XCTAssertEqual(
+            KeyCode.boundarySelection(for: try keyEvent(KeyCode.rightArrow, modifiers: .command)),
+            true
+        )
+        XCTAssertNil(KeyCode.boundarySelection(for: try keyEvent(KeyCode.leftArrow)))
+        XCTAssertNil(KeyCode.boundarySelection(for: try keyEvent(KeyCode.rightArrow, modifiers: .command.union(.shift))))
+        XCTAssertNil(KeyCode.boundarySelection(for: try keyEvent(KeyCode.home, modifiers: .control)))
+        XCTAssertNil(KeyCode.boundarySelection(for: try keyEvent(KeyCode.end, modifiers: .option)))
+    }
+
+    private func keyEvent(
+        _ keyCode: UInt16,
+        modifiers: NSEvent.ModifierFlags = []
+    ) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: modifiers,
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            characters: "",
+            charactersIgnoringModifiers: "",
+            isARepeat: false,
+            keyCode: keyCode
+        ))
+    }
 }
