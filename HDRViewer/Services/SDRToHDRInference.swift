@@ -30,8 +30,10 @@ struct SDRToHDRGainMap {
 
 /// GMNet 的 Core ML 封装。
 ///
-/// 模型固定为 2048×2048 float32；实际 SDR 内容按长边 1/2 缩小后放在
-/// 输入左上角，多余区域用边缘复制填充。输出裁回内容尺寸，再交给 Metal。
+/// 模型有两档固定形状：2048×2048 和 1024×1024，均为 float32。
+/// 长边 ≤2048 的图在半尺寸下内容不超过 1024，走 1024 档（内容分辨率相同、
+/// 算力约为 1/4）；更大的图走 2048 档。内容按长边缩放后放在输入左上角，
+/// 多余区域用边缘复制填充，输出裁回内容尺寸后交给 Metal。
 final class SDRToHDRInference {
     enum Priority {
         case user
@@ -40,9 +42,10 @@ final class SDRToHDRInference {
 
     static let qmax: Float = log2(1015.0 / 203.0)
     static let inputDimension = 2048
+    static let smallInputDimension = 1024
     static let conditionDimension = 256
 
-    private let model: MLModel?
+    private let models: [Int: MLModel]
     private let ciContext: CIContext
     private let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
     private let userQueue = DispatchQueue(
@@ -58,21 +61,16 @@ final class SDRToHDRInference {
         let configuration = MLModelConfiguration()
         configuration.computeUnits = .all
 
-        var loadedModel: MLModel?
-        let candidates = [
-            Bundle.main.url(forResource: "GMNet", withExtension: "mlmodelc"),
-            Bundle.main.url(forResource: "GMNet", withExtension: "mlpackage")
-        ].compactMap { $0 }
-        for url in candidates {
-            do {
-                loadedModel = try MLModel(contentsOf: url, configuration: configuration)
-                NSLog("[HDRViewer] GMNet model loaded from \(url.lastPathComponent)")
-                break
-            } catch {
-                NSLog("[HDRViewer] GMNet model load failed \(url.lastPathComponent): \(error.localizedDescription)")
+        var loaded: [Int: MLModel] = [:]
+        for (dimension, name) in [
+            (Self.smallInputDimension, "GMNet1024"),
+            (Self.inputDimension, "GMNet"),
+        ] {
+            if let model = Self.loadModel(named: name, configuration: configuration) {
+                loaded[dimension] = model
             }
         }
-        model = loadedModel
+        models = loaded
         ciContext = CIContext(options: [
             .workingColorSpace: sRGB,
             .outputColorSpace: sRGB,
@@ -80,7 +78,39 @@ final class SDRToHDRInference {
         ])
     }
 
-    var isAvailable: Bool { model != nil }
+    private static func loadModel(
+        named name: String,
+        configuration: MLModelConfiguration
+    ) -> MLModel? {
+        for ext in ["mlmodelc", "mlpackage"] {
+            guard let url = Bundle.main.url(forResource: name, withExtension: ext) else {
+                continue
+            }
+            do {
+                let model = try MLModel(contentsOf: url, configuration: configuration)
+                NSLog("[HDRViewer] GMNet model loaded from \(url.lastPathComponent)")
+                return model
+            } catch {
+                NSLog("[HDRViewer] GMNet model load failed \(url.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+        return nil
+    }
+
+    var isAvailable: Bool { !models.isEmpty }
+
+    /// 缺档时回退到另一档，保证至少能出结果。
+    private func model(for dimension: Int) -> MLModel? {
+        models[dimension] ?? models[Self.inputDimension] ?? models[Self.smallInputDimension]
+    }
+
+    private func dimension(for extent: CGRect) -> Int {
+        let longEdge = max(extent.width, extent.height)
+        if longEdge <= CGFloat(Self.inputDimension), models[Self.smallInputDimension] != nil {
+            return Self.smallInputDimension
+        }
+        return models[Self.inputDimension] != nil ? Self.inputDimension : Self.smallInputDimension
+    }
 
     func infer(
         image: CIImage,
@@ -88,7 +118,8 @@ final class SDRToHDRInference {
         priority: Priority = .user,
         completion: @escaping (Result<SDRToHDRGainMap, Error>) -> Void
     ) {
-        guard let model else {
+        let dimension = dimension(for: image.extent)
+        guard let model = model(for: dimension) else {
             completion(.failure(SDRToHDRInferenceError.modelUnavailable))
             return
         }
@@ -98,6 +129,7 @@ final class SDRToHDRInference {
             do {
                 let result = try Self.run(
                     model: model,
+                    dimension: dimension,
                     image: image,
                     orientation: orientation,
                     ciContext: ciContext
@@ -115,6 +147,7 @@ final class SDRToHDRInference {
 
     private static func run(
         model: MLModel,
+        dimension: Int,
         image: CIImage,
         orientation: CGImagePropertyOrientation,
         ciContext: CIContext
@@ -130,7 +163,7 @@ final class SDRToHDRInference {
             y: -extent.minY
         ))
 
-        let scale = min(0.5, Double(inputDimension) / Double(max(extent.width, extent.height)))
+        let scale = min(0.5, Double(dimension) / Double(max(extent.width, extent.height)))
         let contentWidth = max(4, Int((extent.width * scale).rounded()))
         let contentHeight = max(4, Int((extent.height * scale).rounded()))
 
@@ -156,7 +189,8 @@ final class SDRToHDRInference {
             contentWidth: contentWidth,
             contentHeight: contentHeight,
             conditionImage: conditionImage,
-            conditionSize: conditionDimension
+            conditionSize: conditionDimension,
+            dimension: dimension
         )
         let featureProvider = try MLDictionaryFeatureProvider(dictionary: [
             "sdr_half": MLFeatureValue(multiArray: input.sdr),
@@ -172,7 +206,7 @@ final class SDRToHDRInference {
             contentWidth: contentWidth,
             contentHeight: contentHeight
         )
-        NSLog("[HDRViewer] GMNet gain \(contentWidth)x\(contentHeight) qmax=\(qmax)")
+        NSLog("[HDRViewer] GMNet gain \(contentWidth)x\(contentHeight) tier=\(dimension) qmax=\(qmax)")
         return SDRToHDRGainMap(
             width: contentWidth,
             height: contentHeight,
@@ -206,10 +240,11 @@ final class SDRToHDRInference {
         contentWidth: Int,
         contentHeight: Int,
         conditionImage: CGImage,
-        conditionSize: Int
+        conditionSize: Int,
+        dimension: Int
     ) throws -> ModelInput {
         let sdr = try MLMultiArray(
-            shape: [1, 3, inputDimension, inputDimension].map(NSNumber.init(value:)),
+            shape: [1, 3, dimension, dimension].map(NSNumber.init(value:)),
             dataType: .float32
         )
         let cond = try MLMultiArray(
@@ -222,8 +257,8 @@ final class SDRToHDRInference {
             from: contentImage,
             contentWidth: contentWidth,
             contentHeight: contentHeight,
-            targetWidth: inputDimension,
-            targetHeight: inputDimension
+            targetWidth: dimension,
+            targetHeight: dimension
         )
         try fill(
             cond,

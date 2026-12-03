@@ -171,22 +171,31 @@ PFM、DPX/Cineon 尚未接入。
 
 ```bash
 brew install xcodegen cmake ninja pkg-config
-git clone <this repo> && cd hdviewer_mac
+git clone <this repo> && cd hdrviewer_mac
 ./scripts/build-deps.sh      # 编译 libjxl / brotli / highway / lcms / libjpeg-turbo + libultrahdr
 xcodegen generate
 open HDRViewer.xcodeproj
 ```
 
 `build-deps.sh` 首次运行会 clone vcpkg 并源码编译依赖，约 10–20 分钟、占用约 3GB；产物在 `vendor/`，已被 git 忽略。
-正常构建不需要 Python；SDR→HDR 模型已放在 `HDRViewer/Resources/GMNet.mlpackage`。
+正常构建不需要 Python；SDR→HDR 模型已放在 `HDRViewer/Resources/`，2048 档 `GMNet.mlpackage` 与 1024 档 `GMNet1024.mlpackage`。
 
 ### 重新生成 GMNet 模型
 
 ```bash
+# 2048 档（长边 >2048 的图）
 python3 scripts/gmnet_export.py \
   --gmnet-root /path/to/GMNet_git/codes \
   --checkpoint /path/to/GMNet_git/checkpoints/G_realworld.pth \
+  --size 2048 \
   --output HDRViewer/Resources/GMNet.mlpackage
+
+# 1024 档（长边 ≤2048 的图）
+python3 scripts/gmnet_export.py \
+  --gmnet-root /path/to/GMNet_git/codes \
+  --checkpoint /path/to/GMNet_git/checkpoints/G_realworld.pth \
+  --size 1024 \
+  --output HDRViewer/Resources/GMNet1024.mlpackage
 ```
 
 需要带 `torch` / `coremltools` 的 Python 环境；模型转换约束见 [SDR_TO_HDR_PLAN.md](SDR_TO_HDR_PLAN.md) 和 [SDR_TO_HDR_SPIKE.md](SDR_TO_HDR_SPIKE.md)。

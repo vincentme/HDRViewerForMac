@@ -169,22 +169,31 @@ Requirements: Xcode 16+ (macOS 15 SDK), [XcodeGen](https://github.com/yonaskolb/
 
 ```bash
 brew install xcodegen cmake ninja pkg-config
-git clone <this repo> && cd hdviewer_mac
+git clone <this repo> && cd hdrviewer_mac
 ./scripts/build-deps.sh      # builds libjxl / brotli / highway / lcms / libjpeg-turbo + libultrahdr
 xcodegen generate
 open HDRViewer.xcodeproj
 ```
 
 The first run of `build-deps.sh` clones vcpkg and builds the dependencies from source; it takes about 10–20 minutes and roughly 3 GB. The output lives in `vendor/` and is git-ignored.
-Python is not required for normal builds; the SDR→HDR model is already included at `HDRViewer/Resources/GMNet.mlpackage`.
+Python is not required for normal builds; both SDR→HDR models are included under `HDRViewer/Resources/`: `GMNet.mlpackage` (2048) and `GMNet1024.mlpackage` (1024).
 
-### Regenerate the GMNet model
+### Regenerate the GMNet models
 
 ```bash
+# 2048 tier (images with a long edge >2048)
 python3 scripts/gmnet_export.py \
   --gmnet-root /path/to/GMNet_git/codes \
   --checkpoint /path/to/GMNet_git/checkpoints/G_realworld.pth \
+  --size 2048 \
   --output HDRViewer/Resources/GMNet.mlpackage
+
+# 1024 tier (images with a long edge ≤2048)
+python3 scripts/gmnet_export.py \
+  --gmnet-root /path/to/GMNet_git/codes \
+  --checkpoint /path/to/GMNet_git/checkpoints/G_realworld.pth \
+  --size 1024 \
+  --output HDRViewer/Resources/GMNet1024.mlpackage
 ```
 
 This requires a Python environment with `torch` / `coremltools`; model-conversion constraints are documented in [SDR_TO_HDR_PLAN.md](SDR_TO_HDR_PLAN.md) and [SDR_TO_HDR_SPIKE.md](SDR_TO_HDR_SPIKE.md).

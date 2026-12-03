@@ -12,7 +12,8 @@ This script keeps the model numerically equivalent while replacing:
   * adaptive pool with explicit PyTorch-equivalent slice means
   * dynamic depthwise conv with nine shifted, per-channel multiply-adds
 
-The app consumes a fixed 2048x2048 float32 input and pads/crops in Swift.
+The app consumes fixed 2048x2048 (long edge >2048) or 1024x1024 (long edge
+≤2048) float32 inputs and pads/crops in Swift.
 """
 
 import argparse
@@ -112,7 +113,7 @@ def main():
     parser.add_argument("--checkpoint", type=Path, default=None,
                         help="G_realworld.pth; defaults to ../checkpoints/G_realworld.pth")
     parser.add_argument("--size", type=int, default=2048,
-                        help="Fixed square input dimension; app uses 2048")
+                        help="Fixed square input dimension; app uses 1024 and 2048")
     parser.add_argument("--output", type=Path, required=True,
                         help="Output .mlpackage path")
     parser.add_argument("--onnx", type=Path, default=None,

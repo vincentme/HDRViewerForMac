@@ -21,7 +21,7 @@ enum SDRToHDRState: Equatable {
 
 /// 负责当前图片的 GMNet 生命周期：可用性判断、后台推理、缓存、取消和状态。
 final class SDRToHDRController {
-    static let modelVersion = "GMNet-realworld-2048-f32-v1"
+    static let modelVersion = "GMNet-realworld-1024-2048-f32-v2"
 
     var onStateChange: ((SDRToHDRState) -> Void)?
     var onGainMap: ((SDRToHDRGainMap) -> Void)?

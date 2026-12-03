@@ -121,8 +121,26 @@ failed assertion: shape for TensorData is not static
 因此 **首版应使用固定形状模型**。建议：
 
 - 模型固定输入 `sdr_half: (1,3,2048,2048)`、`cond: (1,3,256,256)`；
-- 实际输入按需 reflect pad 到 2048×2048，输出裁回；
+- 实际输入按需边缘复制到 2048×2048，输出裁回；
 - 如果小图比例很高，再考虑 1024×1024 的第二个固定模型或 enumerated shapes，不要在首版做动态形状。
+
+2026-12 复测补充：`EnumeratedShapes([1024, 2048])` 同样不可用——运行时 176 个算子被分到 CPU，1024 档中位 `1.384s`、2048 档 `5.639s`，约为两个独立固定形状模型的 5–20 倍。最终两档使用两个独立 `.mlpackage`。
+
+### 2026-12-03 复测：fp16 与两档尺寸
+
+环境：Apple M2 Max / macOS 27.2.1 / Core ML `computeUnits = .all`；输入按 App 规则缩放 + 边缘 padding；误差在内容区域统计，参考为 PyTorch float32。
+
+| 模型 | 首选设备（算子数） | 中位延迟 | gain 误差 p99.9 / max | 曝光因子 max |
+|---|---|---:|---:|---:|
+| 2048 f32 | GPU 198 | 0.264s | ~1e-6 / ~1e-6 | 1.00× |
+| 2048 f16 | ANE 132 + GPU 69 | 0.801s | 0.055–0.09 / 0.07–0.13 | 1.24× |
+| 1024 f32 | GPU 198 | 0.068s | ~1e-6 / ~1e-6 | 1.00× |
+| 1024 f16 | ANE 133 + GPU 68 | 0.114s | 0.057–0.09 / 0.11–0.12 | 1.21× |
+| enum f32 (1024/2048) | CPU 176 | 1.384s / 5.639s | — | — |
+
+- **fp16 否决**：既慢（ANE/GPU 分段，2048 档 0.80s vs 0.26s）又超出精度闸门（最大曝光差约 1.2×）。
+- **1024 档采用 f32**：小图内容分辨率不变（长边 1/2）。相对 2048 档：内容宽 ≤640 输出逐像素一致；内容接近 1024 时仅贴边 16–32px 有差异（内部 <`1e-4`）。
+- **大图不降档**：把 1024 档结果放大到 2048 内容，p99.9 误差 0.18–0.30（曝光因子 1.33–1.62×）、最大 0.7，因此长边 >2048 仍走 2048 档。
 
 ---
 
@@ -142,8 +160,8 @@ failed assertion: shape for TensorData is not static
 
 以下只作为 spike 结论与后续实现之间的索引，当前状态请看 [SDR_TO_HDR_PLAN.md](SDR_TO_HDR_PLAN.md)：
 
-- 转换脚本已加入 `scripts/gmnet_export.py`；App 模型在 `HDRViewer/Resources/GMNet.mlpackage`。
-- App 已接入：4096 长边 SDR 代理 → 2048 模型输入；gain map 写 `R16Float` 纹理；shader `2^(gain·Qmax·strength)`；`contentHeadroom = 2^(Qmax·strength)`；strength、缓存、取消、SDR 回退和 HUD 耗时。
+- 转换脚本已加入 `scripts/gmnet_export.py`；App 模型在 `HDRViewer/Resources/`（`GMNet.mlpackage` / `GMNet1024.mlpackage`）。
+- App 已接入：按方向后长边选档（≤2048 → 1024×1024，否则 2048×2048）；4096 长边 SDR 代理走 2048 档，内容长边 2048；gain map 写 `R16Float` 纹理；shader `2^(gain·Qmax·strength)`；`contentHeadroom = 2^(Qmax·strength)`；strength、缓存、取消、SDR 回退和 HUD 耗时。
 - 4096×2560 源图实测：Debug 首轮约 1.4s，Release 约 0.55s（模型输入 2048×1280）。
 - 全局开关默认关闭、跨启动保持；强度 10% 一档、默认 50%；邻图在低优先级队列后台生成。
 - Metal 侧注意：`CIContext.render` 写入源纹理时上下翻转；gain map 直接按 CGImage 顶部行上传，shader 采样需 `v = 1 - uv.y`。`testGainMapVFlipMatchesCIContextTexture` 覆盖。
