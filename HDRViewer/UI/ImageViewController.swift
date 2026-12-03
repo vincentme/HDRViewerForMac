@@ -9,6 +9,7 @@ final class ImageViewController: NSViewController {
     private let previewView = NSImageView()
     private let hud = MetadataHUDView()
     private let playbackBar = PlaybackBarView()
+    private let sdrToHDRProgress = SDRToHDRProgressView()
     private let messageLabel = EmptyStateView(
         font: .systemFont(ofSize: 13),
         color: NSColor.white.withAlphaComponent(0.8)
@@ -141,6 +142,9 @@ final class ImageViewController: NSViewController {
         }
         view.addSubview(playbackBar)
 
+        sdrToHDRProgress.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(sdrToHDRProgress)
+
         // 图像区背景恒为黑色，提示文字必须固定为浅色，否则在空状态下不可见。
         view.addSubview(messageLabel)
 
@@ -171,6 +175,11 @@ final class ImageViewController: NSViewController {
 
             playbackBar.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             playbackBar.widthAnchor.constraint(equalToConstant: 420),
+
+            sdrToHDRProgress.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            sdrToHDRProgress.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
+            sdrToHDRProgress.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 16),
+            sdrToHDRProgress.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -16),
 
             messageLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             messageLabel.centerYAnchor.constraint(equalTo: view.centerYAnchor),
@@ -599,6 +608,12 @@ final class ImageViewController: NSViewController {
         metalView.setNeedsDisplay(metalView.bounds)
     }
 
+    /// SDR→HDR 推理期间在图像上方显示不确定进度提示。
+    /// 推理没有进度回调，只能表示“正在处理”，不猜测百分比。
+    func setSDRToHDRProcessing(_ processing: Bool) {
+        sdrToHDRProgress.setProcessing(processing)
+    }
+
     func setAdjustments(_ adjustments: ImageAdjustments) {
         self.adjustments = adjustments.clamped()
         renderer?.setAdjustments(self.adjustments)
@@ -943,5 +958,71 @@ private final class CanvasRootView: NSView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         onContextMenu?(event)
+    }
+}
+
+/// SDR→HDR 推理期间的悬浮提示：玻璃胶囊 + 不确定进度环，
+/// 不依赖右侧 inspector 是否可见，禅模式 / 全屏下也能看到。
+private final class SDRToHDRProgressView: NSView {
+    private let spinner = NSProgressIndicator()
+    private let label = NSTextField(
+        labelWithString: L10n.t("正在生成 SDR→HDR…", "Generating SDR→HDR…")
+    )
+    private var isProcessing = false
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        isHidden = true
+
+        let glass = GlassSurfaceView(
+            cornerRadius: 11,
+            tint: Theme.panelGlassTint,
+            fallbackMaterial: .popover
+        )
+        addSubview(glass)
+
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isIndeterminate = true
+        spinner.isDisplayedWhenStopped = false
+
+        label.font = .systemFont(ofSize: 11, weight: .medium)
+        label.textColor = .labelColor
+        label.setAccessibilityLabel(label.stringValue)
+
+        let stack = NSStackView(views: [spinner, label])
+        stack.orientation = .horizontal
+        stack.spacing = 8
+        stack.alignment = .centerY
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            glass.topAnchor.constraint(equalTo: topAnchor),
+            glass.leadingAnchor.constraint(equalTo: leadingAnchor),
+            glass.trailingAnchor.constraint(equalTo: trailingAnchor),
+            glass.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) 未实现")
+    }
+
+    func setProcessing(_ processing: Bool) {
+        guard isProcessing != processing else { return }
+        isProcessing = processing
+        isHidden = !processing
+        if processing {
+            spinner.startAnimation(nil)
+        } else {
+            spinner.stopAnimation(nil)
+        }
     }
 }

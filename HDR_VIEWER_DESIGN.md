@@ -249,7 +249,7 @@
 - 浮动播放条背景用 `GlassSurfaceView`：macOS 26 走 `NSGlassEffectView`，15 退回 `NSVisualEffectView(.hudWindow)`。
 - 胶片条改为悬浮胶囊：`GlassSurfaceView` 背景 + 阴影，不再有可拖分隔线；播放条 / HUD 通过 `setBottomOverlayInset` 自动抬到它上方。
 - 折叠胶片条只收起内容、保留 28pt 标题栏与箭头；侧栏 / 检查器的折叠由 split item 负责。
-- 外层 sidebar 的 `.thin` 分隔线命中区向两侧各加宽 4pt；折叠后没有分隔线可拖，窗口左缘留一条 8pt 透明的 `SidebarEdgeHandleView`，按下即展开、继续拖动调宽。
+- 外层 sidebar 的 `.thin` 分隔线命中区向两侧各加宽 4pt；折叠后没有分隔线可拖，窗口左右缘各留一条 8pt 透明的 `SidebarEdgeHandleView`（目录栏 / 信息面板），按下即展开、继续拖动调宽。
 - 外观支持跟随系统 / 浅色 / 深色；`Theme` 用动态色，侧栏选中在浅色下用浅蓝底深字，深色下用蓝底白字；玻璃、底图与层背景在 `viewDidChangeEffectiveAppearance` 里刷新。
 - 图片画布默认跟随主题：深色炭灰 / 浅色暖灰；`ToneMapPipeline` 的清屏色改用 `MTKView.clearColor`，不再硬编码黑色。
 - 右侧 inspector 顶部固定 HDR 直方图（-8…+4 EV，标出 1× 与内容 headroom，可切换亮度 / RGB）和共用刻度的内容 / 显示 headroom 仪表：蓝条表示图像内容高光余量，绿色竖标表示当前屏幕可显示范围；仪表同时显示系统亮度档位；内容超过当前显示范围时显示「HDR 高光已压缩」，若当前显示余量为 1× 则明确标注为 SDR 显示范围；tooltip 说明亮度/参考模式/热状态会影响系统提供的有效 display headroom；直方图在 192px 缩略图上异步计算，用 token 丢弃换图后的旧结果；参数按图像 / 拍摄 / 文件分组并可折叠，文件分组放最后，显示目录、大小、修改时间、格式。
@@ -1538,6 +1538,8 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 中英双语 | 完成 | 新增 `L10n`：系统首选中文显示中文，其他语言回退英文；菜单、工具栏、目录栏、胶片条、HUD、inspector、提示与解码错误全部接入；`-AppleLanguages` 验证中文 / 英文 / 法语回退 |
 | 目录搜索与禅模式 | 完成 | 左栏搜索框定位目录；F 用本地事件监听一键收起 / 恢复左右侧栏，文本输入时放行；启动时按显式偏好恢复信息面板，避免禅模式退出后右栏消失 |
 | 沉浸模式工具栏 | 完成 | 禅模式隐藏工具栏，预览顶边贴到窗口顶部（透明标题栏覆盖）；原生全屏同样隐藏工具栏并让预览铺满，退出时按禅模式 / 全屏状态恢复；窗口截图与真实窗口截屏验证 |
+| 信息面板右缘命中带 | 完成 | 右侧 inspector 折叠时在窗口右缘显示 8pt 命中带，按下展开、拖动调宽；与目录栏左缘手柄对称，窗口 / 全屏 + 禅模式下均验证 |
+| SDR→HDR 进度提示 | 完成 | 推理期间在图像顶部显示「正在生成 SDR→HDR…」玻璃胶囊 + 不确定进度环，随状态自动显隐；禅模式 / 全屏下仍可见 |
 
 ### 15.2 验证记录
 
@@ -1836,7 +1838,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 
 - 运行时：Core ML float32 + 固定 2048×2048；`G_realworld`，只增强亮度，不改色相。
 - 渲染：半分辨率单通道 gain map，Metal 中 `rgb *= 2^(gain · Qmax · strength)`；strength 0 严格回退 SDR，1 约 5×。
-- UI/缓存：全局开关默认关闭、跨启动保持；强度 11 档、默认 50%；邻图预取；gain map 内存缓存 32 张 / 512MB。
+- UI/缓存：全局开关默认关闭、跨启动保持；强度 11 档、默认 50%；邻图预取；gain map 内存缓存 32 张 / 512MB；推理等待期间图像顶部显示玻璃胶囊 + 不确定进度环，不依赖 inspector / 工具栏，禅模式与全屏可见。
 - 保存：HDR 16-bit BT.2020 PQ PNG、SDR PNG/JPEG；暂不写 gain map 容器。
 - 未完成：gain map 容器导出、4K/8K 实机性能/色彩验收、小图 1024 模型评估。
 

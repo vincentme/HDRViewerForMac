@@ -34,6 +34,19 @@ final class MainViewController: NSViewController {
         handle.onEndDrag = { [weak self] in self?.endSidebarEdgeDrag() }
         return handle
     }()
+    private var lastExpandedInspectorWidth: CGFloat = 300
+    private var inspectorDragStartWidth: CGFloat = 0
+    private var isInspectorEdgeDragging = false
+    /// 信息面板折叠后留在窗口右缘的命中带，与目录栏左缘手柄对称。
+    private lazy var inspectorEdgeHandle: SidebarEdgeHandleView = {
+        let handle = SidebarEdgeHandleView()
+        handle.translatesAutoresizingMaskIntoConstraints = false
+        handle.isHidden = true
+        handle.onBeginDrag = { [weak self] in self?.beginInspectorEdgeDrag() }
+        handle.onDrag = { [weak self] delta in self?.dragInspector(by: delta) }
+        handle.onEndDrag = { [weak self] in self?.endInspectorEdgeDrag() }
+        return handle
+    }()
     private let folderMemory = FolderMemory(fileURL: FolderMemory.defaultFileURL())
     private var currentFolderURL: URL?
     private var currentFolderItems: [ImageItem] = []
@@ -115,6 +128,7 @@ final class MainViewController: NSViewController {
             inspector.isCollapsed = UserDefaults.standard.bool(forKey: "HDRViewer.MetadataHidden")
         }
         updateSidebarEdgeHandle()
+        updateInspectorEdgeHandle()
         focusNavigationView()
     }
 
@@ -179,6 +193,8 @@ final class MainViewController: NSViewController {
         view.addSubview(splitView)
         // 折叠后左缘的可拖动命中带，必须叠在 split view 之上才能收到事件。
         view.addSubview(sidebarEdgeHandle)
+        // 信息面板折叠后，右缘同样留一条命中带。
+        view.addSubview(inspectorEdgeHandle)
 
         NSLayoutConstraint.activate([
             // 底图从工具栏下方开始，避免深色图像把浅色工具栏压暗。
@@ -195,7 +211,12 @@ final class MainViewController: NSViewController {
             sidebarEdgeHandle.topAnchor.constraint(equalTo: splitView.topAnchor),
             sidebarEdgeHandle.bottomAnchor.constraint(equalTo: splitView.bottomAnchor),
             sidebarEdgeHandle.leadingAnchor.constraint(equalTo: splitView.leadingAnchor),
-            sidebarEdgeHandle.widthAnchor.constraint(equalToConstant: SidebarEdgeHandleView.width)
+            sidebarEdgeHandle.widthAnchor.constraint(equalToConstant: SidebarEdgeHandleView.width),
+
+            inspectorEdgeHandle.topAnchor.constraint(equalTo: splitView.topAnchor),
+            inspectorEdgeHandle.bottomAnchor.constraint(equalTo: splitView.bottomAnchor),
+            inspectorEdgeHandle.trailingAnchor.constraint(equalTo: splitView.trailingAnchor),
+            inspectorEdgeHandle.widthAnchor.constraint(equalToConstant: SidebarEdgeHandleView.width)
         ])
 
         NotificationCenter.default.addObserver(
@@ -586,6 +607,40 @@ final class MainViewController: NSViewController {
         view.window?.invalidateCursorRects(for: sidebarEdgeHandle)
     }
 
+    /// 右缘命中带按下：先展开信息面板，再记录拖动起点。
+    private func beginInspectorEdgeDrag() {
+        guard let item = inspectorSplitItem, let splitView = splitViewController?.splitView else { return }
+        isInspectorEdgeDragging = true
+        item.isCollapsed = false
+        splitView.layoutSubtreeIfNeeded()
+        var width = metadataPanel.view.frame.width
+        if width < item.minimumThickness {
+            width = min(max(lastExpandedInspectorWidth, item.minimumThickness), item.maximumThickness)
+            splitView.setPosition(splitView.bounds.width - width, ofDividerAt: 1)
+        }
+        inspectorDragStartWidth = width
+    }
+
+    /// 右缘命中带拖动：向左拖加宽，向右拖收窄。
+    private func dragInspector(by delta: CGFloat) {
+        guard let item = inspectorSplitItem, let splitView = splitViewController?.splitView else { return }
+        let width = min(max(inspectorDragStartWidth - delta, item.minimumThickness), item.maximumThickness)
+        splitView.setPosition(splitView.bounds.width - width, ofDividerAt: 1)
+    }
+
+    private func endInspectorEdgeDrag() {
+        isInspectorEdgeDragging = false
+        updateInspectorEdgeHandle()
+    }
+
+    /// 折叠时露出右缘命中带；拖动期间保持可见，理由同左缘。
+    private func updateInspectorEdgeHandle() {
+        let shouldHide = !(isMetadataHidden || isInspectorEdgeDragging)
+        guard inspectorEdgeHandle.isHidden != shouldHide else { return }
+        inspectorEdgeHandle.isHidden = shouldHide
+        view.window?.invalidateCursorRects(for: inspectorEdgeHandle)
+    }
+
     @objc private func splitViewDidResizeSubviews(_ notification: Notification) {
         if !isSidebarCollapsed {
             let width = browserViewController.view.frame.width
@@ -593,7 +648,14 @@ final class MainViewController: NSViewController {
                 lastExpandedSidebarWidth = width
             }
         }
+        if !isMetadataHidden {
+            let width = metadataPanel.view.frame.width
+            if width >= (inspectorSplitItem?.minimumThickness ?? 0) {
+                lastExpandedInspectorWidth = width
+            }
+        }
         updateSidebarEdgeHandle()
+        updateInspectorEdgeHandle()
     }
 
     #if DEBUG
@@ -942,6 +1004,7 @@ final class MainViewController: NSViewController {
             zenRestoreState = nil
             updateImmersiveLayout()
             updateSidebarEdgeHandle()
+            updateInspectorEdgeHandle()
             return
         }
 
@@ -956,6 +1019,7 @@ final class MainViewController: NSViewController {
             )
             updateImmersiveLayout()
             updateSidebarEdgeHandle()
+            updateInspectorEdgeHandle()
             return
         }
 
@@ -976,6 +1040,7 @@ final class MainViewController: NSViewController {
         updateImmersiveLayout()
         setHUDVisible(false, persist: false)
         updateSidebarEdgeHandle()
+        updateInspectorEdgeHandle()
     }
 
     /// zen 切换会改变网格宽度和滚动范围；动画结束后把选中项滚回视野。
@@ -1017,6 +1082,7 @@ final class MainViewController: NSViewController {
         guard let item = inspectorSplitItem else { return }
         let collapsed = !item.isCollapsed
         item.animator().isCollapsed = collapsed
+        updateInspectorEdgeHandle()
         if persist { UserDefaults.standard.set(collapsed, forKey: "HDRViewer.MetadataHidden") }
     }
 
@@ -1743,6 +1809,7 @@ final class MainViewController: NSViewController {
             debugInfo = "SDR→HDR  \(L10n.t("关闭", "off"))"
         }
         imageViewController.setSDRToHDRDebugInfo(debugInfo)
+        imageViewController.setSDRToHDRProcessing(sdrToHDR.state == .processing)
     }
 
     /// 清空当前图像，并作废在途解码、预览和底图回调。

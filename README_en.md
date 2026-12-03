@@ -64,6 +64,7 @@ Supports SDR/HDR still images, animations, RAW, Ultra HDR, ISO 21496-1 gain maps
 - The global toggle is off by default but persists across launches. When enabled, decoded/prefetched neighbouring images generate gain maps in a low-priority background queue.
 - Gain maps are cached in memory (32 images / 512 MB) and are not persisted across launches; neither decoded images nor gain maps are written to disk.
 - Only SDR still images are supported; HDR/RAW/animations use their normal path; grid and filmstrip do not trigger inference.
+- While inference is running, a “Generating SDR→HDR…” progress capsule appears near the top of the image; it does not depend on the inspector or toolbar and stays visible in Zen mode and full screen.
 
 ### UI and helpers
 
@@ -125,7 +126,7 @@ The archive includes `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` and the `Lice
 | Grid filtering | Filter field at the top of the grid, filtering by filename/relative path as you type |
 | Collapse / expand filmstrip | Click the arrow on the right side of the title bar |
 | Hide / show folder sidebar | `Ctrl+Cmd+S`, toolbar button or the “View” menu |
-| Hide / show inspector | Toolbar button or “View → Show Inspector” |
+| Hide / show inspector | Toolbar button or “View → Show Inspector”; when collapsed, press the 8 pt hit zone at the right window edge to reveal it and drag to resize |
 | HUD | `Cmd+D`, toolbar button or “View → Show HUD” |
 | Zen mode | `F`: hides both sidebars, toolbar, filmstrip and HUD, with the preview filling the window; characters pass through while typing in text fields |
 | Histogram mode | Toggle luminance / RGB next to the “Histogram” title on the right |

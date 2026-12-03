@@ -1,9 +1,9 @@
 import AppKit
 
-/// 目录栏折叠后留在窗口左缘的可拖动命中带。
+/// 面板折叠后留在窗口边缘的可拖动命中带（目录栏左缘 / 信息面板右缘）。
 ///
 /// 折叠时分隔线只剩一条几乎看不见的 1pt 细线，用户很难重新拉开；
-/// 这条 8pt 宽的透明带按下即展开目录栏，继续拖动还能调整宽度。
+/// 这条 8pt 宽的透明带按下即展开面板，继续拖动还能调整宽度。
 /// 展开状态下由 `MainViewController` 隐藏，不抢内容区的点击。
 final class SidebarEdgeHandleView: NSView {
     static let width: CGFloat = 8
