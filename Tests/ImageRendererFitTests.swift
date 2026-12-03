@@ -353,6 +353,58 @@ final class ImageRendererFillMappingTests: XCTestCase {
 /// 锚点缩放数学：缩放围绕图像自身中心发生，锚点补偿 = d·(1−f)。
 final class ImageRendererAnchoredPanTests: XCTestCase {
 
+    func testRebasedPanKeepsClickedImagePointStationaryAcrossModeChange() {
+        let anchor = CGPoint(x: 30, y: 25)
+        let viewSize = CGSize(width: 100, height: 80)
+        let panOffset = CGPoint(x: 8, y: -6)
+        let previousScale = CGSize(width: 0.5, height: 0.5)
+        let targetScale = CGSize(width: 1, height: 1)
+        let previousCenter = CGPoint(
+            x: viewSize.width / 2 + panOffset.x,
+            y: viewSize.height / 2 - panOffset.y
+        )
+        let rebased = ImageRenderer.rebasedPan(
+            panOffset: panOffset,
+            anchor: anchor,
+            viewSize: viewSize,
+            previousScale: previousScale,
+            targetScale: targetScale,
+            previousFitShift: 0,
+            targetFitShift: 0
+        )
+        let targetCenter = CGPoint(
+            x: viewSize.width / 2 + rebased.x,
+            y: viewSize.height / 2 - rebased.y
+        )
+
+        XCTAssertEqual(
+            (anchor.x - previousCenter.x) / previousScale.width,
+            (anchor.x - targetCenter.x) / targetScale.width,
+            accuracy: 1e-6
+        )
+        XCTAssertEqual(
+            (anchor.y - previousCenter.y) / previousScale.height,
+            (anchor.y - targetCenter.y) / targetScale.height,
+            accuracy: 1e-6
+        )
+    }
+
+    func testRebasedPanAccountsForFitShiftChange() {
+        let anchor = CGPoint(x: 50, y: 40)
+        let viewSize = CGSize(width: 100, height: 80)
+        let rebased = ImageRenderer.rebasedPan(
+            panOffset: .zero,
+            anchor: anchor,
+            viewSize: viewSize,
+            previousScale: CGSize(width: 0.5, height: 0.5),
+            targetScale: CGSize(width: 1, height: 1),
+            previousFitShift: 10,
+            targetFitShift: 0
+        )
+        XCTAssertEqual(rebased.x, 0, accuracy: 1e-6)
+        XCTAssertEqual(rebased.y, 20, accuracy: 1e-6)
+    }
+
     /// 无平移、锚点在视图中心：pan 保持为零。
     func testCenterAnchorKeepsZeroPan() {
         let pan = ImageRenderer.anchoredPan(

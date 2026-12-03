@@ -7,7 +7,7 @@ final class InteractiveMTKView: MTKView {
     var onZoom: ((CGFloat, CGPoint?) -> Void)?
     var onPan: ((CGSize) -> Void)?
     /// 双击：适应 ↔ 1:1 切换（已放大时先回到当前模式锚点）。
-    var onDoubleClick: (() -> Void)?
+    var onDoubleClick: ((CGPoint) -> Void)?
     var onMouseDown: (() -> Void)?
     var onContextMenu: ((NSEvent) -> NSMenu?)?
 
@@ -58,7 +58,7 @@ final class InteractiveMTKView: MTKView {
         onMouseDown?()
 
         if event.clickCount == 2 {
-            onDoubleClick?()
+            onDoubleClick?(zoomAnchor(for: event))
             lastDragPoint = nil
             return
         }

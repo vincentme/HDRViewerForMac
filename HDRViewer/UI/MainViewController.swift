@@ -273,8 +273,8 @@ final class MainViewController: NSViewController {
                 self.decode.requestFullResolution()
             }
         }
-        imageViewController.onDoubleClickImage = { [weak self] in
-            self?.toggleFitActual(persist: true)
+        imageViewController.onDoubleClickImage = { [weak self] anchor in
+            self?.toggleFitActual(persist: true, anchor: anchor)
         }
         imageViewController.onContextMenu = { [weak self] _ in
             guard let self, let item = self.currentImage else { return nil }
@@ -640,9 +640,13 @@ final class MainViewController: NSViewController {
     /// `persist` 为 false 时不写 UserDefaults——仅供 `--ui-script` 等调试
     /// 步骤使用：调试二进制与正式版同 bundle ID，持久化会污染真实偏好
     ///（曾把用户默认缩放模式改成填充）。
-    func setZoomMode(_ mode: ViewPreferences.ZoomMode, persist: Bool = true) {
+    func setZoomMode(
+        _ mode: ViewPreferences.ZoomMode,
+        persist: Bool = true,
+        anchor: CGPoint? = nil
+    ) {
         if persist { ViewPreferences.zoomMode = mode }
-        imageViewController.setZoomMode(mode)
+        imageViewController.setZoomMode(mode, anchor: anchor)
         onZoomModeChange?(mode)
         if mode == .actual {
             decode.requestFullResolution()
@@ -712,7 +716,7 @@ final class MainViewController: NSViewController {
 
     /// 图像区双击：适应 ↔ 1:1 互切；已放大（zoom ≠ 1）时先回到当前模式锚点。
     /// 双击是用户手势，持久化；调试脚本走 persist: false。
-    func toggleFitActual(persist: Bool) {
+    func toggleFitActual(persist: Bool, anchor: CGPoint? = nil) {
         let current = imageViewController.currentZoomMode
         let target: ViewPreferences.ZoomMode
         if imageViewController.isImageZoomed {
@@ -720,7 +724,7 @@ final class MainViewController: NSViewController {
         } else {
             target = current == .actual ? .fit : .actual
         }
-        setZoomMode(target, persist: persist)
+        setZoomMode(target, persist: persist, anchor: anchor)
     }
 
     func setBackground(_ style: ViewPreferences.Background, persist: Bool = true) {

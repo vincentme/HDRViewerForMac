@@ -34,7 +34,7 @@ final class ImageViewController: NSViewController {
     /// 缩放百分比变化（renderer 在 draw 时触发，主线程）。
     var onZoomPercentChange: ((Int) -> Void)?
     /// 图像区双击：适应 ↔ 1:1 切换（目标模式由 MainViewController 决定）。
-    var onDoubleClickImage: (() -> Void)?
+    var onDoubleClickImage: ((CGPoint) -> Void)?
 
     /// 从网格切回单张时重新请求一帧：MTKView 是 `enableSetNeedsDisplay` +
     /// paused 模式，隐藏期间不会自己重绘。
@@ -241,8 +241,8 @@ final class ImageViewController: NSViewController {
             self.renderer?.pan(by: delta)
             self.metalView.setNeedsDisplay(self.metalView.bounds)
         }
-        metalView.onDoubleClick = { [weak self] in
-            self?.onDoubleClickImage?()
+        metalView.onDoubleClick = { [weak self] anchor in
+            self?.onDoubleClickImage?(anchor)
         }
         metalView.onMouseDown = { [weak self] in
             self?.onActivate?()
@@ -788,8 +788,8 @@ final class ImageViewController: NSViewController {
         hud.setSDRToHDRDebugInfo(info)
     }
 
-    func setZoomMode(_ mode: ViewPreferences.ZoomMode) {
-        renderer?.setZoomMode(mode)
+    func setZoomMode(_ mode: ViewPreferences.ZoomMode, anchor: CGPoint? = nil) {
+        renderer?.setZoomMode(mode, anchorInView: anchor, viewSize: metalView.bounds.size)
         metalView.setNeedsDisplay(metalView.bounds)
     }
 

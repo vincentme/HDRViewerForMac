@@ -89,10 +89,78 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
         displayHeadroom = max(headroom, 1.0)
     }
 
-    func setZoomMode(_ mode: ViewPreferences.ZoomMode) {
+    func setZoomMode(
+        _ mode: ViewPreferences.ZoomMode,
+        anchorInView anchor: CGPoint? = nil,
+        viewSize: CGSize = .zero
+    ) {
+        if let anchor,
+           viewSize.width > 0,
+           viewSize.height > 0,
+           let previousScale = Self.scale(for: zoomMode, imageSize: imageSize, viewSize: viewSize, bottomInset: bottomInset),
+           let targetScale = Self.scale(for: mode, imageSize: imageSize, viewSize: viewSize, bottomInset: bottomInset) {
+            panOffset = Self.rebasedPan(
+                panOffset: panOffset,
+                anchor: anchor,
+                viewSize: viewSize,
+                previousScale: CGSize(width: previousScale.width * zoom, height: previousScale.height * zoom),
+                targetScale: targetScale,
+                previousFitShift: zoomMode == .fit ? bottomInset / 2 : 0,
+                targetFitShift: mode == .fit ? bottomInset / 2 : 0
+            )
+        } else {
+            panOffset = .zero
+        }
         zoomMode = mode
         zoom = 1.0
-        panOffset = .zero
+    }
+
+    private static func scale(
+        for mode: ViewPreferences.ZoomMode,
+        imageSize: CGSize,
+        viewSize: CGSize,
+        bottomInset: CGFloat
+    ) -> CGSize? {
+        guard imageSize.width > 0, imageSize.height > 0,
+              viewSize.width > 0, viewSize.height > 0
+        else { return nil }
+
+        switch mode {
+        case .fit:
+            let mapping = fitMapping(
+                imageSize: imageSize,
+                drawableSize: viewSize,
+                bottomInsetPixels: Float(bottomInset)
+            )
+            return CGSize(width: CGFloat(mapping.scale.x), height: CGFloat(mapping.scale.y))
+        case .fill:
+            let mapping = fillMapping(imageSize: imageSize, drawableSize: viewSize)
+            return CGSize(width: CGFloat(mapping.x), height: CGFloat(mapping.y))
+        case .actual:
+            return CGSize(width: imageSize.width / viewSize.width, height: imageSize.height / viewSize.height)
+        }
+    }
+
+    static func rebasedPan(
+        panOffset: CGPoint,
+        anchor: CGPoint,
+        viewSize: CGSize,
+        previousScale: CGSize,
+        targetScale: CGSize,
+        previousFitShift: CGFloat,
+        targetFitShift: CGFloat
+    ) -> CGPoint {
+        let previousCenter = CGPoint(
+            x: viewSize.width / 2 + panOffset.x,
+            y: viewSize.height / 2 - panOffset.y - previousFitShift
+        )
+        let xRatio = targetScale.width / previousScale.width
+        let yRatio = targetScale.height / previousScale.height
+        return CGPoint(
+            x: panOffset.x + (anchor.x - previousCenter.x) * (1 - xRatio),
+            y: panOffset.y + previousFitShift - targetFitShift
+                - (anchor.y - previousCenter.y) * (1 - yRatio)
+        )
     }
 
     /// 自由缩放（0.1×–20×）。`anchorInView` 是锚点（视图坐标，y 向下）：

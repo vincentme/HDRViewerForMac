@@ -23,7 +23,7 @@ final class InteractiveMTKViewTests: XCTestCase {
             windowNumber: window.windowNumber,
             context: nil,
             eventNumber: 0,
-            clickCount: 1,
+            clickCount: 2,
             pressure: 0
         ))
 
@@ -37,5 +37,12 @@ final class InteractiveMTKViewTests: XCTestCase {
         let wheelAnchor = view.zoomAnchor(for: event)
         XCTAssertEqual(wheelAnchor.x, 50, accuracy: 0.001)
         XCTAssertEqual(wheelAnchor.y, 80, accuracy: 0.001)
+
+        var doubleClickAnchor: CGPoint?
+        view.onDoubleClick = { doubleClickAnchor = $0 }
+        view.mouseDown(with: event)
+        let capturedAnchor = try XCTUnwrap(doubleClickAnchor)
+        XCTAssertEqual(capturedAnchor.x, 50, accuracy: 0.001)
+        XCTAssertEqual(capturedAnchor.y, 80, accuracy: 0.001)
     }
 }
