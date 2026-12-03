@@ -34,7 +34,7 @@ final class ImageViewController: NSViewController {
     var onInspectorStatsChanged: ((ImageHistogram?, HeadroomStats?) -> Void)?
     /// 缩放百分比变化（renderer 在 draw 时触发，主线程）。
     var onZoomPercentChange: ((Int) -> Void)?
-    /// 图像区双击：适应 ↔ 1:1 切换（目标模式由 MainViewController 决定）。
+    /// 图像区双击：已放大时回到适应；未放大时在适应 ↔ 1:1 间切换（目标模式由 MainViewController 决定）。
     var onDoubleClickImage: ((CGPoint) -> Void)?
 
     /// 从网格切回单张时重新请求一帧：MTKView 是 `enableSetNeedsDisplay` +

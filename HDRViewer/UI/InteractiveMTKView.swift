@@ -6,7 +6,7 @@ final class InteractiveMTKView: MTKView {
     /// 缩放围绕该点进行。
     var onZoom: ((CGFloat, CGPoint?) -> Void)?
     var onPan: ((CGSize) -> Void)?
-    /// 双击：适应 ↔ 1:1 切换（已放大时先回到当前模式锚点）。
+    /// 双击：已放大时回到适应；未放大时在适应 ↔ 1:1 间切换。
     var onDoubleClick: ((CGPoint) -> Void)?
     var onMouseDown: (() -> Void)?
     var onContextMenu: ((NSEvent) -> NSMenu?)?

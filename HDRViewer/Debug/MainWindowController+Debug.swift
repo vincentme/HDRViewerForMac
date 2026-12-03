@@ -43,7 +43,7 @@ extension MainWindowController {
     func setFilmstripHidden(_ hidden: Bool) { mainViewController.debugSetFilmstripHidden(hidden) }
     func setZoom(_ raw: Int) { mainViewController.debugSetZoom(raw) }
 
-    /// 调试用：模拟图像区双击（适应 ↔ 1:1 切换）。
+    /// 调试用：模拟图像区双击（放大时回适应，未放大时适应 ↔ 1:1）。
     func debugDoubleClickImage() { mainViewController.debugToggleFitActual() }
 
     /// 调试用：弹出最近菜单验证内容与挂接。

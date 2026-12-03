@@ -776,17 +776,19 @@ final class MainViewController: NSViewController {
         imageViewController.applyZoom(1 / 1.25)
     }
 
-    /// 图像区双击：适应 ↔ 1:1 互切；已放大（zoom ≠ 1）时先回到当前模式锚点。
+    /// 图像区双击：已放大（zoom ≠ 1）时总是回到适应并复位平移；
+    /// 未放大时在适应 ↔ 1:1 间切换。
     /// 双击是用户手势，持久化；调试脚本走 persist: false。
     func toggleFitActual(persist: Bool, anchor: CGPoint? = nil) {
         let current = imageViewController.currentZoomMode
         let target: ViewPreferences.ZoomMode
         if imageViewController.isImageZoomed {
-            target = current
+            target = .fit
         } else {
             target = current == .actual ? .fit : .actual
         }
-        setZoomMode(target, persist: persist, anchor: anchor)
+        // 回到适应时同时复位平移；双击放大到 1:1 仍围绕指针位置。
+        setZoomMode(target, persist: persist, anchor: target == .fit ? nil : anchor)
     }
 
     func setBackground(_ style: ViewPreferences.Background, persist: Bool = true) {

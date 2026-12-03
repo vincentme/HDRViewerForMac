@@ -117,7 +117,7 @@ The archive includes `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` and the `Lice
 
 | Action | How |
 |---|---|
-| Zoom / pan / reset | Scroll or pinch / drag / double-click |
+| Zoom / pan / reset | Scroll or pinch / drag; double-click returns to Fit and resets pan when zoomed, otherwise toggles Fit ↔ 1:1 |
 | Zoom fit | Menu “View → Zoom Fit”: Fit to Window / 1:1 / Fill |
 | Background style | Menu “View → Background Style”: Follow Theme / White / Gray / Black / Custom |
 | Thumbnail size | Menu “View → Thumbnail Size”: Small / Medium / Large |
