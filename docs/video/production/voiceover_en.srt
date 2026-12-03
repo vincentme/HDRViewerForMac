@@ -1,0 +1,31 @@
+1
+00:00:00,300 --> 00:00:04,400
+HDRViewer for Mac. Explore every image.
+
+2
+00:00:05,000 --> 00:00:10,000
+Browse folders with a filmstrip and full-size previews.
+
+3
+00:00:10,650 --> 00:00:15,650
+See HDR highlights with clear headroom and histogram insights.
+
+4
+00:00:16,300 --> 00:00:21,300
+Optionally enhance SDR stills with local SDR-to-HDR processing.
+
+5
+00:00:21,950 --> 00:00:25,950
+Find images fast with a visual grid, filters, and sorting.
+
+6
+00:00:26,600 --> 00:00:30,600
+Open HEIF, AVIF, Ultra HDR, RAW, and more.
+
+7
+00:00:31,250 --> 00:00:38,000
+Choose the look that feels right. Light or dark.
+
+8
+00:00:38,550 --> 00:00:44,500
+Fine-tune your image. Save HDR or SDR. HDRViewer for Mac. See more in every image.

@@ -1,0 +1,19 @@
+[English]
+HDRViewer for Mac. Explore every image.
+Browse folders with a filmstrip and full-size previews.
+See HDR highlights with clear headroom and histogram insights.
+Optionally enhance SDR stills with local SDR-to-HDR processing.
+Find images fast with a visual grid, filters, and sorting.
+Open HEIF, AVIF, Ultra HDR, RAW, and more.
+Choose the look that feels right. Light or dark.
+Fine-tune your image. Save HDR or SDR. HDRViewer for Mac. See more in every image.
+
+[简体中文]
+HDRViewer for Mac，探索每一张影像。
+浏览文件夹，胶片栏与大图预览自然衔接。
+通过 Headroom 与直方图，读懂 HDR 高光与显示范围。
+可选 SDR 转 HDR 增强，仅适用于 SDR 静态图像。
+用网格、筛选和排序，快速找到想看的照片。
+支持 HEIF、AVIF、Ultra HDR、RAW 等多种格式。
+选择你喜欢的外观：浅色或深色。
+微调画面，保存为 HDR 或 SDR。HDRViewer for Mac，让每一张影像都呈现更多细节。
