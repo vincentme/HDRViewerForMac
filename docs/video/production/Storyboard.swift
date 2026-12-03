@@ -16,7 +16,7 @@ let englishScenes: [(String?, String, String, String, String)] = [
     (nil, "More ways to see HDR", "HEIF · AVIF · Ultra HDR · RAW", "Also supports HDR stills, animations, and more", "Open HEIF, AVIF, Ultra HDR, RAW, and more."),
     ("docs/video/production/assets/app-light-sdr2hdr.png", "Choose your appearance", "Light mode", "Follow system, light, or dark", "Choose the look that feels right. Light or dark."),
     ("docs/video/production/assets/app-dark-sdr2hdr.png", "Choose your appearance", "Dark mode", "Switch appearances in Settings", "Choose the look that feels right. Light or dark."),
-    ("docs/images/loupe.png", "HDRViewer for Mac", "See more in every image", "Photo samples: yunlu · CC BY 4.0", "Fine-tune your image. Save HDR or SDR. HDRViewer for Mac. See more in every image.")
+    ("docs/images/loupe.png", "HDRViewer for Mac", "See more in every image", "Photo samples: Vincentme · CC BY 4.0", "Fine-tune your image. Save HDR or SDR. HDRViewer for Mac. See more in every image.")
 ]
 let chineseScenes: [(String?, String, String, String, String)] = [
     (nil, "HDRViewer for Mac", "浏览图像，也看懂图像", "原生 macOS HDR 图像浏览器", "HDRViewer for Mac，探索每一张影像。"),
@@ -27,7 +27,7 @@ let chineseScenes: [(String?, String, String, String, String)] = [
     (nil, "多种格式，尽览 HDR", "HEIF · AVIF · Ultra HDR · RAW", "支持 HDR 静态图、动画等内容", "支持 HEIF、AVIF、Ultra HDR、RAW 等多种格式。"),
     ("docs/video/production/assets/app-light-sdr2hdr.png", "选择适合你的外观", "浅色模式", "跟随系统，或选择浅色与深色", "选择你喜欢的外观：浅色或深色。"),
     ("docs/video/production/assets/app-dark-sdr2hdr.png", "选择适合你的外观", "深色模式", "在设置中切换外观", "在设置中切换浅色与深色外观。"),
-    ("docs/images/loupe.png", "HDRViewer for Mac", "让每一张影像都呈现更多细节", "照片样片：yunlu · CC BY 4.0", "微调画面，保存为 HDR 或 SDR。HDRViewer for Mac，让每一张影像都呈现更多细节。照片样片：yunlu，CC BY 4.0。")
+    ("docs/images/loupe.png", "HDRViewer for Mac", "让每一张影像都呈现更多细节", "照片样片：Vincentme · CC BY 4.0", "微调画面，保存为 HDR 或 SDR。HDRViewer for Mac，让每一张影像都呈现更多细节。照片样片：Vincentme，CC BY 4.0。")
 ]
 let scenes = language == "zh" ? chineseScenes : englishScenes
 
