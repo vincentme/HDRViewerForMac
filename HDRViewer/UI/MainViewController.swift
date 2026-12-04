@@ -1799,14 +1799,14 @@ final class MainViewController: NSViewController {
         }
         showTransientStatus(
             enabled
-                ? L10n.t("SDR→HDR 邻图预取开启", "SDR→HDR neighbor prefetch enabled")
-                : L10n.t("SDR→HDR 邻图预取关闭", "SDR→HDR neighbor prefetch disabled")
+                ? L10n.t("AI HDR 邻图预取开启", "AI HDR neighbor prefetch enabled")
+                : L10n.t("AI HDR 邻图预取关闭", "AI HDR neighbor prefetch disabled")
         )
     }
 
     func clearSDRToHDRCache() {
         sdrToHDR.cancelPrefetch(trimCache: true)
-        showTransientStatus(L10n.t("已清理 SDR→HDR gain map 缓存", "SDR→HDR gain map cache cleared"))
+        showTransientStatus(L10n.t("已清理 AI HDR gain map 缓存", "AI HDR gain map cache cleared"))
     }
 
     func setAutoPausePrefetch(_ enabled: Bool) {
@@ -1865,28 +1865,28 @@ final class MainViewController: NSViewController {
                     format: "%.2fs",
                     sdrToHDR.lastInferenceDuration ?? metrics?.totalDuration ?? 0
                 )
-                debugInfo = "SDR→HDR  \(percent)%  ·  \(L10n.t("缓存命中", "cache hit"))  ·  \(L10n.t("首次", "first")) \(first)  ·  \(tier)"
+                debugInfo = "AI HDR  \(percent)%  ·  \(L10n.t("缓存命中", "cache hit"))  ·  \(L10n.t("首次", "first")) \(first)  ·  \(tier)"
             } else if let duration = sdrToHDR.lastInferenceDuration {
                 debugInfo = String(
-                    format: "SDR→HDR  %.2fs  ·  %d%%  ·  %@",
+                    format: "AI HDR  %.2fs  ·  %d%%  ·  %@",
                     duration,
                     percent,
                     tier
                 )
             } else {
-                debugInfo = "SDR→HDR  \(percent)%  ·  \(L10n.t("就绪", "ready"))  ·  \(tier)"
+                debugInfo = "AI HDR  \(percent)%  ·  \(L10n.t("就绪", "ready"))  ·  \(tier)"
             }
             if !timingDetails.isEmpty {
                 debugInfo += "\n" + timingDetails
             }
         case .processing:
-            debugInfo = "SDR→HDR  \(L10n.t("生成中", "processing"))  ·  \(percent)%"
+            debugInfo = "AI HDR  \(L10n.t("生成中", "processing"))  ·  \(percent)%"
         case .failed:
-            debugInfo = "SDR→HDR  \(L10n.t("失败", "failed"))  ·  \(percent)%"
+            debugInfo = "AI HDR  \(L10n.t("失败", "failed"))  ·  \(percent)%"
         case .unavailable:
-            debugInfo = "SDR→HDR  \(L10n.t("当前图片不支持", "unavailable"))"
+            debugInfo = "AI HDR  \(L10n.t("当前图片不支持", "unavailable"))"
         case .idle:
-            debugInfo = "SDR→HDR  \(L10n.t("关闭", "off"))"
+            debugInfo = "AI HDR  \(L10n.t("关闭", "off"))"
         }
         imageViewController.setSDRToHDRDebugInfo(debugInfo)
         imageViewController.setSDRToHDRProcessing(sdrToHDR.state == .processing)

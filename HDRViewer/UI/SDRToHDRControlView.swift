@@ -6,7 +6,7 @@ final class SDRToHDRControlView: NSView {
     var onStrengthChanged: ((Float) -> Void)?
 
     private let titleButton = NSButton(
-        checkboxWithTitle: "SDR→HDR",
+        checkboxWithTitle: "AI HDR",
         target: nil,
         action: nil
     )
@@ -25,10 +25,10 @@ final class SDRToHDRControlView: NSView {
         titleButton.action = #selector(toggleChanged)
         titleButton.translatesAutoresizingMaskIntoConstraints = false
         titleButton.toolTip = L10n.t(
-            "用 GMNet 为 SDR 图片生成 HDR 高光",
-            "Use GMNet to generate HDR highlights for an SDR image"
+            "用 AI 为 SDR 图片生成 HDR 高光",
+            "Use AI to generate HDR highlights for an SDR image"
         )
-        titleButton.setAccessibilityLabel(L10n.t("SDR 转 HDR 开关", "SDR to HDR toggle"))
+        titleButton.setAccessibilityLabel(L10n.t("AI HDR 开关", "AI HDR toggle"))
 
         statusLabel.font = .systemFont(ofSize: 10)
         statusLabel.textColor = .secondaryLabelColor
@@ -46,9 +46,9 @@ final class SDRToHDRControlView: NSView {
         slider.numberOfTickMarks = 11
         slider.allowsTickMarkValuesOnly = true
         slider.tickMarkPosition = .below
-        slider.setAccessibilityLabel(L10n.t("SDR 转 HDR 强度", "SDR to HDR strength"))
+        slider.setAccessibilityLabel(L10n.t("AI HDR 强度", "AI HDR strength"))
         slider.translatesAutoresizingMaskIntoConstraints = false
-        slider.toolTip = L10n.t("调节 GMNet 高光强度（10% 一档）", "Adjust GMNet strength in 10% steps")
+        slider.toolTip = L10n.t("调节 AI HDR 高光强度（10% 一档）", "Adjust AI HDR strength in 10% steps")
 
         for label in [lowLabel, highLabel] {
             label.font = .monospacedDigitSystemFont(ofSize: 9, weight: .regular)
@@ -99,8 +99,8 @@ final class SDRToHDRControlView: NSView {
         titleButton.isEnabled = available
         slider.isEnabled = available && titleButton.state == .on
         titleButton.toolTip = available
-            ? L10n.t("用 GMNet 为 SDR 图片生成 HDR 高光", "Use GMNet to generate HDR highlights for an SDR image")
-            : L10n.t("当前图片不支持 SDR→HDR", "SDR→HDR is not available for this image")
+            ? L10n.t("用 AI 为 SDR 图片生成 HDR 高光", "Use AI to generate HDR highlights for an SDR image")
+            : L10n.t("当前图片不支持 AI HDR", "AI HDR is not available for this image")
     }
 
     func setToggle(_ enabled: Bool) {

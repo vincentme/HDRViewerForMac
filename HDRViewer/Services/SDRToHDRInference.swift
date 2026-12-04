@@ -12,11 +12,11 @@ enum SDRToHDRInferenceError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .modelUnavailable:
-            return L10n.t("找不到 GMNet Core ML 模型", "GMNet Core ML model not found")
+            return L10n.t("找不到 AI HDR 模型", "AI HDR model not found")
         case .invalidImage:
-            return L10n.t("无法准备 SDR→HDR 输入", "Could not prepare SDR→HDR input")
+            return L10n.t("无法准备 AI HDR 输入", "Could not prepare AI HDR input")
         case .invalidOutput:
-            return L10n.t("GMNet 输出格式不正确", "GMNet returned an invalid result")
+            return L10n.t("AI HDR 输出格式不正确", "AI HDR returned an invalid result")
         }
     }
 }

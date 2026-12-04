@@ -966,7 +966,7 @@ private final class CanvasRootView: NSView {
 private final class SDRToHDRProgressView: NSView {
     private let spinner = NSProgressIndicator()
     private let label = NSTextField(
-        labelWithString: L10n.t("正在生成 SDR→HDR…", "Generating SDR→HDR…")
+        labelWithString: L10n.t("正在生成 AI HDR…", "Generating AI HDR…")
     )
     private var isProcessing = false
 

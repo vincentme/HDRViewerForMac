@@ -667,7 +667,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         prefetchMenu.addItem(imagePrefetchItem)
 
         let sdrPrefetchItem = NSMenuItem(
-            title: L10n.t("SDR→HDR 邻图预取", "SDR→HDR Neighbor Prefetch"),
+            title: L10n.t("AI HDR 邻图预取", "AI HDR Neighbor Prefetch"),
             action: #selector(MainWindowController.toggleSDRToHDRPrefetch(_:)),
             keyEquivalent: ""
         )
@@ -686,7 +686,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         prefetchMenu.addItem(.separator())
         let clearSDRCacheItem = NSMenuItem(
-            title: L10n.t("清理 SDR→HDR 缓存", "Clear SDR→HDR Cache"),
+            title: L10n.t("清理 AI HDR 缓存", "Clear AI HDR Cache"),
             action: #selector(MainWindowController.clearSDRToHDRCache(_:)),
             keyEquivalent: ""
         )
