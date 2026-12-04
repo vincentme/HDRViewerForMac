@@ -283,6 +283,7 @@ targets:
       - path: HDRViewer/Model/FolderMemory.swift
       - path: HDRViewer/Model/SlideshowPlaylist.swift
       - path: HDRViewer/Model/SlideshowPreferences.swift
+      - path: HDRViewer/Model/QuarterTurns.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.yunlu.HDRViewerTests

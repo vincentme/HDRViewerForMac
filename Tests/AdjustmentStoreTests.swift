@@ -54,4 +54,38 @@ final class AdjustmentStoreTests: XCTestCase {
         let afterReset = AdjustmentStore(fileURL: fileURL, debounce: 0)
         XCTAssertEqual(afterReset.adjustments(for: item), .identity)
     }
+
+    func testRotationPersistsWithColorAdjustments() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HDRViewerRotation-\(UUID().uuidString)", isDirectory: true)
+        let fileURL = directory.appendingPathComponent("adjustments.json")
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let item = ImageItem(
+            url: URL(fileURLWithPath: "/tmp/rotation.jpg"),
+            displayPath: "rotation.jpg",
+            modificationDate: Date(timeIntervalSince1970: 1_700_000_000),
+            fileID: Data([0x04, 0x05, 0x06])
+        )
+        let value = ImageAdjustments(exposure: 0.5)
+
+        let store = AdjustmentStore(fileURL: fileURL, debounce: 0)
+        store.setRotation(3, for: item)
+        store.flush()
+        XCTAssertEqual(
+            AdjustmentStore(fileURL: fileURL, debounce: 0).rotation(for: item),
+            3
+        )
+
+        store.set(value, for: item)
+        XCTAssertEqual(store.rotation(for: item), 3, "颜色调整不能覆盖旋转")
+        store.setRotation(0, for: item)
+        XCTAssertEqual(store.adjustments(for: item), value.clamped())
+
+        store.set(.identity, for: item)
+        store.flush()
+        let empty = AdjustmentStore(fileURL: fileURL, debounce: 0)
+        XCTAssertEqual(empty.rotation(for: item), 0)
+        XCTAssertEqual(empty.adjustments(for: item), .identity)
+    }
 }

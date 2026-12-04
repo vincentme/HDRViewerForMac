@@ -43,7 +43,11 @@ class ThumbnailBrowserItem: NSCollectionViewItem {
     /// 胶片条加载前保持空白，网格显示占位图标。
     var showsPlaceholder: Bool { true }
 
-    func configure(with item: ImageItem, provider: ThumbnailProvider) {
+    func configure(
+        with item: ImageItem,
+        provider: ThumbnailProvider,
+        rotationQuarterTurns: Int = 0
+    ) {
         representedURL = item.url
         thumbnailView.setAccessibilityRole(.image)
         thumbnailView.setAccessibilityLabel(item.url.lastPathComponent)
@@ -51,7 +55,9 @@ class ThumbnailBrowserItem: NSCollectionViewItem {
         setPlaceholderImage()
         provider.thumbnail(for: item, maxPixelSize: thumbnailPixelSize) { [weak self] image in
             guard let self, self.representedURL == item.url, let image else { return }
-            self.thumbnailView.image = image
+            self.thumbnailView.image = rotationQuarterTurns == 0
+                ? image
+                : image.rotatedByQuarterTurns(rotationQuarterTurns)
             self.thumbnailView.contentTintColor = nil
         }
     }
@@ -113,6 +119,8 @@ final class ThumbnailBrowserCollectionView: NSCollectionView {
 class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSource, NSCollectionViewDelegate {
     var onSelectImage: ((ImageItem) -> Void)?
     var onContextMenu: ((ImageItem, NSEvent) -> NSMenu?)?
+    /// 按图片读取非破坏旋转；cell 配置缩略图时应用。
+    var rotationProvider: ((ImageItem) -> Int)?
 
     let thumbnailProvider: ThumbnailProvider
     let scrollView = NSScrollView()
@@ -283,6 +291,13 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
         if notify { onSelectImage?(images[index]) }
     }
 
+    func reloadThumbnail(for item: ImageItem) {
+        guard let index = index(of: item),
+              let indexPath = indexPath(forFlatIndex: index)
+        else { return }
+        collectionView.reloadItems(at: [indexPath])
+    }
+
     func reloadThumbnails() {
         collectionView.reloadData()
     }
@@ -324,7 +339,11 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
         else {
             return item
         }
-        cell.configure(with: image, provider: thumbnailProvider)
+        cell.configure(
+            with: image,
+            provider: thumbnailProvider,
+            rotationQuarterTurns: rotationProvider?(image) ?? 0
+        )
         cell.onContextMenu = { [weak self] event in
             guard let self else { return nil }
             return self.onContextMenu?(image, event)
@@ -342,5 +361,32 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
               images.indices.contains(index)
         else { return }
         onSelectImage?(images[index])
+    }
+}
+
+extension NSImage {
+    /// 顺时针旋转 90° × turns，返回新的位图；用于胶片条 / 网格缩略图。
+    func rotatedByQuarterTurns(_ quarterTurns: Int) -> NSImage {
+        let turns = quarterTurns.normalizedQuarterTurns
+        guard turns != 0 else { return self }
+        let sourceSize = size
+        let targetSize = turns % 2 == 1
+            ? NSSize(width: sourceSize.height, height: sourceSize.width)
+            : sourceSize
+        let result = NSImage(size: targetSize)
+        result.lockFocus()
+        let transform = NSAffineTransform()
+        transform.translateX(by: targetSize.width / 2, yBy: targetSize.height / 2)
+        transform.rotate(byDegrees: CGFloat(-90 * turns))
+        transform.translateX(by: -sourceSize.width / 2, yBy: -sourceSize.height / 2)
+        transform.concat()
+        draw(
+            in: NSRect(origin: .zero, size: sourceSize),
+            from: .zero,
+            operation: .copy,
+            fraction: 1
+        )
+        result.unlockFocus()
+        return result
     }
 }

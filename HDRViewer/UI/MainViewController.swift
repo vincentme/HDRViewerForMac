@@ -72,6 +72,7 @@ final class MainViewController: NSViewController {
     var isSlideshowActive: Bool { slideshowPlaylist != nil }
     var isSlideshowPaused: Bool { slideshowPaused }
     var canStartSlideshow: Bool { isSlideshowActive || !slideshowItems().isEmpty }
+    var canRotateImage: Bool { currentImage != nil }
     var onSlideshowStateChange: (() -> Void)?
     /// 幻灯片设置要求进入沉浸模式时由窗口层负责全屏 + 禅模式。
     var onRequestImmersiveMode: (() -> Void)?
@@ -353,6 +354,11 @@ final class MainViewController: NSViewController {
         gridViewController.onContextMenu = { [weak self] item, _ in
             self?.imageContextMenu(for: item)
         }
+        let rotationProvider: (ImageItem) -> Int = { [weak self] item in
+            self?.adjustmentStore.rotation(for: item) ?? 0
+        }
+        filmstripViewController.rotationProvider = rotationProvider
+        gridViewController.rotationProvider = rotationProvider
         metadataPanel.onSDRToHDRToggle = { [weak self] enabled in
             self?.setSDRToHDREnabled(enabled)
         }
@@ -436,7 +442,8 @@ final class MainViewController: NSViewController {
                 fileName: item.displayPath,
                 resetView: !isUpgrade,
                 resetAdjustments: !isUpgrade,
-                transition: slideTransition
+                transition: slideTransition,
+                rotationQuarterTurns: self.adjustmentStore.rotation(for: item)
             )
             if !isUpgrade, restoredAdjustments != .identity {
                 self.imageViewController.setAdjustments(restoredAdjustments)
@@ -966,6 +973,31 @@ final class MainViewController: NSViewController {
     /// 只控制当前图的动画帧播放，不受幻灯片状态影响；菜单「动画」子菜单使用。
     func toggleAnimationPlayback() {
         imageViewController.togglePlayback()
+    }
+
+    @objc func rotateImageLeft(_ sender: Any?) {
+        rotateCurrentImage(by: -1)
+    }
+
+    @objc func rotateImageRight(_ sender: Any?) {
+        rotateCurrentImage(by: 1)
+    }
+
+    private func rotateCurrentImage(by delta: Int) {
+        guard let item = currentImage else { return }
+        rotate(item, by: delta)
+    }
+
+    private func rotate(_ item: ImageItem, by delta: Int) {
+        let current = adjustmentStore.rotation(for: item)
+        let next = (current + delta).normalizedQuarterTurns
+        guard next != current else { return }
+        adjustmentStore.setRotation(next, for: item)
+        if currentImage?.isSameFile(as: item) == true {
+            imageViewController.setRotationQuarterTurns(next, resetView: true)
+        }
+        filmstripViewController.reloadThumbnail(for: item)
+        gridViewController.reloadThumbnail(for: item)
     }
 
     @objc func previousFrame(_ sender: Any?) {
@@ -1915,6 +1947,20 @@ final class MainViewController: NSViewController {
             menu.addItem(gridItem)
             menu.addItem(.separator())
         }
+        let rotateLeftItem = contextItem(
+            title: L10n.t("向左旋转", "Rotate Left"),
+            action: #selector(rotateImageLeftFromContextMenu(_:)),
+            item: item
+        )
+        let rotateRightItem = contextItem(
+            title: L10n.t("向右旋转", "Rotate Right"),
+            action: #selector(rotateImageRightFromContextMenu(_:)),
+            item: item
+        )
+        menu.addItem(rotateLeftItem)
+        menu.addItem(rotateRightItem)
+        menu.addItem(.separator())
+
         let copyImageItem = contextItem(
             title: L10n.t("复制图像", "Copy Image"),
             action: #selector(copyImage(_:)),
@@ -1989,6 +2035,16 @@ final class MainViewController: NSViewController {
 
     @objc private func copyImage(_ sender: NSMenuItem) {
         copyCurrentImageToPasteboard()
+    }
+
+    @objc private func rotateImageLeftFromContextMenu(_ sender: NSMenuItem) {
+        guard let item = item(from: sender) else { return }
+        rotate(item, by: -1)
+    }
+
+    @objc private func rotateImageRightFromContextMenu(_ sender: NSMenuItem) {
+        guard let item = item(from: sender) else { return }
+        rotate(item, by: 1)
     }
 
     @objc private func copyFile(_ sender: NSMenuItem) {

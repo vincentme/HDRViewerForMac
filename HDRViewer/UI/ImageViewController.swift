@@ -30,6 +30,7 @@ final class ImageViewController: NSViewController {
     private var observerTokens: [NSObjectProtocol] = []
     private var sdrToHDRGainMap: SDRToHDRGainMap?
     private var sdrToHDRStrength: Float = 0
+    private var displayedRotationQuarterTurns = 0
     private(set) var adjustments = ImageAdjustments.identity
 
     /// 直方图与 headroom 数据回传给右侧 inspector。
@@ -85,6 +86,7 @@ final class ImageViewController: NSViewController {
         ImageExportService.shared.export(
             image: lastImage,
             orientation: lastMetadata.orientation,
+            rotationQuarterTurns: currentRotationQuarterTurns,
             gainMap: sdrToHDRGainMap,
             strength: sdrToHDRStrength,
             adjustments: adjustments,
@@ -98,6 +100,14 @@ final class ImageViewController: NSViewController {
     var isImageZoomed: Bool { renderer?.isZoomed ?? false }
     /// 当前生效的缩放模式。
     var currentZoomMode: ViewPreferences.ZoomMode { renderer?.zoomMode ?? .fit }
+    /// 当前图片的顺时针 90° 旋转次数。
+    var currentRotationQuarterTurns: Int { displayedRotationQuarterTurns }
+
+    func setRotationQuarterTurns(_ quarterTurns: Int, resetView: Bool = true) {
+        displayedRotationQuarterTurns = quarterTurns.normalizedQuarterTurns
+        renderer?.setRotation(quarterTurns, resetView: resetView)
+        metalView.setNeedsDisplay(metalView.bounds)
+    }
     private var currentHistogram: ImageHistogram?
     private var contentHeadroom: Float = 1
     private var displayHeadroom: Float = 1
@@ -712,7 +722,8 @@ final class ImageViewController: NSViewController {
         fileName: String,
         resetView: Bool = true,
         resetAdjustments: Bool = true,
-        transition: SlideshowTransition? = nil
+        transition: SlideshowTransition? = nil,
+        rotationQuarterTurns: Int = 0
     ) {
         previewView.isHidden = true
         previewView.image = nil
@@ -723,6 +734,7 @@ final class ImageViewController: NSViewController {
         hud.update(fileName: fileName, metadata: loaded.metadata)
         lastMetadata = loaded.metadata
         lastImage = loaded.image
+        displayedRotationQuarterTurns = rotationQuarterTurns.normalizedQuarterTurns
         hud.isHidden = !isHUDVisible
         sdrToHDRGainMap = nil
         sdrToHDRStrength = 0
@@ -743,7 +755,12 @@ final class ImageViewController: NSViewController {
         )
         // 大图代理升级到全尺寸时不能重置缩放/平移，否则用户刚切到 1:1 会被弹回适应窗口。
         renderer?.setTransition(transition)
-        renderer?.setImage(loaded.image, metadata: loaded.metadata, resetView: resetView)
+        renderer?.setImage(
+            loaded.image,
+            metadata: loaded.metadata,
+            resetView: resetView,
+            rotationQuarterTurns: rotationQuarterTurns
+        )
         renderer?.setAdjustments(adjustments)
         metalView.setNeedsDisplay(metalView.bounds)
 
@@ -946,7 +963,12 @@ final class ImageViewController: NSViewController {
             NSLog("[HDRViewer] animation loop restart")
         }
         #endif
-        renderer?.setImage(image, metadata: metadata, resetView: false)
+        renderer?.setImage(
+            image,
+            metadata: metadata,
+            resetView: false,
+            rotationQuarterTurns: currentRotationQuarterTurns
+        )
         metalView.setNeedsDisplay(metalView.bounds)
         hud.setPlaybackFrame(index)
         updatePlaybackBar()
@@ -1114,6 +1136,7 @@ final class ImageViewController: NSViewController {
         sdrToHDRGainMap = nil
         sdrToHDRStrength = 0
         adjustments = .identity
+        displayedRotationQuarterTurns = 0
         contentHeadroom = 1
         histogramToken &+= 1
         histogramWorkItem?.cancel()

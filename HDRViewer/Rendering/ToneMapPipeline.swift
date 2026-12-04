@@ -101,6 +101,7 @@ final class ToneMapPipeline {
         adjustments: ImageAdjustments = .identity,
         scale: SIMD2<Float> = SIMD2(1, 1),
         offset: SIMD2<Float> = SIMD2(0, 0),
+        rotationQuarterTurns: Int = 0,
         clearColor: MTLClearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
     ) {
         let descriptor = MTLRenderPassDescriptor()
@@ -123,6 +124,7 @@ final class ToneMapPipeline {
                 adjustments: adjustments,
                 scale: scale,
                 offset: offset,
+                rotationQuarterTurns: rotationQuarterTurns,
                 opacity: 1
             )
         }
@@ -139,6 +141,7 @@ final class ToneMapPipeline {
         previousAdjustments: ImageAdjustments,
         previousScale: SIMD2<Float>,
         previousOffset: SIMD2<Float>,
+        previousRotationQuarterTurns: Int,
         current: MTLTexture,
         currentContentHeadroom: Float,
         currentGainMap: MTLTexture?,
@@ -146,6 +149,7 @@ final class ToneMapPipeline {
         currentAdjustments: ImageAdjustments,
         currentScale: SIMD2<Float>,
         currentOffset: SIMD2<Float>,
+        currentRotationQuarterTurns: Int,
         currentOpacity: Float,
         output: MTLTexture,
         commandBuffer: MTLCommandBuffer,
@@ -171,6 +175,7 @@ final class ToneMapPipeline {
             adjustments: previousAdjustments,
             scale: previousScale,
             offset: previousOffset,
+            rotationQuarterTurns: previousRotationQuarterTurns,
             opacity: 1
         )
         draw(
@@ -183,6 +188,7 @@ final class ToneMapPipeline {
             adjustments: currentAdjustments,
             scale: currentScale,
             offset: currentOffset,
+            rotationQuarterTurns: currentRotationQuarterTurns,
             opacity: min(max(currentOpacity, 0), 1)
         )
         encoder.endEncoding()
@@ -198,6 +204,7 @@ final class ToneMapPipeline {
         adjustments: ImageAdjustments,
         scale: SIMD2<Float>,
         offset: SIMD2<Float>,
+        rotationQuarterTurns: Int,
         opacity: Float
     ) {
         // params: xy = 画面缩放，z = 显示 headroom，w = 是否启用 tone mapping
@@ -209,8 +216,13 @@ final class ToneMapPipeline {
             Self.isToneMappingEnabled(contentHeadroom: contentHeadroom) ? 1.0 : 0.0
         )
         var transform = SIMD4<Float>(offset.x, offset.y, 0, 0)
-        // x = gainScale（Qmax * strength）；y = 绘制透明度；zw 预留。
-        var gainParams = SIMD4<Float>(gainScale, opacity, 0, 0)
+        // x = gainScale（Qmax * strength）；y = 绘制透明度；z = 顺时针 90° 次数；w 预留。
+        var gainParams = SIMD4<Float>(
+            gainScale,
+            opacity,
+            Float(rotationQuarterTurns.normalizedQuarterTurns),
+            0
+        )
         // x = exposure EV，y = contrast，z = highlights，w = shadows。
         var adjustParams = SIMD4<Float>(
             adjustments.exposure,
@@ -283,13 +295,24 @@ final class ToneMapPipeline {
                                   constant float4 &adjustParams [[buffer(2)]],
                                   constant float4 &adjustParams2 [[buffer(3)]]) {
         constexpr sampler imageSampler(coord::normalized, filter::linear, address::clamp_to_edge);
-        float4 sample = image.sample(imageSampler, in.uv);
+        float quarterTurns = gainParams.z;
+        float2 uv = in.uv;
+        if (quarterTurns > 2.5) {
+            // 逆时针 90°。
+            uv = float2(in.uv.y, 1.0 - in.uv.x);
+        } else if (quarterTurns > 1.5) {
+            uv = float2(1.0 - in.uv.x, 1.0 - in.uv.y);
+        } else if (quarterTurns > 0.5) {
+            // 顺时针 90°。
+            uv = float2(1.0 - in.uv.y, in.uv.x);
+        }
+        float4 sample = image.sample(imageSampler, uv);
         float3 rgb = sample.rgb;
 
         rgb *= exp2(adjustParams.x);
         // 源图由 CIContext.render 写入 Metal 纹理时会上下翻转，而 gain map 是
         // 直接按 CGImage 顶部行上传的；gain map 采样必须再做一次 V 翻转。
-        float gain = gainMap.sample(imageSampler, float2(in.uv.x, 1.0 - in.uv.y)).r;
+        float gain = gainMap.sample(imageSampler, float2(uv.x, 1.0 - uv.y)).r;
         rgb *= exp2(gain * gainParams.x);
 
         // contrast 以 18% 灰为支点；高光/阴影/白点/黑点在亮度域做掩码，

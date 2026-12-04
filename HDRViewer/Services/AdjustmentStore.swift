@@ -9,7 +9,30 @@ final class AdjustmentStore {
 
     private struct Record: Codable {
         var adjustments: ImageAdjustments
+        var rotationQuarterTurns: Int
         var updatedAt: Date
+
+        init(adjustments: ImageAdjustments, rotationQuarterTurns: Int, updatedAt: Date) {
+            self.adjustments = adjustments
+            self.rotationQuarterTurns = rotationQuarterTurns
+            self.updatedAt = updatedAt
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case adjustments
+            case rotationQuarterTurns
+            case updatedAt
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            adjustments = try container.decode(ImageAdjustments.self, forKey: .adjustments)
+            rotationQuarterTurns = (try container.decodeIfPresent(
+                Int.self,
+                forKey: .rotationQuarterTurns
+            ) ?? 0).normalizedQuarterTurns
+            updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        }
     }
 
     private struct Payload: Codable {
@@ -44,18 +67,47 @@ final class AdjustmentStore {
         return entries[key]?.adjustments ?? .identity
     }
 
-    func set(_ adjustments: ImageAdjustments, for item: ImageItem) {
+    func rotation(for item: ImageItem) -> Int {
         let key = item.identity.cacheKey
-        let value = adjustments.clamped()
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return entries[key]?.rotationQuarterTurns ?? 0
+    }
+
+    func set(_ adjustments: ImageAdjustments, for item: ImageItem) {
+        update(item, adjustments: adjustments, rotation: nil)
+    }
+
+    func setRotation(_ rotation: Int, for item: ImageItem) {
+        update(item, adjustments: nil, rotation: rotation)
+    }
+
+    func remove(for item: ImageItem) {
+        update(item, adjustments: .identity, rotation: 0)
+    }
+
+    private func update(
+        _ item: ImageItem,
+        adjustments: ImageAdjustments?,
+        rotation: Int?
+    ) {
+        let key = item.identity.cacheKey
         var changed = false
 
         stateLock.lock()
-        if value.isIdentity {
+        let existing = entries[key]
+        let value = (adjustments ?? existing?.adjustments ?? .identity).clamped()
+        let turns = (rotation ?? existing?.rotationQuarterTurns ?? 0).normalizedQuarterTurns
+        if value.isIdentity, turns == 0 {
             if entries.removeValue(forKey: key) != nil {
                 changed = true
             }
         } else {
-            entries[key] = Record(adjustments: value, updatedAt: Date())
+            entries[key] = Record(
+                adjustments: value,
+                rotationQuarterTurns: turns,
+                updatedAt: Date()
+            )
             trimLocked()
             changed = true
         }
@@ -64,10 +116,6 @@ final class AdjustmentStore {
         if changed {
             scheduleWrite()
         }
-    }
-
-    func remove(for item: ImageItem) {
-        set(.identity, for: item)
     }
 
     /// 应用退出前调用，跳过 debounce，确保最后一次调整落盘。

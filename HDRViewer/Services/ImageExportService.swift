@@ -67,6 +67,7 @@ final class ImageExportService {
     func export(
         image: CIImage,
         orientation: CGImagePropertyOrientation,
+        rotationQuarterTurns: Int = 0,
         gainMap: SDRToHDRGainMap?,
         strength: Float,
         adjustments: ImageAdjustments,
@@ -80,6 +81,7 @@ final class ImageExportService {
                 try self.write(
                     image: image,
                     orientation: orientation,
+                    rotationQuarterTurns: rotationQuarterTurns,
                     gainMap: gainMap,
                     strength: strength,
                     adjustments: adjustments,
@@ -96,6 +98,7 @@ final class ImageExportService {
     private func write(
         image: CIImage,
         orientation: CGImagePropertyOrientation,
+        rotationQuarterTurns: Int,
         gainMap: SDRToHDRGainMap?,
         strength: Float,
         adjustments: ImageAdjustments,
@@ -103,7 +106,15 @@ final class ImageExportService {
         to url: URL
     ) throws {
         let oriented = image.oriented(forExifOrientation: Int32(orientation.rawValue))
-        let extent = oriented.extent
+        let rotated = Self.rotated(
+            oriented,
+            quarterTurns: rotationQuarterTurns
+        )
+        let exportGainMap = Self.rotatedGainMap(
+            gainMap,
+            quarterTurns: rotationQuarterTurns
+        )
+        let extent = rotated.extent
         guard extent.width > 0, extent.height > 0 else {
             throw ImageExportError.invalidImage
         }
@@ -111,7 +122,7 @@ final class ImageExportService {
         let scale = min(1, Double(maxExportDimension) / Double(max(extent.width, extent.height)))
         let width = max(1, Int((extent.width * scale).rounded()))
         let height = max(1, Int((extent.height * scale).rounded()))
-        let scaled = oriented.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        let scaled = rotated.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         let translated = scaled.transformed(by: CGAffineTransform(
             translationX: -scaled.extent.minX,
             y: -scaled.extent.minY
@@ -131,7 +142,7 @@ final class ImageExportService {
             )
         }
 
-        let gainScale = (gainMap?.qmax ?? 0) * min(max(strength, 0), 1)
+        let gainScale = (exportGainMap?.qmax ?? 0) * min(max(strength, 0), 1)
         let clamped = adjustments.clamped()
         let isHDR = format == .hdrPNG
         let toneMap = !isHDR
@@ -154,7 +165,7 @@ final class ImageExportService {
                                 y: y,
                                 width: width,
                                 height: height,
-                                gainMap: gainMap,
+                                gainMap: exportGainMap,
                                 values: values
                             ) * gainScale
                         )
@@ -170,9 +181,9 @@ final class ImageExportService {
                     }
                 }
             }
-            if let gainMap,
-               gainMap.data.count >= gainMap.width * gainMap.height * MemoryLayout<UInt16>.stride {
-                gainMap.data.withUnsafeBytes { raw in
+            if let exportGainMap,
+               exportGainMap.data.count >= exportGainMap.width * exportGainMap.height * MemoryLayout<UInt16>.stride {
+                exportGainMap.data.withUnsafeBytes { raw in
                     encode(raw.bindMemory(to: UInt16.self))
                 }
             } else {
@@ -208,7 +219,7 @@ final class ImageExportService {
                                 y: y,
                                 width: width,
                                 height: height,
-                                gainMap: gainMap,
+                                gainMap: exportGainMap,
                                 values: values
                             ) * gainScale
                         )
@@ -223,9 +234,9 @@ final class ImageExportService {
                     }
                 }
             }
-            if let gainMap,
-               gainMap.data.count >= gainMap.width * gainMap.height * MemoryLayout<UInt16>.stride {
-                gainMap.data.withUnsafeBytes { raw in
+            if let exportGainMap,
+               exportGainMap.data.count >= exportGainMap.width * exportGainMap.height * MemoryLayout<UInt16>.stride {
+                exportGainMap.data.withUnsafeBytes { raw in
                     encode(raw.bindMemory(to: UInt16.self))
                 }
             } else {
@@ -244,6 +255,71 @@ final class ImageExportService {
             }
             try write(cgImage: image, format: format, to: url)
         }
+    }
+
+    private static func rotated(_ image: CIImage, quarterTurns: Int) -> CIImage {
+        let turns = quarterTurns.normalizedQuarterTurns
+        guard turns != 0 else { return image }
+        let orientation: CGImagePropertyOrientation
+        switch turns {
+        case 1: orientation = .left
+        case 2: orientation = .down
+        case 3: orientation = .right
+        default: orientation = .up
+        }
+        return image.oriented(forExifOrientation: Int32(orientation.rawValue))
+    }
+
+    /// gain map 与 EXIF 方向后的图像同向；导出再旋转时同步旋转 gain map。
+    private static func rotatedGainMap(
+        _ gainMap: SDRToHDRGainMap?,
+        quarterTurns: Int
+    ) -> SDRToHDRGainMap? {
+        guard let gainMap else { return nil }
+        let turns = quarterTurns.normalizedQuarterTurns
+        guard turns != 0 else { return gainMap }
+
+        let oldWidth = gainMap.width
+        let oldHeight = gainMap.height
+        let count = oldWidth * oldHeight
+        guard oldWidth > 0, oldHeight > 0,
+              gainMap.data.count >= count * MemoryLayout<UInt16>.stride
+        else { return gainMap }
+
+        let newWidth = turns % 2 == 1 ? oldHeight : oldWidth
+        let newHeight = turns % 2 == 1 ? oldWidth : oldHeight
+        var source = [UInt16](repeating: 0, count: count)
+        gainMap.data.withUnsafeBytes { raw in
+            source = Array(raw.bindMemory(to: UInt16.self).prefix(count))
+        }
+        var rotated = [UInt16](repeating: 0, count: count)
+
+        for y in 0..<oldHeight {
+            for x in 0..<oldWidth {
+                let nx: Int
+                let ny: Int
+                switch turns {
+                case 1:
+                    nx = oldHeight - 1 - y
+                    ny = x
+                case 2:
+                    nx = oldWidth - 1 - x
+                    ny = oldHeight - 1 - y
+                default:
+                    nx = y
+                    ny = oldWidth - 1 - x
+                }
+                rotated[ny * newWidth + nx] = source[y * oldWidth + x]
+            }
+        }
+
+        let data = rotated.withUnsafeBufferPointer { Data(buffer: $0) }
+        return SDRToHDRGainMap(
+            width: newWidth,
+            height: newHeight,
+            data: data,
+            qmax: gainMap.qmax
+        )
     }
 
     private func gainValue(

@@ -14,6 +14,8 @@ extension NSToolbarItem.Identifier {
     static let zoomMode = NSToolbarItem.Identifier("HDRViewer.toolbar.zoom")
     /// −/+ 自由缩放按钮组（NSToolbarItemGroup 渲染成一体）。
     static let zoomStepper = NSToolbarItem.Identifier("HDRViewer.toolbar.zoomstepper")
+    static let rotateLeft = NSToolbarItem.Identifier("HDRViewer.toolbar.rotateleft")
+    static let rotateRight = NSToolbarItem.Identifier("HDRViewer.toolbar.rotateright")
     static let zoomOut = NSToolbarItem.Identifier("HDRViewer.toolbar.zoomout")
     static let zoomIn = NSToolbarItem.Identifier("HDRViewer.toolbar.zoomin")
 }
@@ -27,7 +29,7 @@ extension MainWindowController: NSToolbarDelegate {
         // 面板上；面板收起时自动贴回窗口右缘。
         [
             .sidebarTrackingSeparator, .sidebarToggle, .space, .openGroup, .flexibleSpace,
-            .status, .viewMode, .slideshow, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle,
+            .status, .viewMode, .slideshow, .zoomMode, .zoomStepper, .rotateLeft, .rotateRight, .filmstripToggle, .hudToggle, .inspectorToggle,
             .inspectorTrackingSeparator
         ]
     }
@@ -35,7 +37,7 @@ extension MainWindowController: NSToolbarDelegate {
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [
             .sidebarTrackingSeparator, .sidebarToggle, .space, .openGroup, .flexibleSpace,
-            .status, .viewMode, .slideshow, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle,
+            .status, .viewMode, .slideshow, .zoomMode, .zoomStepper, .rotateLeft, .rotateRight, .filmstripToggle, .hudToggle, .inspectorToggle,
             .inspectorTrackingSeparator
         ]
     }
@@ -159,6 +161,24 @@ extension MainWindowController: NSToolbarDelegate {
             slideshowToolbarItem = item
             updateSlideshowToolbarItem()
             return item
+        case .rotateLeft:
+            let item = symbolItem(
+                itemIdentifier,
+                symbol: "arrow.counterclockwise",
+                label: L10n.t("向左旋转", "Rotate Left"),
+                action: #selector(rotateImageLeft(_:))
+            )
+            item.visibilityPriority = .high
+            return item
+        case .rotateRight:
+            let item = symbolItem(
+                itemIdentifier,
+                symbol: "arrow.clockwise",
+                label: L10n.t("向右旋转", "Rotate Right"),
+                action: #selector(rotateImageRight(_:))
+            )
+            item.visibilityPriority = .high
+            return item
         default:
             return nil
         }
@@ -209,6 +229,9 @@ extension MainWindowController: NSToolbarItemValidation {
         }
         if item.itemIdentifier == .slideshow {
             return mainViewController.canStartSlideshow
+        }
+        if item.itemIdentifier == .rotateLeft || item.itemIdentifier == .rotateRight {
+            return mainViewController.canRotateImage
         }
         return true
     }

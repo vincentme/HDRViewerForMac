@@ -46,6 +46,8 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
     private var zoom: CGFloat = 1.0
     private var panOffset: CGPoint = .zero
     private(set) var zoomMode: ViewPreferences.ZoomMode = .fit
+    /// 当前图片的顺时针 90° 旋转次数（0..<4）；0 表示原始方向。
+    private(set) var rotationQuarterTurns = 0
 
     /// 新纹理仍在后台上传时，GMNet 结果先挂起，避免把新图的 gain map 套到旧图上。
     private struct PendingGainMap {
@@ -68,6 +70,7 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
     private var previousZoom: CGFloat = 1
     private var previousPanOffset = CGPoint.zero
     private var previousZoomMode: ViewPreferences.ZoomMode = .fit
+    private var previousRotationQuarterTurns = 0
     private var transitionEffect: SlideshowTransition = .none
     private var transitionStartedAt: CFTimeInterval = 0
     private(set) var isTransitioning = false
@@ -131,14 +134,20 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
            viewSize.height > 0,
            let previousScale = Self.scale(
                for: zoomMode,
-               imageSize: imageSize,
+               imageSize: Self.displaySize(
+                   for: imageSize,
+                   rotationQuarterTurns: rotationQuarterTurns
+               ),
                viewSize: viewSize,
                bottomInset: bottomInset,
                topInset: topInset
            ),
            let targetScale = Self.scale(
                for: mode,
-               imageSize: imageSize,
+               imageSize: Self.displaySize(
+                   for: imageSize,
+                   rotationQuarterTurns: rotationQuarterTurns
+               ),
                viewSize: viewSize,
                bottomInset: bottomInset,
                topInset: topInset
@@ -278,11 +287,36 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
         panOffset = .zero
     }
 
+    /// 设置顺时针 90° 旋转次数；显示几何会交换宽高，纹理本身不重传。
+    func setRotation(_ quarterTurns: Int, resetView: Bool = false) {
+        let normalized = quarterTurns.normalizedQuarterTurns
+        guard normalized != rotationQuarterTurns else {
+            if resetView { resetTransform() }
+            return
+        }
+        rotationQuarterTurns = normalized
+        if resetView { resetTransform() }
+    }
+
+    private static func displaySize(
+        for imageSize: CGSize,
+        rotationQuarterTurns: Int
+    ) -> CGSize {
+        rotationQuarterTurns.normalizedQuarterTurns % 2 == 1
+            ? CGSize(width: imageSize.height, height: imageSize.width)
+            : imageSize
+    }
+
     /// `resetView` 为 false 时保留当前的缩放/平移，用于动画换帧。
     ///
     /// 纹理创建和 `CIContext` 渲染放在串行后台队列，主线程只提交请求；
     /// 上传完成后再回主线程替换 texture / headroom 并请求重绘。
-    func setImage(_ image: CIImage, metadata: ImageMetadata, resetView: Bool = true) {
+    func setImage(
+        _ image: CIImage,
+        metadata: ImageMetadata,
+        resetView: Bool = true,
+        rotationQuarterTurns: Int = 0
+    ) {
         uploadTask?.cancel()
         finishTransition()
         let task = TextureUploadTask()
@@ -293,6 +327,7 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
 
         let headroom = max(metadata.contentHeadroom, 1.0)
         let orientation = metadata.orientation
+        let newRotation = rotationQuarterTurns.normalizedQuarterTurns
         // 上传过程不持有 renderer，视图关闭后 token 取消即可让它尽快结束。
         let device = self.device
         let uploadCommandQueue = self.uploadCommandQueue
@@ -360,6 +395,7 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
                 }
                 self.pendingTransition = .none
 
+                self.rotationQuarterTurns = newRotation
                 self.texture = texture
                 self.imageSize = prepared.size
                 if resetView { self.resetTransform() }
@@ -398,6 +434,7 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
         previousZoom = zoom
         previousPanOffset = panOffset
         previousZoomMode = zoomMode
+        previousRotationQuarterTurns = rotationQuarterTurns
     }
 
     private func clearPreviousFrame() {
@@ -410,6 +447,7 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
         previousZoom = 1
         previousPanOffset = .zero
         previousZoomMode = .fit
+        previousRotationQuarterTurns = 0
         transitionEffect = .none
         isTransitioning = false
     }
@@ -523,6 +561,7 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
         baseImageHeadroom = 1.0
         gainMapTexture = nil
         gainScale = 0
+        rotationQuarterTurns = 0
         resetTransform()
     }
 
@@ -585,8 +624,12 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
 
         let drawableSize = view.drawableSize
         let viewSize = view.bounds.size
+        let currentDisplaySize = Self.displaySize(
+            for: imageSize,
+            rotationQuarterTurns: rotationQuarterTurns
+        )
         let geometry = renderGeometry(
-            imageSize: imageSize,
+            imageSize: currentDisplaySize,
             zoomMode: zoomMode,
             zoom: zoom,
             panOffset: panOffset,
@@ -595,8 +638,8 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
         )
 
         // 缩放百分比：相对「实际像素 1:1」（1 纹理像素 / 1 视图点）。
-        if imageSize.width > 0, viewSize.width > 0, texture != nil {
-            let actualScale = Float(imageSize.width / viewSize.width)
+        if currentDisplaySize.width > 0, viewSize.width > 0, texture != nil {
+            let actualScale = Float(currentDisplaySize.width / viewSize.width)
             if actualScale > 0 {
                 let percent = Int((geometry.scale.x / actualScale * 100).rounded())
                 if percent != zoomPercent {
@@ -617,7 +660,10 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
                 finishTransition()
             } else {
                 let previousGeometry = renderGeometry(
-                    imageSize: previousImageSize,
+                    imageSize: Self.displaySize(
+                        for: previousImageSize,
+                        rotationQuarterTurns: previousRotationQuarterTurns
+                    ),
                     zoomMode: previousZoomMode,
                     zoom: previousZoom,
                     panOffset: previousPanOffset,
@@ -650,6 +696,7 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
                     previousAdjustments: previousAdjustments,
                     previousScale: previousGeometry.scale,
                     previousOffset: previousGeometry.offset,
+                    previousRotationQuarterTurns: previousRotationQuarterTurns,
                     current: currentTexture,
                     currentContentHeadroom: imageHeadroom,
                     currentGainMap: gainMapTexture,
@@ -657,6 +704,7 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
                     currentAdjustments: adjustments,
                     currentScale: currentScale,
                     currentOffset: currentOffset,
+                    currentRotationQuarterTurns: rotationQuarterTurns,
                     currentOpacity: currentOpacity,
                     output: drawable.texture,
                     commandBuffer: commandBuffer,
@@ -680,6 +728,7 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
             adjustments: adjustments,
             scale: geometry.scale,
             offset: geometry.offset,
+            rotationQuarterTurns: rotationQuarterTurns,
             clearColor: view.clearColor
         )
 

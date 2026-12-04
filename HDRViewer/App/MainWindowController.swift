@@ -240,6 +240,14 @@ final class MainWindowController: NSWindowController {
         mainViewController.setSlideshowTransition(transition)
     }
 
+    @objc func rotateImageLeft(_ sender: Any?) {
+        mainViewController.rotateImageLeft(sender)
+    }
+
+    @objc func rotateImageRight(_ sender: Any?) {
+        mainViewController.rotateImageRight(sender)
+    }
+
     @objc func previousFrame(_ sender: Any?) {
         mainViewController.previousFrame(sender)
     }

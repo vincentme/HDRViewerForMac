@@ -916,10 +916,18 @@ private final class GridItem: ThumbnailBrowserItem {
         titleLabel.stringValue = ""
     }
 
-    override func configure(with item: ImageItem, provider: ThumbnailProvider) {
+    override func configure(
+        with item: ImageItem,
+        provider: ThumbnailProvider,
+        rotationQuarterTurns: Int = 0
+    ) {
         titleLabel.stringValue = item.url.lastPathComponent
         view.toolTip = item.url.path
-        super.configure(with: item, provider: provider)
+        super.configure(
+            with: item,
+            provider: provider,
+            rotationQuarterTurns: rotationQuarterTurns
+        )
     }
 }
 

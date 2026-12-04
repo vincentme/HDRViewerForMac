@@ -444,6 +444,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshItem.target = openFolderTarget
 
         // 动画播放属于当前图的帧播放，收进子菜单；幻灯片有独立菜单。
+        let rotateItem = NSMenuItem(title: L10n.t("旋转", "Rotate"), action: nil, keyEquivalent: "")
+        let rotateMenu = NSMenu(title: L10n.t("旋转", "Rotate"))
+        let rotateLeftItem = NSMenuItem(
+            title: L10n.t("向左旋转", "Rotate Left"),
+            action: #selector(MainWindowController.rotateImageLeft(_:)),
+            keyEquivalent: ""
+        )
+        rotateLeftItem.target = openFolderTarget
+        let rotateRightItem = NSMenuItem(
+            title: L10n.t("向右旋转", "Rotate Right"),
+            action: #selector(MainWindowController.rotateImageRight(_:)),
+            keyEquivalent: ""
+        )
+        rotateRightItem.target = openFolderTarget
+        rotateMenu.addItem(rotateLeftItem)
+        rotateMenu.addItem(rotateRightItem)
+        rotateItem.submenu = rotateMenu
+
         let animationItem = NSMenuItem(title: L10n.t("动画", "Animation"), action: nil, keyEquivalent: "")
         let animationMenu = NSMenu(title: L10n.t("动画", "Animation"))
         let playItem = NSMenuItem(
@@ -475,6 +493,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         viewMenu.addItem(firstItem)
         viewMenu.addItem(lastItem)
         viewMenu.addItem(.separator())
+        viewMenu.addItem(rotateItem)
         viewMenu.addItem(animationItem)
         viewMenu.addItem(.separator())
         viewMenu.addItem(refreshItem)
