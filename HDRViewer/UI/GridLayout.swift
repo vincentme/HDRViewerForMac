@@ -110,4 +110,98 @@ enum GridLayout {
             return index + columns
         }
     }
+
+    /// 分组网格的方向键目标索引。
+    ///
+    /// 每个 section 都有独立的行；扁平索引直接加减列数会跨过 section 头部。
+    /// 规则：左右在同一行内移动，允许从 section 首/末项跨到相邻 section；
+    /// 上下按当前列找相邻行，目标行较窄时落到该行最后一个可见项。
+    static func targetIndexInSections(
+        from index: Int,
+        direction: GridDirection,
+        sectionCounts: [Int],
+        columns: Int
+    ) -> Int? {
+        let counts = sectionCounts.filter { $0 > 0 }
+        let total = counts.reduce(0, +)
+        guard total > 0, columns > 0, index >= 0, index < total else { return nil }
+
+        var section = 0
+        var sectionStart = 0
+        while section < counts.count, index >= sectionStart + counts[section] {
+            sectionStart += counts[section]
+            section += 1
+        }
+        guard section < counts.count else { return nil }
+
+        let count = counts[section]
+        let local = index - sectionStart
+        let row = local / columns
+        let column = local % columns
+        let rowCount = (count + columns - 1) / columns
+
+        func rowLength(_ section: Int, _ row: Int) -> Int {
+            min(columns, counts[section] - row * columns)
+        }
+
+        func flatIndex(section: Int, row: Int, column: Int) -> Int {
+            var start = 0
+            for i in 0..<section {
+                start += counts[i]
+            }
+            return start + row * columns + column
+        }
+
+        switch direction {
+        case .left:
+            if column > 0 { return index - 1 }
+            // section 首项：跨到上一 section 的最后一项；普通行首不跨行。
+            guard local == 0, section > 0 else { return nil }
+            let previous = section - 1
+            let lastRow = (counts[previous] - 1) / columns
+            return flatIndex(
+                section: previous,
+                row: lastRow,
+                column: rowLength(previous, lastRow) - 1
+            )
+        case .right:
+            if column + 1 < rowLength(section, row) { return index + 1 }
+            // section 末项：跨到下一 section 的首项；普通行末不跨行。
+            guard local == count - 1, section + 1 < counts.count else { return nil }
+            return flatIndex(section: section + 1, row: 0, column: 0)
+        case .up:
+            if row > 0 {
+                let targetRow = row - 1
+                return flatIndex(
+                    section: section,
+                    row: targetRow,
+                    column: min(column, rowLength(section, targetRow) - 1)
+                )
+            }
+            guard section > 0 else { return nil }
+            let previous = section - 1
+            let lastRow = (counts[previous] - 1) / columns
+            return flatIndex(
+                section: previous,
+                row: lastRow,
+                column: min(column, rowLength(previous, lastRow) - 1)
+            )
+        case .down:
+            if row + 1 < rowCount {
+                let targetRow = row + 1
+                return flatIndex(
+                    section: section,
+                    row: targetRow,
+                    column: min(column, rowLength(section, targetRow) - 1)
+                )
+            }
+            guard section + 1 < counts.count else { return nil }
+            let next = section + 1
+            return flatIndex(
+                section: next,
+                row: 0,
+                column: min(column, rowLength(next, 0) - 1)
+            )
+        }
+    }
 }

@@ -53,6 +53,95 @@ final class GridLayoutTests: XCTestCase {
         XCTAssertNil(GridLayout.targetIndex(from: 3, direction: .down, count: 6, columns: 4))
     }
 
+    func testGroupedNavigationMovesAcrossSectionBoundaries() {
+        // 两个 section：5 项（3 列两行：0-2、3-4）和 3 项（5-7）。
+        let counts = [5, 3]
+        let columns = 3
+
+        XCTAssertNil(GridLayout.targetIndexInSections(
+            from: 0, direction: .left, sectionCounts: counts, columns: columns
+        ))
+        XCTAssertEqual(GridLayout.targetIndexInSections(
+            from: 1, direction: .left, sectionCounts: counts, columns: columns
+        ), 0)
+        // 行首但不在 section 首项：不跨行。
+        XCTAssertNil(GridLayout.targetIndexInSections(
+            from: 3, direction: .left, sectionCounts: counts, columns: columns
+        ))
+        // section 首项向左跨到上一 section 的末项。
+        XCTAssertEqual(GridLayout.targetIndexInSections(
+            from: 5, direction: .left, sectionCounts: counts, columns: columns
+        ), 4)
+
+        // 行末但 section 还有下一行：不跨行。
+        XCTAssertNil(GridLayout.targetIndexInSections(
+            from: 2, direction: .right, sectionCounts: counts, columns: columns
+        ))
+        // section 末项向右跨到下一 section 的首项。
+        XCTAssertEqual(GridLayout.targetIndexInSections(
+            from: 4, direction: .right, sectionCounts: counts, columns: columns
+        ), 5)
+        XCTAssertNil(GridLayout.targetIndexInSections(
+            from: 7, direction: .right, sectionCounts: counts, columns: columns
+        ))
+    }
+
+    func testGroupedVerticalNavigationUsesSectionRows() {
+        let counts = [5, 3]
+        let columns = 3
+
+        XCTAssertEqual(GridLayout.targetIndexInSections(
+            from: 3, direction: .up, sectionCounts: counts, columns: columns
+        ), 0)
+        // 上一 section 末行只有 2 项：第 1 列落到 3，第 2/3 列落到最后的 4。
+        XCTAssertEqual(GridLayout.targetIndexInSections(
+            from: 5, direction: .up, sectionCounts: counts, columns: columns
+        ), 3)
+        XCTAssertEqual(GridLayout.targetIndexInSections(
+            from: 6, direction: .up, sectionCounts: counts, columns: columns
+        ), 4)
+        XCTAssertEqual(GridLayout.targetIndexInSections(
+            from: 7, direction: .up, sectionCounts: counts, columns: columns
+        ), 4)
+
+        XCTAssertEqual(GridLayout.targetIndexInSections(
+            from: 0, direction: .down, sectionCounts: counts, columns: columns
+        ), 3)
+        // 同 section 的下一行较窄：落到最后一个可见项。
+        XCTAssertEqual(GridLayout.targetIndexInSections(
+            from: 2, direction: .down, sectionCounts: counts, columns: columns
+        ), 4)
+        // 末行向下跨到下一 section 的首行。
+        XCTAssertEqual(GridLayout.targetIndexInSections(
+            from: 3, direction: .down, sectionCounts: counts, columns: columns
+        ), 5)
+        XCTAssertEqual(GridLayout.targetIndexInSections(
+            from: 4, direction: .down, sectionCounts: counts, columns: columns
+        ), 6)
+        XCTAssertNil(GridLayout.targetIndexInSections(
+            from: 5, direction: .down, sectionCounts: counts, columns: columns
+        ))
+    }
+
+    func testGroupedNavigationWithSingleItemSections() {
+        let counts = [1, 1, 1]
+        XCTAssertEqual(GridLayout.targetIndexInSections(
+            from: 0, direction: .right, sectionCounts: counts, columns: 3
+        ), 1)
+        XCTAssertEqual(GridLayout.targetIndexInSections(
+            from: 1, direction: .left, sectionCounts: counts, columns: 3
+        ), 0)
+        XCTAssertEqual(GridLayout.targetIndexInSections(
+            from: 0, direction: .down, sectionCounts: counts, columns: 3
+        ), 1)
+        XCTAssertEqual(GridLayout.targetIndexInSections(
+            from: 1, direction: .up, sectionCounts: counts, columns: 3
+        ), 0)
+        XCTAssertNil(GridLayout.targetIndexInSections(
+            from: 2, direction: .down, sectionCounts: counts, columns: 3
+        ))
+    }
+
     func testScrollOffsetFollowsSelectionBelowViewport() {
         let frame = NSRect(x: 20, y: 1380, width: 182, height: 153)
         let offset = GridLayout.scrollOffset(

@@ -87,4 +87,34 @@ final class GridGroupingTests: XCTestCase {
         XCTAssertEqual(years[1].images, [old])
         XCTAssertEqual(years[2].images, [unknown])
     }
+
+    func testMonthAndYearGroupingFollowAscendingDirection() {
+        let july = item("july.jpg", id: 1)
+        let january = item("january.jpg", id: 2)
+        let old = item("old.jpg", id: 3)
+        let unknown = item("unknown.jpg", id: 4)
+        let dates = [
+            july.identity.cacheKey: date(2024, 7),
+            january.identity.cacheKey: date(2024, 1),
+            old.identity.cacheKey: date(2023, 12)
+        ]
+
+        let months = GridGrouping.groups(
+            items: [old, july, unknown, january],
+            dates: dates,
+            granularity: .month,
+            sortAscending: true,
+            calendar: calendar
+        )
+        XCTAssertEqual(months.map(\.images), [[old], [january], [july], [unknown]])
+
+        let years = GridGrouping.groups(
+            items: [old, july, unknown, january],
+            dates: dates,
+            granularity: .year,
+            sortAscending: true,
+            calendar: calendar
+        )
+        XCTAssertEqual(years.map(\.images), [[old], [january, july], [unknown]])
+    }
 }

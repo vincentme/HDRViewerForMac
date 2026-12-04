@@ -105,7 +105,7 @@ The archive includes `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` and the `Lice
 | Previous / next image | `←` / `→`; `Cmd+[` / `Cmd+]` also work |
 | First / last image | `Home` / `End`, or `Cmd+←` / `Cmd+→` (follows the current sort; grid also applies the current filter) |
 | Toggle single-image / grid | `E` / `G`, or menu “View → View Mode” |
-| Grid navigation | Arrow keys; Return/Esc returns to single image; double-click opens |
+| Grid navigation | Arrow keys (grouped mode navigates each year/month section independently and can cross sections); Return/Esc returns to single image; double-click opens |
 | Return while zoomed in single view | Returns to Fit first; when already fit, Return follows the Zen rule and toggles grid/single image |
 | Find / filter | `Cmd+F`: focuses filename filtering in the grid, folder search in single-image mode |
 | Folder navigation | `⌥↑` / `⌥↓`; click the directory tree or use the search field |

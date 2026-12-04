@@ -104,7 +104,8 @@ enum GridGrouping {
             .sorted { lhs, rhs in
                 switch (lhs.date, rhs.date) {
                 case let (left?, right?):
-                    return left > right
+                    if left == right { return lhs.key < rhs.key }
+                    return sortAscending ? left < right : left > right
                 case (.some, .none):
                     return true
                 case (.none, .some):

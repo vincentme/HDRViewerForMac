@@ -738,12 +738,24 @@ final class GridViewController: ThumbnailBrowserViewController {
             if !images.isEmpty { select(index: 0, notify: true) }
             return
         }
-        guard let target = GridLayout.targetIndex(
-            from: current,
-            direction: direction,
-            count: images.count,
-            columns: currentColumns
-        ) else { return }
+        let target: Int?
+        if groupGranularity == .all {
+            target = GridLayout.targetIndex(
+                from: current,
+                direction: direction,
+                count: images.count,
+                columns: currentColumns
+            )
+        } else {
+            // 分组后每个 section 独立成行，不能再按扁平列表加减列数。
+            target = GridLayout.targetIndexInSections(
+                from: current,
+                direction: direction,
+                sectionCounts: sections.map(\.images.count),
+                columns: currentColumns
+            )
+        }
+        guard let target else { return }
         select(index: target, notify: true)
     }
 
