@@ -73,6 +73,8 @@ final class MainViewController: NSViewController {
     var isSlideshowPaused: Bool { slideshowPaused }
     var canStartSlideshow: Bool { isSlideshowActive || !slideshowItems().isEmpty }
     var onSlideshowStateChange: (() -> Void)?
+    /// 幻灯片设置要求进入沉浸模式时由窗口层负责全屏 + 禅模式。
+    var onRequestImmersiveMode: (() -> Void)?
     private lazy var contentContainer = ContentContainerViewController(
         imageViewController: imageViewController,
         filmstripViewController: filmstripViewController,
@@ -994,7 +996,7 @@ final class MainViewController: NSViewController {
     }
 
     private func presentSlideshowSetup() {
-        let setup = SlideshowSetupView(frame: NSRect(x: 0, y: 0, width: 400, height: 154))
+        let setup = SlideshowSetupView(frame: NSRect(x: 0, y: 0, width: 400, height: 190))
         let alert = NSAlert()
         alert.messageText = L10n.t("幻灯片播放", "Slideshow")
         alert.informativeText = L10n.t(
@@ -1038,6 +1040,9 @@ final class MainViewController: NSViewController {
         )
         slideshowPlaylist = playlist
         slideshowPaused = false
+        if SlideshowPreferences.immersive {
+            onRequestImmersiveMode?()
+        }
         imageViewController.setSlideshowActive(true)
         updateSlideshowStatus()
         onSlideshowStateChange?()
@@ -1115,6 +1120,14 @@ final class MainViewController: NSViewController {
 
     func setSlideshowTransition(_ transition: SlideshowTransition) {
         SlideshowPreferences.transition = transition
+    }
+
+    func toggleSlideshowImmersive() {
+        SlideshowPreferences.immersive.toggle()
+        if isSlideshowActive, SlideshowPreferences.immersive {
+            onRequestImmersiveMode?()
+        }
+        onSlideshowStateChange?()
     }
 
     private func slideshowItems() -> [ImageItem] {
@@ -1433,6 +1446,15 @@ final class MainViewController: NSViewController {
             updateInspectorEdgeHandle()
             return
         }
+
+        enterZenMode()
+    }
+
+    /// 只进入禅模式，不做“全部展开”的特殊处理；供幻灯片沉浸选项使用。
+    func enterZenMode() {
+        guard let sidebar = sidebarSplitItem, let inspector = inspectorSplitItem,
+              zenRestoreState == nil
+        else { return }
 
         zenRestoreState = (
             sidebar.isCollapsed,

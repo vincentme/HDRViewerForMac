@@ -114,7 +114,7 @@ The archive includes `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` and the `Lice
 | Collapse / expand a folder | `⌥Return`, click the disclosure triangle, or `←` / `→` on a folder with no images |
 | Rescan | `Cmd+R` |
 | Animation playback | Space to play/pause; `,` / `.` for previous/next frame, or drag the playback bar |
-| Slideshow | The toolbar/menu “Slideshow…” opens setup (order/shuffle, include subfolders, interval, transition; saved across sessions); `P` starts/resumes/stops with saved settings; the floating bottom bar offers previous/pause/next/stop, Space pauses/resumes, and it auto-hides after 3 seconds. If the next image or its AI HDR data is not ready, the switch waits briefly instead of flashing |
+| Slideshow | The toolbar/menu “Slideshow…” opens setup (order/shuffle, include subfolders, interval, transition, immersive mode; saved across sessions); `P` starts/resumes/stops with saved settings; the floating bottom bar offers previous/pause/next/stop, Space pauses/resumes, and it auto-hides after 3 seconds. If the next image or its AI HDR data is not ready, the switch waits briefly instead of flashing. Immersive mode enters Zen + full screen; `Esc` exits only full screen and `F` exits only Zen, without stopping the slideshow |
 
 ### Display and layout
 

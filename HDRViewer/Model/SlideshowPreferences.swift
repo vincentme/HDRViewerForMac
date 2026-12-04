@@ -32,6 +32,7 @@ enum SlideshowPreferences {
     private static let shuffleKey = "HDRViewer.SlideshowShuffle"
     private static let subfoldersKey = "HDRViewer.SlideshowIncludeSubfolders"
     private static let transitionKey = "HDRViewer.SlideshowTransition"
+    private static let immersiveKey = "HDRViewer.SlideshowImmersive"
 
     private static var defaults: UserDefaults { .standard }
 
@@ -70,5 +71,13 @@ enum SlideshowPreferences {
             return SlideshowTransition(rawValue: defaults.integer(forKey: transitionKey)) ?? .fade
         }
         set { defaults.set(newValue.rawValue, forKey: transitionKey) }
+    }
+
+    static var immersive: Bool {
+        get {
+            guard defaults.object(forKey: immersiveKey) != nil else { return false }
+            return defaults.bool(forKey: immersiveKey)
+        }
+        set { defaults.set(newValue, forKey: immersiveKey) }
     }
 }

@@ -101,7 +101,8 @@ final class SlideshowPreferencesTests: XCTestCase {
             "HDRViewer.SlideshowInterval",
             "HDRViewer.SlideshowShuffle",
             "HDRViewer.SlideshowIncludeSubfolders",
-            "HDRViewer.SlideshowTransition"
+            "HDRViewer.SlideshowTransition",
+            "HDRViewer.SlideshowImmersive"
         ]
         let saved = keys.map { ($0, defaults.object(forKey: $0)) }
         defer {
@@ -119,6 +120,7 @@ final class SlideshowPreferencesTests: XCTestCase {
         XCTAssertFalse(SlideshowPreferences.shuffle)
         XCTAssertFalse(SlideshowPreferences.includeSubfolders)
         XCTAssertEqual(SlideshowPreferences.transition, .fade)
+        XCTAssertFalse(SlideshowPreferences.immersive)
 
         SlideshowPreferences.interval = 2
         XCTAssertEqual(SlideshowPreferences.interval, 2)
@@ -126,5 +128,7 @@ final class SlideshowPreferencesTests: XCTestCase {
         XCTAssertEqual(SlideshowPreferences.interval, 120)
         SlideshowPreferences.transition = .zoom
         XCTAssertEqual(SlideshowPreferences.transition, .zoom)
+        SlideshowPreferences.immersive = true
+        XCTAssertTrue(SlideshowPreferences.immersive)
     }
 }

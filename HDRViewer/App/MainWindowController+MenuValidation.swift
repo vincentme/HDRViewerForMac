@@ -56,6 +56,8 @@ extension MainWindowController: NSMenuItemValidation {
             menuItem.state = SlideshowPreferences.shuffle ? .on : .off
         case #selector(toggleSlideshowSubfolders(_:)):
             menuItem.state = SlideshowPreferences.includeSubfolders ? .on : .off
+        case #selector(toggleSlideshowImmersive(_:)):
+            menuItem.state = SlideshowPreferences.immersive ? .on : .off
         case #selector(setSlideshowInterval(_:)):
             let value = (menuItem.representedObject as? NSNumber)?.doubleValue ?? -1
             menuItem.state = abs(value - SlideshowPreferences.interval) < 0.01 ? .on : .off

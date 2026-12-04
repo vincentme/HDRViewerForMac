@@ -13,6 +13,11 @@ final class SlideshowSetupView: NSView {
         target: nil,
         action: nil
     )
+    private let immersiveCheckbox = NSButton(
+        checkboxWithTitle: L10n.t("沉浸模式（禅模式 + 全屏）", "Immersive (Zen + Full Screen)"),
+        target: nil,
+        action: nil
+    )
     private let intervalField = NSTextField(string: "")
     private let intervalStepper = NSStepper()
     private let transitionPopup = NSPopUpButton()
@@ -36,6 +41,7 @@ final class SlideshowSetupView: NSView {
     func applyToPreferences() {
         SlideshowPreferences.shuffle = orderControl.selectedSegment == 1
         SlideshowPreferences.includeSubfolders = subfoldersCheckbox.state == .on
+        SlideshowPreferences.immersive = immersiveCheckbox.state == .on
         SlideshowPreferences.interval = interval
         if let selected = transitionPopup.selectedItem,
            let transition = SlideshowTransition(rawValue: selected.tag) {
@@ -46,6 +52,7 @@ final class SlideshowSetupView: NSView {
     private func loadPreferences() {
         orderControl.selectedSegment = SlideshowPreferences.shuffle ? 1 : 0
         subfoldersCheckbox.state = SlideshowPreferences.includeSubfolders ? .on : .off
+        immersiveCheckbox.state = SlideshowPreferences.immersive ? .on : .off
         let seconds = Int(SlideshowPreferences.interval.rounded())
         intervalField.stringValue = "\(seconds)"
         intervalStepper.doubleValue = Double(seconds)
@@ -93,6 +100,7 @@ final class SlideshowSetupView: NSView {
         let grid = NSGridView(views: [
             [label(L10n.t("播放顺序", "Order")), orderControl],
             [label(L10n.t("范围", "Scope")), subfoldersCheckbox],
+            [label(L10n.t("显示", "Display")), immersiveCheckbox],
             [label(L10n.t("间隔", "Interval")), intervalRow],
             [label(L10n.t("过渡", "Transition")), transitionPopup]
         ])

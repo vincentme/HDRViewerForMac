@@ -578,8 +578,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             keyEquivalent: ""
         )
         subfoldersItem.target = openFolderTarget
+        let immersiveItem = NSMenuItem(
+            title: L10n.t("沉浸模式（禅模式 + 全屏）", "Immersive (Zen + Full Screen)"),
+            action: #selector(MainWindowController.toggleSlideshowImmersive(_:)),
+            keyEquivalent: ""
+        )
+        immersiveItem.target = openFolderTarget
         slideshowOptionsMenu.addItem(shuffleItem)
         slideshowOptionsMenu.addItem(subfoldersItem)
+        slideshowOptionsMenu.addItem(immersiveItem)
         slideshowOptionsMenu.addItem(.separator())
 
         let intervalItem = NSMenuItem(title: L10n.t("间隔", "Interval"), action: nil, keyEquivalent: "")

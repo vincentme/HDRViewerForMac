@@ -95,6 +95,9 @@ final class MainWindowController: NSWindowController {
         mainViewController.onSlideshowStateChange = { [weak self] in
             self?.updateSlideshowToolbarItem()
         }
+        mainViewController.onRequestImmersiveMode = { [weak self] in
+            self?.enterSlideshowImmersiveMode()
+        }
         installKeyRouterIfNeeded()
         window.contentViewController = mainViewController
         window.appearance = AppearancePreferences.mode.appearance
@@ -192,6 +195,10 @@ final class MainWindowController: NSWindowController {
         mainViewController.toggleSlideshowSubfolders()
     }
 
+    @objc func toggleSlideshowImmersive(_ sender: Any?) {
+        mainViewController.toggleSlideshowImmersive()
+    }
+
     @objc func setSlideshowInterval(_ sender: Any?) {
         guard let seconds = (sender as? NSMenuItem)?.representedObject as? NSNumber else { return }
         mainViewController.setSlideshowInterval(seconds.doubleValue)
@@ -273,6 +280,31 @@ final class MainWindowController: NSWindowController {
         let immersive = mainViewController.isZenMode
             || window?.styleMask.contains(.fullScreen) == true
         setToolbarVisible(!immersive)
+    }
+
+    /// 幻灯片“沉浸模式”：进入全屏并收起侧栏 / 胶片条 / HUD。
+    /// 之后 Esc 退出全屏、F 退出禅模式都只改变窗口状态，不影响幻灯片播放。
+    private var immersiveFullScreenRetryCount = 0
+
+    private func enterSlideshowImmersiveMode() {
+        setToolbarVisible(false)
+        mainViewController.enterZenMode()
+
+        guard window?.styleMask.contains(.fullScreen) != true else {
+            immersiveFullScreenRetryCount = 0
+            return
+        }
+        // 从设置 sheet 点「开始播放」时，sheet 可能还没完全 detach；
+        // 这时直接 toggleFullScreen 会被 AppKit 忽略，等它关完再试。
+        if window?.attachedSheet != nil, immersiveFullScreenRetryCount < 10 {
+            immersiveFullScreenRetryCount += 1
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+                self?.enterSlideshowImmersiveMode()
+            }
+            return
+        }
+        immersiveFullScreenRetryCount = 0
+        window?.toggleFullScreen(nil)
     }
 
     /// 工具栏显隐本身不要做动画，否则会和侧栏/胶片条的收放叠在一起。
