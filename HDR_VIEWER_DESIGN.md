@@ -254,7 +254,7 @@
 - 外观支持跟随系统 / 浅色 / 深色；`Theme` 用动态色，侧栏选中在浅色下用浅蓝底深字，深色下用蓝底白字；玻璃、底图与层背景在 `viewDidChangeEffectiveAppearance` 里刷新。
 - 图片画布默认跟随主题：深色炭灰 / 浅色暖灰；`ToneMapPipeline` 的清屏色改用 `MTKView.clearColor`，不再硬编码黑色。
 - 右侧 inspector 顶部固定 HDR 直方图（-8…+4 EV，标出 1× 与内容 headroom，可切换亮度 / RGB）和共用刻度的内容 / 显示 headroom 仪表：蓝条表示图像内容高光余量，绿色竖标表示当前屏幕可显示范围；仪表同时显示系统亮度档位；内容超过当前显示范围时显示「HDR 高光已压缩」，若当前显示余量为 1× 则明确标注为 SDR 显示范围；tooltip 说明亮度/参考模式/热状态会影响系统提供的有效 display headroom；直方图在 192px 缩略图上异步计算，用 token 丢弃换图后的旧结果；参数按图像 / 拍摄 / 文件分组并可折叠，文件分组放最后，显示目录、大小、修改时间、格式。
-- 潜在 headroom 是屏幕的固定能力（如 16×），不作为常驻仪表行；放在仪表 tooltip 与 Cmd+D HUD 里。屏幕亮度档位通过可选的 DisplayServices 只读 SPI 每秒刷新，读不到时显示“—”；它不是 SDR 白占面板峰值亮度的比例；显示 headroom 仍以 `NSScreen.maximumExtendedDynamicRangeColorComponentValue` 的当前有效值为准，不做亮度到 headroom 的自定义换算。
+- 潜在 headroom 是屏幕的固定能力（如 16×），不作为常驻仪表行，也不放在 Cmd+D HUD 常驻行里，只放在仪表 tooltip 中。屏幕亮度档位通过可选的 DisplayServices 只读 SPI 每秒刷新，读不到时显示“—”；它不是 SDR 白占面板峰值亮度的比例；显示 headroom 仍以 `NSScreen.maximumExtendedDynamicRangeColorComponentValue` 的当前有效值为准，不做亮度到 headroom 的自定义换算。
 - 主菜单补全标准「编辑」菜单，搜索框与可选中的参数值支持 Cmd+A / C / V。
 - 左栏顶部是目录搜索框，按名称定位并选中目录；F 通过本地 key monitor 一键收起 / 恢复左右侧栏、工具栏、胶片条和 HUD，并把预览顶边贴到窗口顶部（透明标题栏覆盖），文本输入获得焦点时放行字符；原生全屏同样隐藏工具栏并让预览铺满，退出全屏 / 禅模式时按剩余沉浸状态恢复；启动时信息面板按 `HDRViewer.MetadataHidden` 恢复，避免 split autosave 记住禅模式下的折叠状态。
 - HUD 默认关闭，`Cmd+D`、工具栏 HUD 按钮或「查看 → 显示 HUD」切换；禅模式不写入胶片条 / HUD 的用户偏好，退出时恢复进入前状态。
@@ -1503,7 +1503,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 调试面板 | 完成 | 「调试」菜单 / `Cmd+D`：gain map 来源、base/alt headroom、增益范围、gamma、offset；「Gain map 自融合」可切换实现 |
 | 浏览性能 | 完成 | 可配置内存缓存预算（默认自动）、小图 `NSCache` + 大图 LRU 槽位、方向感知 3 张预读（最多 2 路并发）、在途预取接管、可取消解码、JXL 切换先出预览、命中时零加载态 |
 | 纹理上传异步化 | 完成 | `ImageRenderer.setImage` 不再在主线程序列化 `CIContext.render` + `waitUntilCompleted`：纹理创建与渲染移到串行上传队列，主线程只提交请求；上传 / 绘制使用不同 `MTLCommandQueue`，旧帧重绘不被上传阻塞；可取消 token 只允许最新一次上传落地，成功后回主线程原子替换 texture / imageSize / headroom 并触发重绘；新增 `ImageRendererUploadTests` |
-| HUD | 完成 | 内容/显示/潜在 headroom、色彩空间、位深等 |
+| HUD | 完成 | 内容/显示 headroom、色彩空间（色域 · 传递函数）、源位深/解码位深等 |
 | 解码管线 | 完成 | 从 `ImageLoader` 抽出 `DecodePipeline`：URL → `CIImage` + 元数据的纯解码入口，不依赖缓存、队列与 UI；`ImageLoader` 只保留缓存、预取与调度 |
 | 解码集成测试 | 完成 | `Tests/DecodePipelineTests.swift`，素材在运行时生成（32×32 / 64×64）：PNG 8/16-bit、JPEG（EXIF 方向）、HEIC、32-bit float TIFF、JXL（无损 sRGB + PQ）、Ultra HDR、EXR、Radiance、JPEG 2000、`rgba16Float` 纹理回读；真实 RAW 通过环境变量做可选回归 |
 | OpenEXR / Radiance / JP2 | 完成 | 三者都走 ImageIO：EXR 保持 32-bit float 与 `extendedLinearSRGB`，Radiance 解为 16-bit half float 线性，JP2 走 `public.jpeg-2000`；扩展名由 ImageIO 的 UTI 自动进入白名单，无需手工维护 |

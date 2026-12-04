@@ -6,7 +6,6 @@ final class MetadataHUDView: NSView {
 
     private var metadata: ImageMetadata?
     private var displayHeadroom: Float = 1.0
-    private var potentialHeadroom: Float = 1.0
     private var displayBrightness: Float?
     private var showsDebugInfo = false
     private var playbackFrame: Int?
@@ -55,9 +54,9 @@ final class MetadataHUDView: NSView {
         rebuildDetails()
     }
 
-    func setDisplayHeadroom(_ current: Float, potential: Float, brightness: Float?) {
+    /// 潜在 headroom 是显示器的固定能力（如 16×），只在仪表 tooltip 里展示，不占 HUD 常驻行。
+    func setDisplayHeadroom(_ current: Float, brightness: Float?) {
         displayHeadroom = current
-        potentialHeadroom = potential
         displayBrightness = brightness
         rebuildDetails()
     }
@@ -93,7 +92,6 @@ final class MetadataHUDView: NSView {
         let displayedContentHeadroom = contentHeadroomOverride ?? metadata.contentHeadroom
         let content = String(format: "%.2f×", displayedContentHeadroom)
         let current = String(format: "%.2f×", displayHeadroom)
-        let potential = String(format: "%.2f×", potentialHeadroom)
         let brightness = displayBrightness.map {
             "\(Int(($0 * 100).rounded()))%"
         } ?? "—"
@@ -112,7 +110,7 @@ final class MetadataHUDView: NSView {
 
         var text = """
         \(metadata.width) × \(metadata.height)  ·  \(metadata.bitDepthDescription)  ·  \(metadata.colorSpaceDisplayName)
-        \(L10n.t("内容 headroom", "Content headroom")) \(content)  ·  \(L10n.t("显示 headroom", "Display headroom")) \(current) / \(L10n.t("潜在", "Potential")) \(potential)  ·  \(L10n.t("屏幕亮度档位", "Brightness level")) \(brightness)\(compression)
+        \(L10n.t("内容 headroom", "Content headroom")) \(content)  ·  \(L10n.t("显示 headroom", "Display headroom")) \(current)  ·  \(L10n.t("屏幕亮度档位", "Brightness level")) \(brightness)\(compression)
         \(frameLine)
         """
 

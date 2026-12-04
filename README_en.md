@@ -70,7 +70,7 @@ Supports SDR/HDR still images, animations, RAW, Ultra HDR, ISO 21496-1 gain maps
 
 ### UI and helpers
 
-- The HUD shows content/display/potential headroom, display brightness level, color space as gamut · transfer (e.g. "BT.2020 · HLG", "Display P3 · sRGB"), source versus decoded bit depth (shown together as "10-bit source / 16-bit decoded" when they differ), gain-map parameters and SDR→HDR inference time/cache status.
+- The HUD shows content/display headroom, display brightness level, color space as gamut · transfer (e.g. "BT.2020 · HLG", "Display P3 · sRGB"), source versus decoded bit depth (shown together as "10-bit source / 16-bit decoded" when they differ), gain-map parameters and SDR→HDR inference time/cache status. Potential headroom is a fixed display capability (typically 16×) and only appears in the meter tooltip.
 - The right-hand inspector provides luminance/RGB histograms, content/display headroom, EXIF, file information and adjustments. Headroom shares one scale: the blue bar is content highlight headroom and the green vertical marker is the current display range; the system brightness level is shown alongside. When content exceeds the display, highlights are compressed and the gauge shows “HDR highlights compressed”; SDR display range is called out explicitly. Brightness, reference mode and thermal state affect the display's effective headroom; the display's maximum potential is available in the tooltip/HUD.
 - Chinese/English follows the system language; dark/light/system appearance; `F` Zen mode; folder search; animation scrubber.
 

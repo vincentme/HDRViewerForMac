@@ -519,11 +519,7 @@ final class ImageViewController: NSViewController {
         potentialHeadroom = potential
         displayBrightness = brightness
         renderer?.setDisplayHeadroom(displayHeadroom)
-        hud.setDisplayHeadroom(
-            displayHeadroom,
-            potential: potentialHeadroom,
-            brightness: displayBrightness
-        )
+        hud.setDisplayHeadroom(displayHeadroom, brightness: displayBrightness)
         notifyStats()
         metalView.setNeedsDisplay(metalView.bounds)
     }
