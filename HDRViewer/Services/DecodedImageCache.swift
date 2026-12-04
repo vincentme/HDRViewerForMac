@@ -126,6 +126,14 @@ final class DecodedImageCache {
             || largeEntries.contains { $0.key == key }
     }
 
+    /// 只读探测缓存，不改变大图 LRU 顺序；用于幻灯片判断下一张是否已预热。
+    func peekImage(for key: String) -> LoadedImage? {
+        if let cached = cache.object(forKey: key as NSString) {
+            return cached.loaded
+        }
+        return largeEntries.first { $0.key == key }?.loaded
+    }
+
     /// 命中时返回图像并把大图槽位移到最近使用；未命中返回 nil。
     func immediateImage(for key: String) -> LoadedImage? {
         if let cached = cache.object(forKey: key as NSString) {

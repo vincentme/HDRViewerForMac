@@ -1,7 +1,7 @@
 import Foundation
 
-/// 幻灯片播放顺序。顺序模式按列表顺序循环；随机模式先把当前图放在首位，
-/// 其余打乱，一轮结束后重新洗牌，避免每轮顺序完全相同。
+/// 幻灯片播放顺序。顺序模式按列表顺序循环；随机模式在开始时打乱一次，
+/// 之后保持这个乱序循环，保证预取窗口和实际下一张一致。
 struct SlideshowPlaylist {
     let items: [ImageItem]
     private(set) var order: [Int]
@@ -45,19 +45,21 @@ struct SlideshowPlaylist {
     @discardableResult
     mutating func advance() -> ImageItem? {
         guard count > 0 else { return nil }
-        if position + 1 < count {
-            position += 1
-        } else {
-            if shuffle {
-                let last = order.last
-                order.shuffle()
-                if count > 1, order.first == last {
-                    order.swapAt(0, Int.random(in: 1..<count))
-                }
-            }
-            position = 0
-        }
+        position = (position + 1) % count
         return current
+    }
+
+    /// 不改变当前项，返回下一张。用于切换前检查缓存是否就绪。
+    func peekNext() -> ImageItem? {
+        guard count > 1 else { return nil }
+        return items[order[(position + 1) % count]]
+    }
+
+    /// 接下来最多 `limit` 张（不含当前），用于预热解码 / AI HDR。
+    func upcoming(limit: Int) -> [ImageItem] {
+        guard count > 1, limit > 0 else { return [] }
+        let take = min(limit, count - 1)
+        return (1...take).map { items[order[(position + $0) % count]] }
     }
 
     @discardableResult

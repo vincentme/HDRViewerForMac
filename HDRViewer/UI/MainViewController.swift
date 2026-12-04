@@ -64,6 +64,9 @@ final class MainViewController: NSViewController {
     private var currentLoadedImage: LoadedImage?
     private var slideshowPlaylist: SlideshowPlaylist?
     private var slideshowTimer: Timer?
+    private var slideshowReadinessTimer: Timer?
+    private var slideshowReadinessDeadline: TimeInterval?
+    private var isWaitingForSlideshowCache = false
     private var slideshowPaused = false
     private var isAdvancingSlideshow = false
     var isSlideshowActive: Bool { slideshowPlaylist != nil }
@@ -488,6 +491,7 @@ final class MainViewController: NSViewController {
 
     deinit {
         slideshowTimer?.invalidate()
+        slideshowReadinessTimer?.invalidate()
         folderWatcher.stop()
         folderMemory.flush()
         NotificationCenter.default.removeObserver(self)
@@ -1050,6 +1054,7 @@ final class MainViewController: NSViewController {
 
     func stopSlideshow() {
         guard isSlideshowActive else { return }
+        cancelSlideshowReadinessWait()
         slideshowTimer?.invalidate()
         slideshowTimer = nil
         slideshowPlaylist = nil
@@ -1063,6 +1068,7 @@ final class MainViewController: NSViewController {
     func toggleSlideshowPause() {
         guard isSlideshowActive else { return }
         slideshowPaused.toggle()
+        cancelSlideshowReadinessWait()
         if slideshowPaused {
             slideshowTimer?.invalidate()
             slideshowTimer = nil
@@ -1075,6 +1081,7 @@ final class MainViewController: NSViewController {
 
     func slideshowStep(_ offset: Int) {
         guard var playlist = slideshowPlaylist else { return }
+        cancelSlideshowReadinessWait()
         if offset >= 0 {
             playlist.advance()
         } else {
@@ -1102,6 +1109,7 @@ final class MainViewController: NSViewController {
         SlideshowPreferences.interval = interval
         if isSlideshowActive, !slideshowPaused {
             scheduleSlideshowTimer()
+            updateSlideshowStatus()
         }
     }
 
@@ -1135,6 +1143,7 @@ final class MainViewController: NSViewController {
         )
         slideshowPlaylist = playlist
         slideshowPaused = wasPaused
+        cancelSlideshowReadinessWait()
         updateSlideshowStatus()
         slideshowTimer?.invalidate()
         slideshowTimer = nil
@@ -1198,6 +1207,7 @@ final class MainViewController: NSViewController {
 
     private func advanceSlideshow() {
         guard var playlist = slideshowPlaylist, !slideshowPaused else { return }
+        cancelSlideshowReadinessWait()
         playlist.advance()
         slideshowPlaylist = playlist
         showSlideshowItem()
@@ -1205,12 +1215,67 @@ final class MainViewController: NSViewController {
         onSlideshowStateChange?()
     }
 
+    /// 自动切图前先确认下一张已经解码，且（开启 AI HDR 时）gain map 已生成。
+    /// 未就绪就保持当前画面并短轮询，临时拉长有效间隔，避免切过去再闪。
+    private func autoAdvanceSlideshowWhenReady() {
+        guard let playlist = slideshowPlaylist, !slideshowPaused else { return }
+        if let next = playlist.peekNext(),
+           !MemoryPressureMonitor.shared.shouldPausePrefetch,
+           !isSlideshowItemReady(next) {
+            let now = ProcessInfo.processInfo.systemUptime
+            if slideshowReadinessDeadline == nil {
+                slideshowReadinessDeadline = now + 6
+                isWaitingForSlideshowCache = true
+                updateSlideshowStatus()
+                NSLog("[HDRViewer] slideshow waiting for cache \(next.displayPath)")
+            }
+            if let deadline = slideshowReadinessDeadline, now < deadline {
+                scheduleSlideshowReadinessRetry()
+                return
+            }
+        }
+        cancelSlideshowReadinessWait()
+        advanceSlideshow()
+    }
+
+    private func isSlideshowItemReady(_ item: ImageItem) -> Bool {
+        guard let loaded = decode.cachedImage(for: item) else { return false }
+        guard sdrToHDR.isEnabled,
+              sdrToHDR.isAvailable,
+              SDRToHDRController.supports(loaded)
+        else { return true }
+        return sdrToHDR.hasCachedGainMap(for: item, loaded: loaded)
+    }
+
+    private func scheduleSlideshowReadinessRetry() {
+        slideshowReadinessTimer?.invalidate()
+        let timer = Timer(timeInterval: 0.25, repeats: false) { [weak self] _ in
+            self?.autoAdvanceSlideshowWhenReady()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        slideshowReadinessTimer = timer
+    }
+
+    private func cancelSlideshowReadinessWait() {
+        slideshowReadinessTimer?.invalidate()
+        slideshowReadinessTimer = nil
+        slideshowReadinessDeadline = nil
+        isWaitingForSlideshowCache = false
+    }
+
     private func updateSlideshowStatus() {
         guard let playlist = slideshowPlaylist else { return }
-        statusLabel.stringValue = L10n.t(
-            "幻灯片 \(playlist.positionNumber) / \(playlist.count)",
-            "Slideshow \(playlist.positionNumber) / \(playlist.count)"
-        )
+        if isWaitingForSlideshowCache {
+            statusLabel.stringValue = L10n.t(
+                "幻灯片 \(playlist.positionNumber) / \(playlist.count) · 准备缓存…",
+                "Slideshow \(playlist.positionNumber) / \(playlist.count) · preparing cache…"
+            )
+        } else {
+            statusLabel.stringValue = L10n.t(
+                "幻灯片 \(playlist.positionNumber) / \(playlist.count)",
+                "Slideshow \(playlist.positionNumber) / \(playlist.count)"
+            )
+        }
         imageViewController.updateSlideshowBar(
             index: playlist.positionNumber,
             count: playlist.count,
@@ -1221,25 +1286,19 @@ final class MainViewController: NSViewController {
     private func scheduleSlideshowTimer(after interval: TimeInterval? = nil) {
         slideshowTimer?.invalidate()
         slideshowTimer = nil
+        cancelSlideshowReadinessWait()
         guard isSlideshowActive, !slideshowPaused else { return }
         let timer = Timer(timeInterval: interval ?? SlideshowPreferences.interval, repeats: false) {
             [weak self] _ in
-            self?.advanceSlideshow()
+            self?.autoAdvanceSlideshowWhenReady()
         }
         RunLoop.main.add(timer, forMode: .common)
         slideshowTimer = timer
     }
 
     private func prewarmSlideshow() {
-        guard var probe = slideshowPlaylist, probe.count > 1 else { return }
-        var next: [ImageItem] = []
-        let count = min(3, probe.count - 1)
-        for _ in 0..<count {
-            if let item = probe.advance() {
-                next.append(item)
-            }
-        }
-        decode.prewarm(items: next)
+        guard let playlist = slideshowPlaylist else { return }
+        decode.prewarm(items: playlist.upcoming(limit: 3))
     }
 
     #if DEBUG

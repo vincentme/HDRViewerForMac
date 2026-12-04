@@ -40,6 +40,7 @@ final class SDRToHDRController {
     private(set) var lastInferenceWasCacheHit = false
     private(set) var lastInferenceMetrics: SDRToHDRInferenceMetrics?
     private var prefetchInFlight: Set<String> = []
+    private var prefetchFailedKeys: Set<String> = []
     private var prefetchGeneration: UInt64 = 0
 
     private final class GainMapBox {
@@ -237,6 +238,7 @@ final class SDRToHDRController {
 
             switch result {
             case .success(let inferenceResult):
+                self.prefetchFailedKeys.remove(keyString)
                 self.cache.setObject(
                     GainMapBox(
                         gainMap: inferenceResult.gainMap,
@@ -247,9 +249,17 @@ final class SDRToHDRController {
                     cost: inferenceResult.gainMap.data.count
                 )
             case .failure(let error):
+                self.prefetchFailedKeys.insert(keyString)
                 NSLog("[HDRViewer] GMNet prefetch failed: \(error.localizedDescription)")
             }
         }
+    }
+
+    /// 幻灯片切换前检查：这张图的 gain map 是否已经可用（或已经确定无法生成）。
+    /// 不在缓存里、也没有失败记录时返回 false，上层可以短暂延后切换。
+    func hasCachedGainMap(for item: ImageItem, loaded: LoadedImage) -> Bool {
+        let key = Self.cacheKey(for: item, loaded: loaded) as String
+        return cache.object(forKey: key as NSString) != nil || prefetchFailedKeys.contains(key)
     }
 
     /// 内存压力、关闭预取或切目录时作废在途预取；严重压力可顺便释放缓存。
@@ -257,6 +267,7 @@ final class SDRToHDRController {
         prefetchGeneration &+= 1
         prefetchInFlight.removeAll()
         if trimCache {
+            prefetchFailedKeys.removeAll()
             cache.removeAllObjects()
         }
     }

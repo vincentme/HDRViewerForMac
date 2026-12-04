@@ -73,6 +73,16 @@ final class ImageLoader {
         return loaded
     }
 
+    /// 只读探测：返回已缓存的全尺寸或预览图，不取消任务、不改变 LRU。
+    /// 幻灯片用它判断下一张是否已经解码完成。
+    func cachedImage(for item: ImageItem) -> LoadedImage? {
+        assertMainThread()
+        if let loaded = cache.peekImage(for: Self.cacheKey(for: item)) {
+            return loaded
+        }
+        return cache.peekImage(for: Self.previewCacheKey(for: item))
+    }
+
     // MARK: - 用户请求
 
     func load(
@@ -148,9 +158,9 @@ final class ImageLoader {
 
     /// 预解码移动方向上的多张图。`keeping` 是当前正在加载/显示的图，
     /// 即使不在窗口内也不能取消它的在途解码。
-    func prefetch(items: [ImageItem], keeping: ImageItem?) {
+    func prefetch(items: [ImageItem], keeping: ImageItem?, force: Bool = false) {
         assertMainThread()
-        guard PrefetchPreferences.imagePrefetchEnabled,
+        guard force || PrefetchPreferences.imagePrefetchEnabled,
               !MemoryPressureMonitor.shared.shouldPausePrefetch
         else { return }
 

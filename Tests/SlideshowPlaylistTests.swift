@@ -59,6 +59,33 @@ final class SlideshowPlaylistTests: XCTestCase {
         XCTAssertFalse(playlist.seek(to: item("missing")))
     }
 
+    func testPeekAndUpcomingMatchFollowingAdvances() {
+        let items = (0..<5).map { item("\($0)") }
+        var playlist = SlideshowPlaylist(items: items, startingAt: items[3], shuffle: true)
+
+        let upcoming = playlist.upcoming(limit: 4)
+        XCTAssertEqual(upcoming.count, 4)
+        XCTAssertEqual(playlist.current, items[3], "peek / upcoming 不能改变当前项")
+        XCTAssertEqual(playlist.peekNext(), upcoming.first)
+
+        var advanced: [ImageItem] = []
+        for _ in 0..<upcoming.count {
+            advanced.append(playlist.advance()!)
+        }
+        XCTAssertEqual(advanced, upcoming)
+    }
+
+    func testShuffleOrderIsStableAcrossLoop() {
+        let items = (0..<6).map { item("\($0)") }
+        var playlist = SlideshowPlaylist(items: items, startingAt: nil, shuffle: true)
+        let order = playlist.order
+
+        for _ in 0..<(items.count * 2) {
+            playlist.advance()
+        }
+        XCTAssertEqual(playlist.order, order, "随机顺序在本次播放内保持稳定，保证预取命中")
+    }
+
     func testEmptyPlaylistHasNoCurrent() {
         var playlist = SlideshowPlaylist(items: [], startingAt: nil, shuffle: true)
         XCTAssertNil(playlist.current)
