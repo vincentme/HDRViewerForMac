@@ -1545,6 +1545,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 修复 F 键提示音 | 完成 | 本地键盘监听的 `self?.handle(event) ?? event` 把「消费事件」的 nil 当成 self 为空而放行，事件落到目录树触发 NSBeep；改为 guard let self 后直接返回 handle 结果，F/G/E 与方向键 / Return 不再重复派发 |
 | 分组网格顺序与导航 | 完成 | 分组 section 顺序跟随排序方向（拍摄日期升序时旧月份在上），使分组视觉顺序与胶片条 / 单张导航一致；方向键按 section / 行计算，左右可跨 section 首尾，上下跨 section 时按列落到相邻行，目标行较窄时落到最后一个可见项 |
 | SDR→HDR 耗时可视化与优化 | 完成 | 推理按渲染 / 填数 / 预测 / 后处理分段计时，HUD 显示执行、排队和各阶段耗时；缓存命中保留首次结果。输入展开与 gain map 后处理改用 Accelerate/vImage；2048 档实测约 1.4s → 0.6–0.9s，填数 / 后处理降到约 5ms |
+| 沉浸切换图像缩放连续性 | 完成 | fit 构图同时计入顶部工具栏 / 底部胶片条 inset；视图高度变化由渲染器 top inset 补偿，顶部 / 底部 inset 用 CADisplayLink 与侧栏 0.2s 宽度动画同步插值；切到网格时取消未完成动画并复位，新增 fit 顶部 inset 测试 |
 
 ### 15.2 验证记录
 

@@ -119,8 +119,8 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
                 viewSize: viewSize,
                 previousScale: CGSize(width: previousScale.width * zoom, height: previousScale.height * zoom),
                 targetScale: targetScale,
-                previousFitShift: zoomMode == .fit ? bottomInset / 2 : 0,
-                targetFitShift: mode == .fit ? bottomInset / 2 : 0
+                previousFitShift: zoomMode == .fit ? (bottomInset - topInset) / 2 : 0,
+                targetFitShift: mode == .fit ? (bottomInset - topInset) / 2 : 0
             )
         } else {
             panOffset = .zero
@@ -192,7 +192,7 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
             anchor: point,
             viewSize: viewSize,
             factor: applied,
-            fitShiftPoints: zoomMode == .fit ? bottomInset / 2 : 0
+            fitShiftPoints: zoomMode == .fit ? (bottomInset - topInset) / 2 : 0
         )
     }
 

@@ -153,6 +153,7 @@ final class ContentContainerViewController: NSViewController {
         topInsetLink?.invalidate()
         topInsetLink = nil
         topInsetAnimation = nil
+        isAnimatingTopInset = false
 
         if fullBleed {
             // 先把视图顶到窗口顶部，同时用旧的安全区高度作为渲染器 top inset，
@@ -306,6 +307,15 @@ final class ContentContainerViewController: NSViewController {
         if showsGrid {
             // 网格模式下把 Metal 预览整个移出视图树：仅 isHidden 时
             // CAMetalLayer 仍可能留在窗口合成层里，深色外观下会盖住网格。
+            topInsetLink?.invalidate()
+            topInsetLink = nil
+            topInsetAnimation = nil
+            isAnimatingTopInset = false
+            bottomInsetLink?.invalidate()
+            bottomInsetLink = nil
+            bottomInsetAnimation = nil
+            imageViewController.setTopOverlayInset(0)
+            imageViewController.setBottomOverlayInset(overlayInset)
             NSLayoutConstraint.deactivate(imageViewConstraints)
             imageViewController.view.removeFromSuperview()
             gridViewController.setBottomOverlayInset(overlayInset)
@@ -320,6 +330,9 @@ final class ContentContainerViewController: NSViewController {
                 imageViewConstraints = makeImageViewConstraints()
                 NSLayoutConstraint.activate(imageViewConstraints)
             }
+            // 隐藏期间被取消的 inset 动画回到稳定态。
+            imageViewController.setTopOverlayInset(0)
+            imageViewController.setBottomOverlayInset(overlayInset)
             imageViewController.refreshDisplay()
         }
     }
