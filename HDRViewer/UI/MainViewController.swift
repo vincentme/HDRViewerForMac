@@ -1015,8 +1015,7 @@ final class MainViewController: NSViewController {
     }
 
     /// F：一键收起左右侧栏、胶片条和 HUD；再按恢复进入前的状态。
-    /// `completion` 在侧栏动画结束后调用，供窗口层同步工具栏显隐。
-    func toggleZenMode(completion: (() -> Void)? = nil) {
+    func toggleZenMode() {
         guard let sidebar = sidebarSplitItem, let inspector = inspectorSplitItem else { return }
 
         if let restore = zenRestoreState {
@@ -1025,8 +1024,7 @@ final class MainViewController: NSViewController {
                 inspector: inspector,
                 sidebarCollapsed: restore.sidebar,
                 inspectorCollapsed: restore.inspector,
-                restoreFocus: true,
-                completion: completion
+                restoreFocus: true
             )
             contentContainer.setFilmstripHidden(restore.filmstrip, persist: false)
             setHUDVisible(restore.hud, persist: false)
@@ -1044,8 +1042,7 @@ final class MainViewController: NSViewController {
                 inspector: inspector,
                 sidebarCollapsed: false,
                 inspectorCollapsed: false,
-                restoreFocus: true,
-                completion: completion
+                restoreFocus: true
             )
             updateSidebarEdgeHandle()
             updateInspectorEdgeHandle()
@@ -1066,8 +1063,7 @@ final class MainViewController: NSViewController {
             inspector: inspector,
             sidebarCollapsed: true,
             inspectorCollapsed: true,
-            restoreFocus: false,
-            completion: completion
+            restoreFocus: false
         )
         contentContainer.setFilmstripHidden(true, persist: false)
         setHUDVisible(false, persist: false)
@@ -1081,8 +1077,7 @@ final class MainViewController: NSViewController {
         inspector: NSSplitViewItem,
         sidebarCollapsed: Bool,
         inspectorCollapsed: Bool,
-        restoreFocus: Bool,
-        completion: (() -> Void)? = nil
+        restoreFocus: Bool
     ) {
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.2
@@ -1098,7 +1093,6 @@ final class MainViewController: NSViewController {
             if restoreFocus {
                 self.focusNavigationView()
             }
-            completion?()
         }
     }
 
