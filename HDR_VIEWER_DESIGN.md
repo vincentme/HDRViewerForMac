@@ -1544,6 +1544,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 统一排序与单张排序控件 | 完成 | 网格顶部与单张模式胶片条头部共用同一排序键 / 方向；网格把未筛选排序结果同步给胶片条和 ←/→、Home/End；单张模式选拍摄日期时也后台解析日期；网格模式下隐藏胶片条排序控件避免重复 |
 | 修复 F 键提示音 | 完成 | 本地键盘监听的 `self?.handle(event) ?? event` 把「消费事件」的 nil 当成 self 为空而放行，事件落到目录树触发 NSBeep；改为 guard let self 后直接返回 handle 结果，F/G/E 与方向键 / Return 不再重复派发 |
 | 分组网格顺序与导航 | 完成 | 分组 section 顺序跟随排序方向（拍摄日期升序时旧月份在上），使分组视觉顺序与胶片条 / 单张导航一致；方向键按 section / 行计算，左右可跨 section 首尾，上下跨 section 时按列落到相邻行，目标行较窄时落到最后一个可见项 |
+| SDR→HDR 耗时可视化与优化 | 完成 | 推理按渲染 / 填数 / 预测 / 后处理分段计时，HUD 显示执行、排队和各阶段耗时；缓存命中保留首次结果。输入展开与 gain map 后处理改用 Accelerate/vImage；2048 档实测约 1.4s → 0.6–0.9s，填数 / 后处理降到约 5ms |
 
 ### 15.2 验证记录
 
@@ -1842,7 +1843,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 
 - 运行时：Core ML float32 + 固定 2048×2048；`G_realworld`，只增强亮度，不改色相。
 - 渲染：半分辨率单通道 gain map，Metal 中 `rgb *= 2^(gain · Qmax · strength)`；strength 0 严格回退 SDR，1 约 5×。
-- UI/缓存：全局开关默认关闭、跨启动保持；强度 11 档、默认 50%；邻图预取；gain map 内存缓存 32 张 / 512MB；推理等待期间图像顶部显示玻璃胶囊 + 不确定进度环，不依赖 inspector / 工具栏，禅模式与全屏可见。
+- UI/缓存：全局开关默认关闭、跨启动保持；强度 11 档、默认 50%；邻图预取；gain map 内存缓存 32 张 / 512MB；推理等待期间图像顶部显示玻璃胶囊 + 不确定进度环，不依赖 inspector / 工具栏，禅模式与全屏可见。HUD 拆分执行 / 排队 / 渲染 / 填数 / 推理 / 后处理耗时；缓存命中时显示首次耗时。输入展开与 gain map 后处理走 Accelerate/vImage，避免逐像素 Swift 循环。
 - 保存：HDR 16-bit BT.2020 PQ PNG、SDR PNG/JPEG；暂不写 gain map 容器。
 - 未完成：gain map 容器导出、4K/8K 实机性能/色彩验收、小图 1024 模型评估。
 

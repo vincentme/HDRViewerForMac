@@ -1851,15 +1851,33 @@ final class MainViewController: NSViewController {
         )
 
         let percent = Int((sdrToHDR.strength * 100).rounded())
-        let debugInfo: String
+        let metrics = sdrToHDR.lastInferenceMetrics
+        let tier = metrics.map { "GMNet \($0.tier)" } ?? "GMNet"
+        let timingDetails = sdrToHDRTimingDetails(
+            metrics,
+            wallDuration: sdrToHDR.lastInferenceDuration
+        )
+        var debugInfo: String
         switch sdrToHDR.state {
         case .ready:
             if sdrToHDR.lastInferenceWasCacheHit {
-                debugInfo = "SDR→HDR  \(percent)%  ·  \(L10n.t("缓存命中", "cache hit"))"
+                let first = String(
+                    format: "%.2fs",
+                    sdrToHDR.lastInferenceDuration ?? metrics?.totalDuration ?? 0
+                )
+                debugInfo = "SDR→HDR  \(percent)%  ·  \(L10n.t("缓存命中", "cache hit"))  ·  \(L10n.t("首次", "first")) \(first)  ·  \(tier)"
             } else if let duration = sdrToHDR.lastInferenceDuration {
-                debugInfo = String(format: "SDR→HDR  %.2fs  ·  %d%%  ·  GMNet", duration, percent)
+                debugInfo = String(
+                    format: "SDR→HDR  %.2fs  ·  %d%%  ·  %@",
+                    duration,
+                    percent,
+                    tier
+                )
             } else {
-                debugInfo = "SDR→HDR  \(percent)%  ·  \(L10n.t("就绪", "ready"))"
+                debugInfo = "SDR→HDR  \(percent)%  ·  \(L10n.t("就绪", "ready"))  ·  \(tier)"
+            }
+            if !timingDetails.isEmpty {
+                debugInfo += "\n" + timingDetails
             }
         case .processing:
             debugInfo = "SDR→HDR  \(L10n.t("生成中", "processing"))  ·  \(percent)%"
@@ -1872,6 +1890,47 @@ final class MainViewController: NSViewController {
         }
         imageViewController.setSDRToHDRDebugInfo(debugInfo)
         imageViewController.setSDRToHDRProcessing(sdrToHDR.state == .processing)
+    }
+
+    /// HUD 里的推理分阶段耗时；缓存命中时来自缓存中保留的首次结果。
+    private func sdrToHDRTimingDetails(
+        _ metrics: SDRToHDRInferenceMetrics?,
+        wallDuration: TimeInterval?
+    ) -> String {
+        guard let metrics else { return "" }
+        let wall = wallDuration ?? metrics.totalDuration
+        let queue = max(0, wall - metrics.totalDuration)
+        let summary = String(
+            format: L10n.t(
+                "执行 %.3fs  ·  排队 %.3fs  ·  推理 %.3fs",
+                "exec %.3fs  ·  queue %.3fs  ·  predict %.3fs"
+            ),
+            metrics.totalDuration,
+            queue,
+            metrics.predictionDuration
+        )
+        let phases = String(
+            format: L10n.t(
+                "渲染 %.3fs  ·  填数 %.3fs  ·  后处理 %.3fs",
+                "render %.3fs  ·  fill %.3fs  ·  post %.3fs"
+            ),
+            metrics.renderDuration,
+            metrics.fillDuration,
+            metrics.postprocessDuration
+        )
+        let sizes = String(
+            format: L10n.t(
+                "图像 %d×%d → 内容 %d×%d  ·  输入 %d×%d",
+                "image %d×%d → content %d×%d  ·  input %d×%d"
+            ),
+            metrics.imageWidth,
+            metrics.imageHeight,
+            metrics.contentWidth,
+            metrics.contentHeight,
+            metrics.tier,
+            metrics.tier
+        )
+        return summary + "\n" + phases + "\n" + sizes
     }
 
     /// 清空当前图像，并作废在途解码、预览和底图回调。

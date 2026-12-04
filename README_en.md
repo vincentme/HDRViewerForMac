@@ -65,6 +65,8 @@ Supports SDR/HDR still images, animations, RAW, Ultra HDR, ISO 21496-1 gain maps
 - Gain maps are cached in memory (32 images / 512 MB) and are not persisted across launches; neither decoded images nor gain maps are written to disk.
 - Only SDR still images are supported; HDR/RAW/animations use their normal path; grid and filmstrip do not trigger inference.
 - While inference is running, a “Generating SDR→HDR…” progress capsule appears near the top of the image; it does not depend on the inspector or toolbar and stays visible in Zen mode and full screen.
+- HUD debug info breaks down exec / queue / render / fill / predict / post time; cache hits keep the original inference timing.
+- Input expansion and gain-map post-processing use Accelerate/vImage; the 2048 tier measures about 0.6–0.9s total on an M2 Max, varying with load and thermal state.
 
 ### UI and helpers
 

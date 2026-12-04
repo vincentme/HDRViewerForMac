@@ -35,16 +35,27 @@ final class SDRToHDRController {
     private var enabled = ViewPreferences.sdrToHDREnabled
     private(set) var strength = ViewPreferences.sdrToHDRStrength
     private(set) var state: SDRToHDRState = .idle
-    /// 当前图片最近一次 GMNet 推理耗时；缓存命中为 0。
+    /// 当前图片最近一次 GMNet 端到端耗时（含排队）；缓存命中时为首次耗时。
     private(set) var lastInferenceDuration: TimeInterval?
     private(set) var lastInferenceWasCacheHit = false
+    private(set) var lastInferenceMetrics: SDRToHDRInferenceMetrics?
     private var prefetchInFlight: Set<String> = []
     private var prefetchGeneration: UInt64 = 0
 
     private final class GainMapBox {
         let gainMap: SDRToHDRGainMap
-        init(_ gainMap: SDRToHDRGainMap) {
+        let metrics: SDRToHDRInferenceMetrics
+        /// 首次推理从入队到主线程回调的端到端时间。
+        let wallDuration: TimeInterval
+
+        init(
+            gainMap: SDRToHDRGainMap,
+            metrics: SDRToHDRInferenceMetrics,
+            wallDuration: TimeInterval
+        ) {
             self.gainMap = gainMap
+            self.metrics = metrics
+            self.wallDuration = wallDuration
         }
     }
 
@@ -69,6 +80,7 @@ final class SDRToHDRController {
         if currentItem?.isSameFile(as: item) != true {
             lastInferenceDuration = nil
             lastInferenceWasCacheHit = false
+            lastInferenceMetrics = nil
         }
         // 同一张图从代理升级到全尺寸时不需要重跑网络；已有的 gain map 仍适用。
         if enabled,
@@ -83,6 +95,7 @@ final class SDRToHDRController {
 
         guard Self.supports(loaded), inference.isAvailable else {
             // 保留用户开关，但当前图片不能生成。
+            lastInferenceMetrics = nil
             state = .unavailable
             onClear?()
             onStateChange?(state)
@@ -90,6 +103,7 @@ final class SDRToHDRController {
         }
 
         guard enabled else {
+            lastInferenceMetrics = nil
             state = .idle
             onClear?()
             onStateChange?(state)
@@ -99,8 +113,9 @@ final class SDRToHDRController {
         let key = Self.cacheKey(for: item, loaded: loaded)
         if let cached = cache.object(forKey: key) {
             NSLog("[HDRViewer] GMNet cache hit \(item.displayPath)")
-            lastInferenceDuration = 0
+            lastInferenceDuration = cached.wallDuration
             lastInferenceWasCacheHit = true
+            lastInferenceMetrics = cached.metrics
             state = .ready
             onGainMap?(cached.gainMap)
             onStateChange?(state)
@@ -110,6 +125,7 @@ final class SDRToHDRController {
 
         lastInferenceDuration = nil
         lastInferenceWasCacheHit = false
+        lastInferenceMetrics = nil
         state = .processing
         onClear?()
         onStateChange?(state)
@@ -122,11 +138,16 @@ final class SDRToHDRController {
             guard let self else { return }
             let elapsed = CFAbsoluteTimeGetCurrent() - startedAt
             switch result {
-            case .success(let gainMap):
+            case .success(let inferenceResult):
+                let gainMap = inferenceResult.gainMap
                 // 即使用户已经切走，结果仍然是这张图的合法 gain map；
                 // 写缓存后返回时直接命中，避免 HDR 效果消失。
                 self.cache.setObject(
-                    GainMapBox(gainMap),
+                    GainMapBox(
+                        gainMap: gainMap,
+                        metrics: inferenceResult.metrics,
+                        wallDuration: elapsed
+                    ),
                     forKey: key,
                     cost: gainMap.data.count
                 )
@@ -135,6 +156,7 @@ final class SDRToHDRController {
                     return
                 }
                 self.lastInferenceDuration = elapsed
+                self.lastInferenceMetrics = inferenceResult.metrics
                 self.state = .ready
                 self.onGainMap?(gainMap)
                 self.onStateChange?(self.state)
@@ -144,6 +166,7 @@ final class SDRToHDRController {
                     return
                 }
                 self.lastInferenceDuration = elapsed
+                self.lastInferenceMetrics = nil
                 let message = error.localizedDescription
                 self.state = .failed(message)
                 NSLog("[HDRViewer] GMNet failed: \(message)")
@@ -166,6 +189,7 @@ final class SDRToHDRController {
             cancelPrefetch()
             lastInferenceDuration = nil
             lastInferenceWasCacheHit = false
+            lastInferenceMetrics = nil
             state = Self.supports(currentLoaded) && inference.isAvailable ? .idle : .unavailable
             onClear?()
             onStateChange?(state)
@@ -195,6 +219,7 @@ final class SDRToHDRController {
         }
         prefetchInFlight.insert(keyString)
         let prefetchToken = prefetchGeneration
+        let startedAt = CFAbsoluteTimeGetCurrent()
 
         inference.infer(
             image: loaded.image,
@@ -202,6 +227,7 @@ final class SDRToHDRController {
             priority: .prefetch
         ) { [weak self] result in
             guard let self, self.prefetchGeneration == prefetchToken else { return }
+            let elapsed = CFAbsoluteTimeGetCurrent() - startedAt
             self.prefetchInFlight.remove(keyString)
             guard self.enabled,
                   PrefetchPreferences.sdrToHDRPrefetchEnabled,
@@ -209,11 +235,15 @@ final class SDRToHDRController {
             else { return }
 
             switch result {
-            case .success(let gainMap):
+            case .success(let inferenceResult):
                 self.cache.setObject(
-                    GainMapBox(gainMap),
+                    GainMapBox(
+                        gainMap: inferenceResult.gainMap,
+                        metrics: inferenceResult.metrics,
+                        wallDuration: elapsed
+                    ),
                     forKey: key,
-                    cost: gainMap.data.count
+                    cost: inferenceResult.gainMap.data.count
                 )
             case .failure(let error):
                 NSLog("[HDRViewer] GMNet prefetch failed: \(error.localizedDescription)")
@@ -237,6 +267,7 @@ final class SDRToHDRController {
         currentLoaded = nil
         lastInferenceDuration = nil
         lastInferenceWasCacheHit = false
+        lastInferenceMetrics = nil
         state = .idle
         onClear?()
         onStateChange?(state)

@@ -2,6 +2,7 @@ import Foundation
 import CoreImage
 import CoreGraphics
 import CoreML
+import Accelerate
 
 enum SDRToHDRInferenceError: LocalizedError {
     case modelUnavailable
@@ -26,6 +27,30 @@ struct SDRToHDRGainMap {
     /// Row-major Float16，top-down。
     let data: Data
     let qmax: Float
+}
+
+/// 一次 GMNet 推理的分阶段耗时；缓存命中时随 gain map 一起返回首次结果。
+struct SDRToHDRInferenceMetrics {
+    let tier: Int
+    let imageWidth: Int
+    let imageHeight: Int
+    let contentWidth: Int
+    let contentHeight: Int
+    /// CI 渲染出模型 content / condition 输入。
+    let renderDuration: TimeInterval
+    /// 把 CGImage 展开成 MLMultiArray。
+    let fillDuration: TimeInterval
+    /// Core ML prediction。
+    let predictionDuration: TimeInterval
+    /// 输出 gain map 转 Float16 并裁回内容尺寸。
+    let postprocessDuration: TimeInterval
+    /// 从推理线程开始到结果准备好；不含排队和主线程回调。
+    let totalDuration: TimeInterval
+}
+
+struct SDRToHDRInferenceResult {
+    let gainMap: SDRToHDRGainMap
+    let metrics: SDRToHDRInferenceMetrics
 }
 
 /// GMNet 的 Core ML 封装。
@@ -116,7 +141,7 @@ final class SDRToHDRInference {
         image: CIImage,
         orientation: CGImagePropertyOrientation,
         priority: Priority = .user,
-        completion: @escaping (Result<SDRToHDRGainMap, Error>) -> Void
+        completion: @escaping (Result<SDRToHDRInferenceResult, Error>) -> Void
     ) {
         let dimension = dimension(for: image.extent)
         guard let model = model(for: dimension) else {
@@ -151,7 +176,8 @@ final class SDRToHDRInference {
         image: CIImage,
         orientation: CGImagePropertyOrientation,
         ciContext: CIContext
-    ) throws -> SDRToHDRGainMap {
+    ) throws -> SDRToHDRInferenceResult {
+        let startedAt = CFAbsoluteTimeGetCurrent()
         // 与 ImageRenderer 的纹理方向保持一致：先应用 EXIF 方向，再把 extent 归零。
         let oriented = image.oriented(forExifOrientation: Int32(orientation.rawValue))
         let extent = oriented.extent
@@ -167,10 +193,12 @@ final class SDRToHDRInference {
         let contentWidth = max(4, Int((extent.width * scale).rounded()))
         let contentHeight = max(4, Int((extent.height * scale).rounded()))
 
-        guard let contentImage = makeCGImage(
-            from: normalized.transformed(by: CGAffineTransform(scaleX: CGFloat(scale), y: CGFloat(scale))),
-            width: contentWidth,
-            height: contentHeight,
+        let renderStart = CFAbsoluteTimeGetCurrent()
+        guard let contentImage = makePaddedContentImage(
+            from: normalized,
+            scale: scale,
+            contentHeight: contentHeight,
+            dimension: dimension,
             context: ciContext
         ), let conditionImage = makeCGImage(
             from: normalized.transformed(by: CGAffineTransform(
@@ -183,35 +211,68 @@ final class SDRToHDRInference {
         ) else {
             throw SDRToHDRInferenceError.invalidImage
         }
+        let renderDuration = CFAbsoluteTimeGetCurrent() - renderStart
 
+        let fillStart = CFAbsoluteTimeGetCurrent()
         let input = try makeInput(
             contentImage: contentImage,
-            contentWidth: contentWidth,
-            contentHeight: contentHeight,
             conditionImage: conditionImage,
-            conditionSize: conditionDimension,
             dimension: dimension
         )
+        let fillDuration = CFAbsoluteTimeGetCurrent() - fillStart
+
         let featureProvider = try MLDictionaryFeatureProvider(dictionary: [
             "sdr_half": MLFeatureValue(multiArray: input.sdr),
             "cond": MLFeatureValue(multiArray: input.cond)
         ])
+        let predictionStart = CFAbsoluteTimeGetCurrent()
         let prediction = try model.prediction(from: featureProvider)
+        let predictionDuration = CFAbsoluteTimeGetCurrent() - predictionStart
         guard let gain = prediction.featureValue(for: "gain")?.multiArrayValue else {
             throw SDRToHDRInferenceError.invalidOutput
         }
 
+        let postprocessStart = CFAbsoluteTimeGetCurrent()
         let values = try makeGainData(
             gain,
             contentWidth: contentWidth,
             contentHeight: contentHeight
         )
-        NSLog("[HDRViewer] GMNet gain \(contentWidth)x\(contentHeight) tier=\(dimension) qmax=\(qmax)")
-        return SDRToHDRGainMap(
-            width: contentWidth,
-            height: contentHeight,
-            data: values,
-            qmax: qmax
+        let postprocessDuration = CFAbsoluteTimeGetCurrent() - postprocessStart
+        let totalDuration = CFAbsoluteTimeGetCurrent() - startedAt
+
+        let metrics = SDRToHDRInferenceMetrics(
+            tier: dimension,
+            imageWidth: Int(extent.width.rounded()),
+            imageHeight: Int(extent.height.rounded()),
+            contentWidth: contentWidth,
+            contentHeight: contentHeight,
+            renderDuration: renderDuration,
+            fillDuration: fillDuration,
+            predictionDuration: predictionDuration,
+            postprocessDuration: postprocessDuration,
+            totalDuration: totalDuration
+        )
+        NSLog(
+            "[HDRViewer] GMNet gain %dx%d tier=%d qmax=%f total=%.3fs render=%.3fs fill=%.3fs predict=%.3fs post=%.3fs",
+            contentWidth,
+            contentHeight,
+            dimension,
+            qmax,
+            totalDuration,
+            renderDuration,
+            fillDuration,
+            predictionDuration,
+            postprocessDuration
+        )
+        return SDRToHDRInferenceResult(
+            gainMap: SDRToHDRGainMap(
+                width: contentWidth,
+                height: contentHeight,
+                data: values,
+                qmax: qmax
+            ),
+            metrics: metrics
         )
     }
 
@@ -225,7 +286,36 @@ final class SDRToHDRInference {
         return context.createCGImage(
             image,
             from: bounds,
-            format: .RGBA8,
+            format: .ARGB8,
+            colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!
+        )
+    }
+
+    /// 把按比例缩放后的内容放到输入左上角、其余区域边缘复制，
+    /// 直接渲染成模型输入的方形 ARGB8 图，避免 CPU 逐像素补边。
+    private static func makePaddedContentImage(
+        from normalized: CIImage,
+        scale: Double,
+        contentHeight: Int,
+        dimension: Int,
+        context: CIContext
+    ) -> CGImage? {
+        let scaled = normalized.transformed(by: CGAffineTransform(
+            scaleX: CGFloat(scale),
+            y: CGFloat(scale)
+        ))
+        // CI 坐标原点在左下；向上平移让内容贴住输入顶部。
+        let placed = scaled.transformed(by: CGAffineTransform(
+            translationX: 0,
+            y: CGFloat(dimension - contentHeight)
+        ))
+        let square = placed
+            .clampedToExtent()
+            .cropped(to: CGRect(x: 0, y: 0, width: dimension, height: dimension))
+        return context.createCGImage(
+            square,
+            from: square.extent,
+            format: .ARGB8,
             colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!
         )
     }
@@ -237,10 +327,7 @@ final class SDRToHDRInference {
 
     private static func makeInput(
         contentImage: CGImage,
-        contentWidth: Int,
-        contentHeight: Int,
         conditionImage: CGImage,
-        conditionSize: Int,
         dimension: Int
     ) throws -> ModelInput {
         let sdr = try MLMultiArray(
@@ -248,61 +335,97 @@ final class SDRToHDRInference {
             dataType: .float32
         )
         let cond = try MLMultiArray(
-            shape: [1, 3, conditionSize, conditionSize].map(NSNumber.init(value:)),
+            shape: [1, 3, conditionDimension, conditionDimension].map(NSNumber.init(value:)),
             dataType: .float32
         )
 
-        try fill(
-            sdr,
-            from: contentImage,
-            contentWidth: contentWidth,
-            contentHeight: contentHeight,
-            targetWidth: dimension,
-            targetHeight: dimension
-        )
+        try fill(sdr, from: contentImage, width: dimension, height: dimension)
         try fill(
             cond,
             from: conditionImage,
-            contentWidth: conditionSize,
-            contentHeight: conditionSize,
-            targetWidth: conditionSize,
-            targetHeight: conditionSize
+            width: conditionDimension,
+            height: conditionDimension
         )
         return ModelInput(sdr: sdr, cond: cond)
     }
 
+    /// ARGB8888 → 三个 planar float 通道；比逐像素 Swift 循环快一个数量级。
     private static func fill(
         _ array: MLMultiArray,
         from image: CGImage,
-        contentWidth: Int,
-        contentHeight: Int,
-        targetWidth: Int,
-        targetHeight: Int
+        width: Int,
+        height: Int
     ) throws {
         guard let data = image.dataProvider?.data,
-              let bytes = CFDataGetBytePtr(data)
+              let bytes = CFDataGetBytePtr(data),
+              image.bitsPerPixel == 32,
+              image.bytesPerRow >= width * 4,
+              CFDataGetLength(data) >= image.bytesPerRow * height
         else {
             throw SDRToHDRInferenceError.invalidImage
         }
-        let bytesPerRow = image.bytesPerRow
-        guard image.bitsPerPixel >= 24, CFDataGetLength(data) >= bytesPerRow * contentHeight else {
+
+        let strides = array.strides.map(\.intValue)
+        guard strides.count >= 3,
+              strides[1] >= width * height,
+              strides[2] >= width
+        else {
             throw SDRToHDRInferenceError.invalidImage
         }
-        let bytesPerPixel = max(3, image.bitsPerPixel / 8)
-        let planeSize = targetWidth * targetHeight
-        let base = array.dataPointer.bindMemory(to: Float.self, capacity: planeSize * 3)
+        let planeStride = strides[1]
+        let rowStride = strides[2]
+        let base = array.dataPointer.bindMemory(to: Float.self, capacity: planeStride * 3)
+        let alpha = UnsafeMutablePointer<Float>.allocate(capacity: width * height)
+        defer { alpha.deallocate() }
 
-        for y in 0..<targetHeight {
-            let sourceY = min(y, contentHeight - 1)
-            let row = bytes.advanced(by: sourceY * bytesPerRow)
-            for x in 0..<targetWidth {
-                let sourceX = min(x, contentWidth - 1)
-                let pixel = row.advanced(by: sourceX * bytesPerPixel)
-                let index = y * targetWidth + x
-                base[index] = Float(pixel[0]) / 255.0
-                base[planeSize + index] = Float(pixel[1]) / 255.0
-                base[planeSize * 2 + index] = Float(pixel[2]) / 255.0
+        var source = vImage_Buffer(
+            data: UnsafeMutableRawPointer(mutating: bytes),
+            height: vImagePixelCount(height),
+            width: vImagePixelCount(width),
+            rowBytes: image.bytesPerRow
+        )
+        var alphaPlane = vImage_Buffer(
+            data: alpha,
+            height: vImagePixelCount(height),
+            width: vImagePixelCount(width),
+            rowBytes: width * MemoryLayout<Float>.stride
+        )
+        var red = vImage_Buffer(
+            data: base,
+            height: vImagePixelCount(height),
+            width: vImagePixelCount(width),
+            rowBytes: rowStride * MemoryLayout<Float>.stride
+        )
+        var green = vImage_Buffer(
+            data: base.advanced(by: planeStride),
+            height: vImagePixelCount(height),
+            width: vImagePixelCount(width),
+            rowBytes: rowStride * MemoryLayout<Float>.stride
+        )
+        var blue = vImage_Buffer(
+            data: base.advanced(by: planeStride * 2),
+            height: vImagePixelCount(height),
+            width: vImagePixelCount(width),
+            rowBytes: rowStride * MemoryLayout<Float>.stride
+        )
+        let maxFloat: [Float] = [1, 1, 1, 1]
+        let minFloat: [Float] = [0, 0, 0, 0]
+        let error = maxFloat.withUnsafeBufferPointer { maxPointer in
+            minFloat.withUnsafeBufferPointer { minPointer in
+                vImageConvert_ARGB8888toPlanarF(
+                    &source,
+                    &alphaPlane,
+                    &red,
+                    &green,
+                    &blue,
+                    maxPointer.baseAddress,
+                    minPointer.baseAddress,
+                    vImage_Flags(kvImageNoFlags)
+                )
             }
+        }
+        guard error == kvImageNoError else {
+            throw SDRToHDRInferenceError.invalidImage
         }
     }
 
@@ -322,16 +445,73 @@ final class SDRToHDRInference {
         }
         let planeWidth = shape[3]
         let planeHeight = shape[2]
-        let values: [Float]
+
         if gain.dataType == .float32 {
-            let pointer = gain.dataPointer.bindMemory(to: Float.self, capacity: planeWidth * planeHeight)
-            values = Array(UnsafeBufferPointer(start: pointer, count: planeWidth * planeHeight))
-        } else {
-            values = (0..<(planeWidth * planeHeight)).map {
-                Float(truncating: gain[$0])
+            let strides = gain.strides.map(\.intValue)
+            guard strides.count >= 3, strides[2] >= contentWidth else {
+                throw SDRToHDRInferenceError.invalidOutput
+            }
+            let rowStride = strides[2]
+            var source = vImage_Buffer(
+                data: gain.dataPointer,
+                height: vImagePixelCount(contentHeight),
+                width: vImagePixelCount(contentWidth),
+                rowBytes: rowStride * MemoryLayout<Float>.stride
+            )
+            var clamped = [Float](repeating: 0, count: contentWidth * contentHeight)
+            let clipError = clamped.withUnsafeMutableBytes { raw -> vImage_Error in
+                var destination = vImage_Buffer(
+                    data: raw.baseAddress,
+                    height: vImagePixelCount(contentHeight),
+                    width: vImagePixelCount(contentWidth),
+                    rowBytes: contentWidth * MemoryLayout<Float>.stride
+                )
+                return vImageClip_PlanarF(
+                    &source,
+                    &destination,
+                    1.0,
+                    0.0,
+                    vImage_Flags(kvImageNoFlags)
+                )
+            }
+            guard clipError == kvImageNoError else {
+                throw SDRToHDRInferenceError.invalidOutput
+            }
+
+            var result = [UInt16](repeating: 0, count: contentWidth * contentHeight)
+            let convertError = result.withUnsafeMutableBytes { resultRaw in
+                clamped.withUnsafeBytes { clampedRaw -> vImage_Error in
+                    var clampedSource = vImage_Buffer(
+                        data: UnsafeMutableRawPointer(mutating: clampedRaw.baseAddress),
+                        height: vImagePixelCount(contentHeight),
+                        width: vImagePixelCount(contentWidth),
+                        rowBytes: contentWidth * MemoryLayout<Float>.stride
+                    )
+                    var destination = vImage_Buffer(
+                        data: resultRaw.baseAddress,
+                        height: vImagePixelCount(contentHeight),
+                        width: vImagePixelCount(contentWidth),
+                        rowBytes: contentWidth * MemoryLayout<UInt16>.stride
+                    )
+                    return vImageConvert_PlanarFtoPlanar16F(
+                        &clampedSource,
+                        &destination,
+                        vImage_Flags(kvImageNoFlags)
+                    )
+                }
+            }
+            guard convertError == kvImageNoError else {
+                throw SDRToHDRInferenceError.invalidOutput
+            }
+            return result.withUnsafeBufferPointer { buffer in
+                Data(buffer: buffer)
             }
         }
 
+        // 非 float32 输出（当前模型不会走到）保持逐元素回退。
+        let values = (0..<(planeWidth * planeHeight)).map {
+            Float(truncating: gain[$0])
+        }
         var result = [UInt16](repeating: 0, count: contentWidth * contentHeight)
         for y in 0..<contentHeight {
             for x in 0..<contentWidth {
