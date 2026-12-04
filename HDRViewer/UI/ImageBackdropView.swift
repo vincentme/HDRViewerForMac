@@ -51,21 +51,36 @@ final class ImageBackdropView: NSView {
         dimView.layer?.backgroundColor = Theme.backdropDim.cgColor
     }
 
-    func setImage(_ image: NSImage?) {
+    func setImage(
+        _ image: NSImage?,
+        rotationQuarterTurns: Int = 0,
+        animated: Bool = true
+    ) {
         guard let image else {
             imageLayerView.layer?.contents = nil
             return
         }
-        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+        let displayImage = rotationQuarterTurns.normalizedQuarterTurns == 0
+            ? image
+            : image.rotatedByQuarterTurns(rotationQuarterTurns)
+        guard let cgImage = displayImage.cgImage(
+            forProposedRect: nil,
+            context: nil,
+            hints: nil
+        ) else {
             return
         }
         // 模糊失败时退回原图，至少侧栏/检查器还能采样到颜色。
         let contents = blurredCGImage(from: cgImage) ?? cgImage
 
-        let transition = CATransition()
-        transition.type = .fade
-        transition.duration = 0.28
-        imageLayerView.layer?.add(transition, forKey: "backdrop")
+        if animated {
+            let transition = CATransition()
+            transition.type = .fade
+            transition.duration = 0.28
+            imageLayerView.layer?.add(transition, forKey: "backdrop")
+        } else {
+            imageLayerView.layer?.removeAnimation(forKey: "backdrop")
+        }
         imageLayerView.layer?.contents = contents
     }
 

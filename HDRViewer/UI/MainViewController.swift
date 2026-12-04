@@ -995,6 +995,7 @@ final class MainViewController: NSViewController {
         adjustmentStore.setRotation(next, for: item)
         if currentImage?.isSameFile(as: item) == true {
             imageViewController.setRotationQuarterTurns(next, resetView: true)
+            updateBackdrop(for: item, animated: false)
         }
         filmstripViewController.reloadThumbnail(for: item)
         gridViewController.reloadThumbnail(for: item)
@@ -1903,7 +1904,7 @@ final class MainViewController: NSViewController {
     }
 
     /// 换图时刷新窗口底图；先到的主线程回调用 token 丢掉过期结果。
-    private func updateBackdrop(for item: ImageItem?) {
+    private func updateBackdrop(for item: ImageItem?, animated: Bool = true) {
         backdropToken &+= 1
         let token = backdropToken
         guard let item else {
@@ -1912,7 +1913,11 @@ final class MainViewController: NSViewController {
         }
         thumbnailProvider.thumbnail(for: item, maxPixelSize: 320) { [weak self] image in
             guard let self, self.backdropToken == token else { return }
-            self.backdropView.setImage(image)
+            self.backdropView.setImage(
+                image,
+                rotationQuarterTurns: self.adjustmentStore.rotation(for: item),
+                animated: animated
+            )
         }
     }
 
