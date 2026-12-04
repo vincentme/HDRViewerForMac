@@ -251,7 +251,7 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
         let ciContext = self.toneMap.ciContext
         let colorSpace = self.toneMap.colorSpace
 
-        uploadQueue.async {
+        uploadQueue.async { [weak self] in
             guard !task.isCancelled else { return }
             guard let prepared = Self.prepareUpload(image: image, orientation: orientation) else {
                 return
@@ -292,7 +292,7 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
             }
             guard !task.isCancelled else { return }
 
-            DispatchQueue.main.async { [weak self] in
+            DispatchQueue.main.async {
                 guard let self, self.uploadTask === task, !task.isCancelled else { return }
                 self.texture = texture
                 self.imageSize = prepared.size
