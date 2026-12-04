@@ -153,7 +153,7 @@ extension MainWindowController: NSToolbarDelegate {
         case .slideshow:
             let item = symbolItem(
                 itemIdentifier, symbol: "play.rectangle",
-                label: L10n.t("幻灯片播放", "Start Slideshow"),
+                label: L10n.t("幻灯片播放…", "Start Slideshow…"),
                 action: #selector(toggleSlideshow(_:))
             )
             slideshowToolbarItem = item

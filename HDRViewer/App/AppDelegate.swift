@@ -453,7 +453,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         nextFrameItem.target = openFolderTarget
 
         let slideshowItem = NSMenuItem(
-            title: L10n.t("幻灯片播放（P）", "Slideshow (P)"),
+            title: L10n.t("幻灯片播放…（P）", "Slideshow… (P)"),
             action: #selector(MainWindowController.toggleSlideshow(_:)),
             keyEquivalent: ""
         )

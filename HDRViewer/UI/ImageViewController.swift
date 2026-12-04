@@ -10,6 +10,7 @@ final class ImageViewController: NSViewController {
     private let previewView = NSImageView()
     private let hud = MetadataHUDView()
     private let playbackBar = PlaybackBarView()
+    private let slideshowBar = SlideshowBarView()
     private let sdrToHDRProgress = SDRToHDRProgressView()
     private let messageLabel = EmptyStateView(
         font: .systemFont(ofSize: 13),
@@ -65,6 +66,10 @@ final class ImageViewController: NSViewController {
     }
 
     var onContextMenu: ((NSEvent) -> NSMenu?)?
+    var onSlideshowPrevious: (() -> Void)?
+    var onSlideshowNext: (() -> Void)?
+    var onSlideshowTogglePause: (() -> Void)?
+    var onSlideshowStop: (() -> Void)?
     var hasSDRToHDRGainMap: Bool { sdrToHDRGainMap != nil }
     var isHDRSource: Bool { max(lastMetadata?.contentHeadroom ?? 1, 1) > 1.01 }
 
@@ -125,14 +130,20 @@ final class ImageViewController: NSViewController {
     private var hudBottomConstraint: NSLayoutConstraint?
     /// 胶片条悬浮时，播放条与 HUD 要让出的底部空间。
     private var playbackBarBottomConstraint: NSLayoutConstraint?
+    private var slideshowBarBottomConstraint: NSLayoutConstraint?
     private var bottomOverlayInset: CGFloat = 0
     private var topOverlayInset: CGFloat = 0
     private var transitionLink: CADisplayLink?
+    private var isSlideshowBarActive = false
+    private var slideshowBarPaused = false
+    private var slideshowHideTimer: Timer?
+    private var slideshowBarVisibilityToken = 0
 
     override func loadView() {
         let root = CanvasRootView()
         root.onAppearanceChange = { [weak self] in self?.handleAppearanceChange() }
         root.onContextMenu = { [weak self] event in self?.onContextMenu?(event) }
+        root.onMouseMoved = { [weak self] in self?.handleMouseMoved() }
         view = root
         view.wantsLayer = true
         applyBackground(ViewPreferences.background)
@@ -164,6 +175,15 @@ final class ImageViewController: NSViewController {
             self?.seekToFrame(index)
         }
         view.addSubview(playbackBar)
+
+        slideshowBar.translatesAutoresizingMaskIntoConstraints = false
+        slideshowBar.isHidden = true
+        slideshowBar.alphaValue = 0
+        slideshowBar.onPrevious = { [weak self] in self?.onSlideshowPrevious?() }
+        slideshowBar.onTogglePause = { [weak self] in self?.onSlideshowTogglePause?() }
+        slideshowBar.onNext = { [weak self] in self?.onSlideshowNext?() }
+        slideshowBar.onStop = { [weak self] in self?.onSlideshowStop?() }
+        view.addSubview(slideshowBar)
 
         sdrToHDRProgress.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(sdrToHDRProgress)
@@ -199,6 +219,9 @@ final class ImageViewController: NSViewController {
             playbackBar.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             playbackBar.widthAnchor.constraint(equalToConstant: 420),
 
+            slideshowBar.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            slideshowBar.widthAnchor.constraint(equalToConstant: 300),
+
             sdrToHDRProgress.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             sdrToHDRProgress.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
             sdrToHDRProgress.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 16),
@@ -215,6 +238,10 @@ final class ImageViewController: NSViewController {
         let playbackBottom = playbackBar.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16)
         playbackBottom.isActive = true
         playbackBarBottomConstraint = playbackBottom
+
+        let slideshowBottom = slideshowBar.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16)
+        slideshowBottom.isActive = true
+        slideshowBarBottomConstraint = slideshowBottom
 
         let hudBottom = hud.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16)
         hudBottom.isActive = true
@@ -240,11 +267,116 @@ final class ImageViewController: NSViewController {
     var currentBottomOverlayInset: CGFloat { bottomOverlayInset }
     var currentTopOverlayInset: CGFloat { topOverlayInset }
 
+    /// 幻灯片开始 / 停止时控制底部悬浮条；播放中鼠标移动会重新唤出。
+    func setSlideshowActive(_ active: Bool) {
+        guard isSlideshowBarActive != active else { return }
+        isSlideshowBarActive = active
+        if active {
+            stopPlayback()
+            setPlaybackBarVisible(false)
+            updateBottomInsets()
+            showSlideshowBar()
+        } else {
+            slideshowBarPaused = false
+            hideSlideshowBar(immediately: true)
+            updateBottomInsets()
+        }
+    }
+
+    func updateSlideshowBar(index: Int, count: Int, isPaused: Bool) {
+        slideshowBar.update(index: index, count: count, isPaused: isPaused)
+        slideshowBarPaused = isPaused
+        guard isSlideshowBarActive else { return }
+        if isPaused {
+            showSlideshowBar(autoHide: false)
+        } else if !slideshowBar.isHidden {
+            scheduleSlideshowAutoHide()
+        }
+    }
+
+    private func showSlideshowBar(autoHide: Bool = true) {
+        guard isSlideshowBarActive else { return }
+        slideshowBarVisibilityToken &+= 1
+        slideshowHideTimer?.invalidate()
+        slideshowHideTimer = nil
+        slideshowBar.isHidden = false
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.15
+            context.allowsImplicitAnimation = true
+            slideshowBar.animator().alphaValue = 1
+        }
+        if autoHide, !slideshowBarPaused {
+            scheduleSlideshowAutoHide()
+        }
+    }
+
+    private func hideSlideshowBar(immediately: Bool) {
+        slideshowHideTimer?.invalidate()
+        slideshowHideTimer = nil
+        slideshowBarVisibilityToken &+= 1
+        let token = slideshowBarVisibilityToken
+        guard !slideshowBar.isHidden else { return }
+
+        guard !immediately else {
+            slideshowBar.alphaValue = 0
+            slideshowBar.isHidden = true
+            updateBottomInsets()
+            return
+        }
+
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.15
+            context.allowsImplicitAnimation = true
+            slideshowBar.animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            guard let self, self.slideshowBarVisibilityToken == token else { return }
+            self.slideshowBar.isHidden = true
+            self.updateBottomInsets()
+        }
+    }
+
+    private func scheduleSlideshowAutoHide() {
+        slideshowHideTimer?.invalidate()
+        slideshowHideTimer = nil
+        guard isSlideshowBarActive, !slideshowBarPaused else { return }
+        let timer = Timer(timeInterval: 3, repeats: false) { [weak self] _ in
+            self?.autoHideSlideshowBarIfNeeded()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        slideshowHideTimer = timer
+    }
+
+    private func autoHideSlideshowBarIfNeeded() {
+        guard isSlideshowBarActive, !slideshowBarPaused else { return }
+        if isMouseInsideSlideshowBar() {
+            scheduleSlideshowAutoHide()
+            return
+        }
+        hideSlideshowBar(immediately: false)
+    }
+
+    private func isMouseInsideSlideshowBar() -> Bool {
+        guard let window = view.window, !slideshowBar.isHidden else { return false }
+        let point = slideshowBar.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        return slideshowBar.bounds.contains(point)
+    }
+
+    private func handleMouseMoved() {
+        guard isSlideshowBarActive else { return }
+        if slideshowBar.isHidden || slideshowBar.alphaValue < 0.99 {
+            showSlideshowBar()
+        } else if !slideshowBarPaused {
+            scheduleSlideshowAutoHide()
+        }
+    }
+
     /// 播放条出现时 HUD 再抬高一档；两者都叠加胶片条的悬浮高度。
     private func updateBottomInsets() {
-        let hudBase: CGFloat = playbackBar.isHidden ? 16 : 60
+        let hasBottomBar = isSlideshowBarActive || !playbackBar.isHidden
+        let hudBase: CGFloat = hasBottomBar ? 60 : 16
         hudBottomConstraint?.constant = -(hudBase + bottomOverlayInset)
         playbackBarBottomConstraint?.constant = -(16 + bottomOverlayInset)
+        slideshowBarBottomConstraint?.constant = -(16 + bottomOverlayInset)
     }
 
     override func viewDidLoad() {
@@ -311,11 +443,13 @@ final class ImageViewController: NSViewController {
     deinit {
         brightnessTimer?.invalidate()
         transitionLink?.invalidate()
+        slideshowHideTimer?.invalidate()
         observerTokens.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
     override func viewDidAppear() {
         super.viewDidAppear()
+        view.window?.acceptsMouseMovedEvents = true
         updateHeadroom()
         startBrightnessTimer()
     }
@@ -323,6 +457,8 @@ final class ImageViewController: NSViewController {
     override func viewWillDisappear() {
         super.viewWillDisappear()
         stopTransitionDisplayLink()
+        slideshowHideTimer?.invalidate()
+        slideshowHideTimer = nil
         brightnessTimer?.invalidate()
         brightnessTimer = nil
     }
@@ -722,7 +858,7 @@ final class ImageViewController: NSViewController {
     }
 
     private func setPlaybackBarVisible(_ visible: Bool) {
-        playbackBar.isHidden = !visible
+        playbackBar.isHidden = !visible || isSlideshowBarActive
         updateBottomInsets()
     }
 
@@ -991,6 +1127,33 @@ final class ImageViewController: NSViewController {
 private final class CanvasRootView: NSView {
     var onAppearanceChange: (() -> Void)?
     var onContextMenu: ((NSEvent) -> NSMenu?)?
+    var onMouseMoved: (() -> Void)?
+    private var mouseTrackingArea: NSTrackingArea?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.acceptsMouseMovedEvents = true
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let mouseTrackingArea {
+            removeTrackingArea(mouseTrackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        mouseTrackingArea = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        onMouseMoved?()
+    }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()

@@ -327,6 +327,18 @@ final class MainViewController: NSViewController {
             guard let self, let item = self.currentImage else { return nil }
             return self.imageContextMenu(for: item)
         }
+        imageViewController.onSlideshowPrevious = { [weak self] in
+            self?.slideshowStep(-1)
+        }
+        imageViewController.onSlideshowNext = { [weak self] in
+            self?.slideshowStep(1)
+        }
+        imageViewController.onSlideshowTogglePause = { [weak self] in
+            self?.toggleSlideshowPause()
+        }
+        imageViewController.onSlideshowStop = { [weak self] in
+            self?.stopSlideshow()
+        }
         filmstripViewController.onContextMenu = { [weak self] item, _ in
             self?.imageContextMenu(for: item)
         }
@@ -949,9 +961,51 @@ final class MainViewController: NSViewController {
     // MARK: - 幻灯片
 
     func toggleSlideshow() {
-        if isSlideshowActive {
-            stopSlideshow()
+        guard isSlideshowActive else {
+            startSlideshow()
+            return
+        }
+        if slideshowPaused {
+            toggleSlideshowPause()
         } else {
+            stopSlideshow()
+        }
+    }
+
+    /// 工具栏 / 菜单入口：未播放时先弹出播放设置；播放中则按图标语义继续或停止。
+    func toggleSlideshowWithSetup() {
+        guard isSlideshowActive else {
+            presentSlideshowSetup()
+            return
+        }
+        if slideshowPaused {
+            toggleSlideshowPause()
+        } else {
+            stopSlideshow()
+        }
+    }
+
+    private func presentSlideshowSetup() {
+        let setup = SlideshowSetupView(frame: NSRect(x: 0, y: 0, width: 400, height: 154))
+        let alert = NSAlert()
+        alert.messageText = L10n.t("幻灯片播放", "Slideshow")
+        alert.informativeText = L10n.t(
+            "设置本次播放参数；这些设置会保存，下次沿用。",
+            "Configure this slideshow. These settings are saved for next time."
+        )
+        alert.accessoryView = setup
+        alert.addButton(withTitle: L10n.t("开始播放", "Start"))
+        alert.addButton(withTitle: L10n.t("取消", "Cancel"))
+
+        if let window = view.window {
+            alert.beginSheetModal(for: window) { [weak self] response in
+                guard response == .alertFirstButtonReturn, let self else { return }
+                setup.applyToPreferences()
+                self.startSlideshow()
+            }
+        } else {
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            setup.applyToPreferences()
             startSlideshow()
         }
     }
@@ -976,6 +1030,7 @@ final class MainViewController: NSViewController {
         )
         slideshowPlaylist = playlist
         slideshowPaused = false
+        imageViewController.setSlideshowActive(true)
         updateSlideshowStatus()
         onSlideshowStateChange?()
 
@@ -995,6 +1050,7 @@ final class MainViewController: NSViewController {
         slideshowTimer = nil
         slideshowPlaylist = nil
         slideshowPaused = false
+        imageViewController.setSlideshowActive(false)
         updateStatus(count: browserViewController.allItems.count)
         onSlideshowStateChange?()
         decode.prefetchNeighbors()
@@ -1009,6 +1065,7 @@ final class MainViewController: NSViewController {
         } else {
             scheduleSlideshowTimer()
         }
+        updateSlideshowStatus()
         onSlideshowStateChange?()
     }
 
@@ -1149,6 +1206,11 @@ final class MainViewController: NSViewController {
         statusLabel.stringValue = L10n.t(
             "幻灯片 \(playlist.positionNumber) / \(playlist.count)",
             "Slideshow \(playlist.positionNumber) / \(playlist.count)"
+        )
+        imageViewController.updateSlideshowBar(
+            index: playlist.positionNumber,
+            count: playlist.count,
+            isPaused: slideshowPaused
         )
     }
 

@@ -140,6 +140,8 @@ final class ViewCommandRouter {
 
         let responder = window?.firstResponder
         guard !(responder is NSText || responder is NSTextField) else { return event }
+        // 弹窗 / sheet 打开时不响应视图快捷键，避免在设置面板后面启动幻灯片。
+        guard window?.attachedSheet == nil else { return event }
 
         // 长按只触发一次。
         if event.isARepeat { return nil }

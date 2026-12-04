@@ -43,9 +43,13 @@ extension MainWindowController: NSMenuItemValidation {
                 ? L10n.t("显示胶片条", "Show Filmstrip")
                 : L10n.t("隐藏胶片条", "Hide Filmstrip")
         case #selector(toggleSlideshow(_:)):
-            menuItem.title = mainViewController.isSlideshowActive
-                ? L10n.t("停止幻灯片（P）", "Stop Slideshow (P)")
-                : L10n.t("幻灯片播放（P）", "Slideshow (P)")
+            if !mainViewController.isSlideshowActive {
+                menuItem.title = L10n.t("幻灯片播放…（P）", "Slideshow… (P)")
+            } else if mainViewController.isSlideshowPaused {
+                menuItem.title = L10n.t("继续幻灯片（P）", "Resume Slideshow (P)")
+            } else {
+                menuItem.title = L10n.t("停止幻灯片（P）", "Stop Slideshow (P)")
+            }
             menuItem.state = mainViewController.isSlideshowActive ? .on : .off
             return mainViewController.canStartSlideshow
         case #selector(toggleSlideshowShuffle(_:)):

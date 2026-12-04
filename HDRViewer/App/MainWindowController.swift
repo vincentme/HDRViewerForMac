@@ -181,7 +181,7 @@ final class MainWindowController: NSWindowController {
     }
 
     @objc func toggleSlideshow(_ sender: Any?) {
-        mainViewController.toggleSlideshow()
+        mainViewController.toggleSlideshowWithSetup()
     }
 
     @objc func toggleSlideshowShuffle(_ sender: Any?) {
@@ -426,7 +426,7 @@ final class MainWindowController: NSWindowController {
                 ? L10n.t("继续幻灯片", "Resume Slideshow")
                 : L10n.t("停止幻灯片", "Stop Slideshow")
         } else {
-            title = L10n.t("幻灯片播放", "Start Slideshow")
+            title = L10n.t("幻灯片播放…", "Start Slideshow…")
         }
         let symbol = active ? (paused ? "play.fill" : "stop.fill") : "play.rectangle"
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
