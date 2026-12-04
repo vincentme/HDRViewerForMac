@@ -197,6 +197,25 @@ final class MainWindowController: NSWindowController {
         mainViewController.setSlideshowInterval(seconds.doubleValue)
     }
 
+    @objc func customSlideshowInterval(_ sender: Any?) {
+        let alert = NSAlert()
+        alert.messageText = L10n.t("幻灯片间隔", "Slideshow Interval")
+        alert.informativeText = L10n.t(
+            "每张图片停留的秒数（1–120）。",
+            "Seconds each image stays on screen (1–120)."
+        )
+        let field = NSTextField(string: String(format: "%.0f", SlideshowPreferences.interval))
+        field.frame = NSRect(x: 0, y: 0, width: 120, height: 24)
+        alert.accessoryView = field
+        alert.addButton(withTitle: L10n.t("确定", "OK"))
+        alert.addButton(withTitle: L10n.t("取消", "Cancel"))
+        guard alert.runModal() == .alertFirstButtonReturn,
+              let seconds = Double(field.stringValue.trimmingCharacters(in: .whitespaces)),
+              seconds > 0
+        else { return }
+        mainViewController.setSlideshowInterval(seconds)
+    }
+
     @objc func setSlideshowTransition(_ sender: Any?) {
         guard let raw = (sender as? NSMenuItem)?.representedObject as? NSNumber,
               let transition = SlideshowTransition(rawValue: raw.intValue)

@@ -591,6 +591,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 raw: Int(seconds)
             ))
         }
+        intervalMenu.addItem(.separator())
+        let customIntervalItem = NSMenuItem(
+            title: L10n.t("自定义…", "Custom…"),
+            action: #selector(MainWindowController.customSlideshowInterval(_:)),
+            keyEquivalent: ""
+        )
+        customIntervalItem.target = openFolderTarget
+        intervalMenu.addItem(customIntervalItem)
         intervalItem.submenu = intervalMenu
         slideshowOptionsMenu.addItem(intervalItem)
 
