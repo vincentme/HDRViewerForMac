@@ -259,7 +259,8 @@ final class DecodePipelineTests: XCTestCase {
 
         XCTAssertEqual(loaded.metadata.width, width)
         XCTAssertEqual(loaded.metadata.height, height)
-        XCTAssertEqual(loaded.metadata.bitDepth, 8)
+        XCTAssertEqual(loaded.metadata.bitDepth, 16, "解码缓冲是 16-bit 浮点")
+        XCTAssertEqual(loaded.metadata.sourceBitDepth, 8, "文件本身是 8-bit")
         XCTAssertEqual(loaded.metadata.contentHeadroom, 1.0, accuracy: 1e-6)
         XCTAssertEqual(loaded.metadata.orientation, .up)
         XCTAssertTrue(loaded.metadata.colorSpaceName.lowercased().contains("srgb"))
@@ -478,6 +479,37 @@ final class DecodePipelineTests: XCTestCase {
                 "格式白名单应包含 .\(ext)"
             )
         }
+    }
+
+    // MARK: - HUD 元数据描述
+
+    /// HUD 与信息面板展示用：色域 · 传递函数，以及源位深与解码位深的区分。
+    func testHUDDescriptionsForBaselineFixtures() throws {
+        let fixtures = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/Baseline")
+
+        let hif = try DecodePipeline.decode(url: fixtures.appendingPathComponent("06-10bit-heif-srgb.hif"))
+        XCTAssertEqual(hif.metadata.bitDepthDescription, "10-bit")
+        XCTAssertEqual(hif.metadata.colorSpaceDisplayName, "sRGB")
+
+        let pq = try DecodePipeline.decode(url: fixtures.appendingPathComponent("07-hdr-avif-pq-10bit.avif"))
+        XCTAssertEqual(pq.metadata.colorSpaceDisplayName, "BT.2020 · PQ")
+
+        let gain = try DecodePipeline.decode(url: fixtures.appendingPathComponent("05-hdr-heic-gainmap.heic"))
+        XCTAssertEqual(gain.metadata.sourceBitDepth, 8)
+        XCTAssertGreaterThanOrEqual(gain.metadata.bitDepth, 10, "HDR 解码或融合应高于 8-bit 源")
+        XCTAssertEqual(gain.metadata.colorSpaceDisplayName, "Display P3 · sRGB")
+
+        let jxl = try DecodePipeline.decode(url: fixtures.appendingPathComponent("22-sdr-lossless.jxl"))
+        XCTAssertEqual(jxl.metadata.sourceBitDepth, 8)
+        XCTAssertEqual(jxl.metadata.bitDepth, 16)
+        XCTAssertEqual(jxl.metadata.colorSpaceDisplayName, "sRGB")
+
+        let ultra = try DecodePipeline.decode(url: fixtures.appendingPathComponent("20-ultra-hdr-gainmap.jpg"))
+        XCTAssertEqual(ultra.metadata.sourceBitDepth, 8)
+        XCTAssertEqual(ultra.metadata.bitDepth, 16)
+        XCTAssertEqual(ultra.metadata.colorSpaceDisplayName, "Display P3 · Linear")
     }
 
     // MARK: - ISO 21496-1 增益图容器（HEIC / AVIF）

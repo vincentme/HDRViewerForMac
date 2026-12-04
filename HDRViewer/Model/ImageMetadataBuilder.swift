@@ -16,7 +16,8 @@ enum ImageMetadataBuilder {
         contentHeadroom: Float,
         orientation: CGImagePropertyOrientation,
         gainMap: GainMapSummary? = nil,
-        exif: ExifSummary? = nil
+        exif: ExifSummary? = nil,
+        sourceBitDepth: Int? = nil
     ) -> ImageMetadata {
         let frames = max(frameCount, 1)
         let headroom = contentHeadroom.isFinite ? max(contentHeadroom, 1) : 1
@@ -33,7 +34,8 @@ enum ImageMetadataBuilder {
             contentHeadroom: headroom,
             orientation: orientation,
             gainMap: gainMap,
-            exif: exif
+            exif: exif,
+            sourceBitDepth: sourceBitDepth.flatMap { $0 > 0 ? $0 : nil }
         )
     }
 }

@@ -17,7 +17,8 @@ final class MetadataSummaryTests: XCTestCase {
         proxyFactor: Int = 1,
         colorSpaceName: String = "kCGColorSpaceExtendedLinearSRGB",
         contentHeadroom: Float = 1,
-        orientation: CGImagePropertyOrientation = .up
+        orientation: CGImagePropertyOrientation = .up,
+        sourceBitDepth: Int? = nil
     ) -> ImageMetadata {
         ImageMetadata(
             width: width,
@@ -30,7 +31,8 @@ final class MetadataSummaryTests: XCTestCase {
             proxyFactor: proxyFactor,
             colorSpaceName: colorSpaceName,
             contentHeadroom: contentHeadroom,
-            orientation: orientation
+            orientation: orientation,
+            sourceBitDepth: sourceBitDepth
         )
     }
 
@@ -44,10 +46,64 @@ final class MetadataSummaryTests: XCTestCase {
         XCTAssertEqual(imageRows[L10n.t("尺寸", "Dimensions")], "4000 × 3000")
         XCTAssertEqual(imageRows[L10n.t("位深", "Bit depth")], "10-bit")
         XCTAssertEqual(imageRows[L10n.t("帧", "Frames")], L10n.t("1 帧", "1 frame"))
-        XCTAssertEqual(imageRows[L10n.t("色彩空间", "Color space")], "kCGColorSpaceExtendedLinearSRGB")
+        XCTAssertEqual(imageRows[L10n.t("色彩空间", "Color space")], "sRGB · Linear")
         XCTAssertNil(imageRows[L10n.t("headroom", "Headroom")], "headroom 由顶部仪表展示，不重复列行")
         XCTAssertNil(imageRows[L10n.t("方向", "Orientation")], "正向不需要单独显示")
         XCTAssertNil(imageRows[L10n.t("代理", "Proxy")], "全尺寸不显示代理")
+    }
+
+    func testSourceAndDecodedBitDepthAreBothShown() {
+        let sections = MetadataSummary.sections(
+            fileName: "a.heic",
+            metadata: metadata(bitDepth: 16, sourceBitDepth: 10)
+        )
+        XCTAssertEqual(
+            rows(sections, at: 0)[L10n.t("位深", "Bit depth")],
+            L10n.t("10-bit 源 / 16-bit 解码", "10-bit source / 16-bit decoded")
+        )
+    }
+
+    func testColorSpaceDisplayNames() {
+        XCTAssertEqual(ColorSpaceDescription.displayName(for: "kCGColorSpaceSRGB"), "sRGB")
+        XCTAssertEqual(
+            ColorSpaceDescription.displayName(for: "kCGColorSpaceDisplayP3"),
+            "Display P3 · sRGB"
+        )
+        XCTAssertEqual(
+            ColorSpaceDescription.displayName(for: "kCGColorSpaceExtendedLinearDisplayP3"),
+            "Display P3 · Linear"
+        )
+        XCTAssertEqual(
+            ColorSpaceDescription.displayName(for: "kCGColorSpaceAdobeRGB1998"),
+            "Adobe RGB · Gamma 2.2"
+        )
+        XCTAssertEqual(ColorSpaceDescription.displayName(for: "kCGColorSpaceDCIP3"), "DCI-P3 · Gamma 2.6")
+        XCTAssertEqual(
+            ColorSpaceDescription.displayName(for: "kCGColorSpaceITUR_2100_HLG"),
+            "BT.2020 · HLG"
+        )
+        XCTAssertEqual(
+            ColorSpaceDescription.displayName(for: "kCGColorSpaceITUR_2100_PQ"),
+            "BT.2020 · PQ"
+        )
+        XCTAssertEqual(
+            ColorSpaceDescription.displayName(for: "kCGColorSpaceExtendedLinearITUR_2020"),
+            "BT.2020 · Linear"
+        )
+        XCTAssertEqual(
+            ColorSpaceDescription.displayName(for: "RAW (CIRAWFilter)"),
+            "RAW (CIRAWFilter)",
+            "未知名称保持原样"
+        )
+        // HDR 解码拿不到命名色彩空间时，退回 ICC 配置名。
+        XCTAssertEqual(
+            ColorSpaceDescription.displayName(for: "Display P3"),
+            "Display P3 · sRGB"
+        )
+        XCTAssertEqual(
+            ColorSpaceDescription.displayName(for: "sRGB IEC61966-2.1"),
+            "sRGB"
+        )
     }
 
     func testAnimationOrientationAndProxy() {

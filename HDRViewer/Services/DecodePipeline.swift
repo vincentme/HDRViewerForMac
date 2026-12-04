@@ -230,11 +230,12 @@ enum DecodePipeline {
             frameDelays: frameDelays(source, count: frameCount),
             loopCount: animationLoopCount(source),
             proxyFactor: proxyFactor,
-            colorSpaceName: colorSpaceName(for: cgImage),
+            colorSpaceName: colorSpaceName(for: cgImage, properties: properties),
             contentHeadroom: resolvedHeadroom,
             orientation: orientation,
             gainMap: gainMapSummary,
-            exif: ExifSummary.parse(properties)
+            exif: ExifSummary.parse(properties),
+            sourceBitDepth: (properties?[kCGImagePropertyDepth] as? NSNumber)?.intValue
         )
 
         NSLog("[HDRViewer] decoded \(url.lastPathComponent) \(width)x\(height) depth=\(cgImage.bitsPerComponent) headroom=\(resolvedHeadroom) space=\(metadata.colorSpaceName) proxy=\(proxyFactor)")
@@ -346,17 +347,20 @@ enum DecodePipeline {
         let metadata = ImageMetadataBuilder.make(
             width: width,
             height: height,
-            bitDepth: baseCG.bitsPerComponent,
+            // base 位深是源精度；融合在浮点内核里完成，渲染到 16-bit 浮点纹理。
+            bitDepth: 16,
             hasAlpha: hasAlpha,
             frameCount: frameCount,
             frameDelays: frameDelays(source, count: frameCount),
             loopCount: animationLoopCount(source),
             proxyFactor: proxyFactor,
-            colorSpaceName: colorSpaceName(for: baseCG),
+            colorSpaceName: colorSpaceName(for: baseCG, properties: properties),
             contentHeadroom: headroom,
             orientation: orientation,
             gainMap: GainMapSummary(source: L10n.t("ISO 21496-1 自融合", "ISO 21496-1 self-fusion"), metadata: gainMapMetadata),
-            exif: ExifSummary.parse(properties)
+            exif: ExifSummary.parse(properties),
+            sourceBitDepth: (properties?[kCGImagePropertyDepth] as? NSNumber)?.intValue
+                ?? baseCG.bitsPerComponent
         )
 
         NSLog("[HDRViewer] gain map fusion \(url.lastPathComponent) base=\(gainMapMetadata.baseHeadroom) alt=\(gainMapMetadata.alternateHeadroom) min=\(gainMapMetadata.gainMapMin) max=\(gainMapMetadata.gainMapMax) gamma=\(gainMapMetadata.gamma) headroom=\(headroom) proxy=\(proxyFactor)")
@@ -410,13 +414,19 @@ enum DecodePipeline {
         return max(1, Int((Double(sourceLongest) / Double(decodedLongest)).rounded()))
     }
 
-    private static func colorSpaceName(for cgImage: CGImage) -> String {
+    private static func colorSpaceName(
+        for cgImage: CGImage,
+        properties: [CFString: Any]? = nil
+    ) -> String {
+        if let name = cgImage.colorSpace?.name as String? {
+            return name
+        }
+        // HDR 解码出的 CGImage 可能没有命名色彩空间，退回文件里的 ICC 配置名。
+        if let profile = properties?[kCGImagePropertyProfileName] as? String, !profile.isEmpty {
+            return profile
+        }
         guard let colorSpace = cgImage.colorSpace else {
             return "Unknown"
-        }
-
-        if let name = colorSpace.name as String? {
-            return name
         }
 
         switch colorSpace.model {

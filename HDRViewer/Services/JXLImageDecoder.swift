@@ -327,7 +327,8 @@ final class JXLImageDecoder {
         let metadata = ImageMetadataBuilder.make(
             width: width,
             height: height,
-            bitDepth: Int(basicInfo.bits_per_sample),
+            // 解码缓冲是 RGBA16Float；文件位深单独记录，便于区分源精度与解码精度。
+            bitDepth: 16,
             hasAlpha: basicInfo.alpha_bits != 0,
             frameCount: frames.count,
             frameDelays: frames.count > 1 ? frameDelays : [],
@@ -335,7 +336,8 @@ final class JXLImageDecoder {
             proxyFactor: proxyFactor,
             colorSpaceName: colorSpace.name as String? ?? "Unknown",
             contentHeadroom: headroom,
-            orientation: .up
+            orientation: .up,
+            sourceBitDepth: Int(basicInfo.bits_per_sample)
         )
 
         let proxyNote = proxyFactor > 1 ? " proxy=1/\(proxyFactor)(\(width / proxyFactor)x\(height / proxyFactor))" : ""

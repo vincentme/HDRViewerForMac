@@ -28,9 +28,9 @@ enum MetadataSummary {
 
         var imageRows: [MetadataRow] = [
             MetadataRow(label: L10n.t("尺寸", "Dimensions"), value: "\(metadata.width) × \(metadata.height)"),
-            MetadataRow(label: L10n.t("位深", "Bit depth"), value: "\(metadata.bitDepth)-bit"),
+            MetadataRow(label: L10n.t("位深", "Bit depth"), value: metadata.bitDepthDescription),
             MetadataRow(label: L10n.t("帧", "Frames"), value: metadata.animation?.summary ?? L10n.t("1 帧", "1 frame")),
-            MetadataRow(label: L10n.t("色彩空间", "Color space"), value: metadata.colorSpaceName)
+            MetadataRow(label: L10n.t("色彩空间", "Color space"), value: metadata.colorSpaceDisplayName)
         ]
 
         if metadata.orientation != .up {

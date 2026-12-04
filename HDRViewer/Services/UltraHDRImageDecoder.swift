@@ -100,11 +100,13 @@ final class UltraHDRImageDecoder {
         let metadata = ImageMetadataBuilder.make(
             width: width,
             height: height,
-            bitDepth: 10,
+            // libultrahdr 输出 64bpp RGBA half float；源是 8-bit JPEG + 增益图。
+            bitDepth: 16,
             hasAlpha: false,
             colorSpaceName: colorSpace.name as String? ?? "Linear",
             contentHeadroom: headroom,
-            orientation: orientation
+            orientation: orientation,
+            sourceBitDepth: sourceBitDepth(url: url)
         )
 
         NSLog("[HDRViewer] ultrahdr \(url.lastPathComponent) \(width)x\(height) headroom=\(headroom) gamut=\(decoded.pointee.cg.rawValue)")
@@ -139,5 +141,16 @@ final class UltraHDRImageDecoder {
             return .up
         }
         return CGImagePropertyOrientation(rawValue: raw) ?? .up
+    }
+
+    /// 源 JPEG 的位深；读不到时返回 nil，界面只显示解码位深。
+    private static func sourceBitDepth(url: URL) -> Int? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let depth = properties[kCGImagePropertyDepth] as? NSNumber
+        else {
+            return nil
+        }
+        return depth.intValue
     }
 }
