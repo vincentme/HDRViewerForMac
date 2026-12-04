@@ -1010,10 +1010,13 @@ final class MainViewController: NSViewController {
 
     private func updateImmersiveLayout() {
         contentContainer.setImageFullBleed(isZenMode || isWindowFullScreen)
+        // 先让约束切换落定，再开始侧栏动画，避免同一轮 runloop 里二次布局。
+        view.layoutSubtreeIfNeeded()
     }
 
     /// F：一键收起左右侧栏、胶片条和 HUD；再按恢复进入前的状态。
-    func toggleZenMode() {
+    /// `completion` 在侧栏动画结束后调用，供窗口层同步工具栏显隐。
+    func toggleZenMode(completion: (() -> Void)? = nil) {
         guard let sidebar = sidebarSplitItem, let inspector = inspectorSplitItem else { return }
 
         if let restore = zenRestoreState {
@@ -1022,7 +1025,8 @@ final class MainViewController: NSViewController {
                 inspector: inspector,
                 sidebarCollapsed: restore.sidebar,
                 inspectorCollapsed: restore.inspector,
-                restoreFocus: true
+                restoreFocus: true,
+                completion: completion
             )
             contentContainer.setFilmstripHidden(restore.filmstrip, persist: false)
             setHUDVisible(restore.hud, persist: false)
@@ -1040,9 +1044,9 @@ final class MainViewController: NSViewController {
                 inspector: inspector,
                 sidebarCollapsed: false,
                 inspectorCollapsed: false,
-                restoreFocus: true
+                restoreFocus: true,
+                completion: completion
             )
-            updateImmersiveLayout()
             updateSidebarEdgeHandle()
             updateInspectorEdgeHandle()
             return
@@ -1054,15 +1058,18 @@ final class MainViewController: NSViewController {
             contentContainer.isFilmstripHidden,
             showsDebugInfo
         )
+        // 进入禅模式先把预览铺满；退出时先恢复安全区。
+        // 约束在动画开始前落定，侧栏动画期间不再改图像布局。
+        updateImmersiveLayout()
         animateZenLayout(
             sidebar: sidebar,
             inspector: inspector,
             sidebarCollapsed: true,
             inspectorCollapsed: true,
-            restoreFocus: false
+            restoreFocus: false,
+            completion: completion
         )
         contentContainer.setFilmstripHidden(true, persist: false)
-        updateImmersiveLayout()
         setHUDVisible(false, persist: false)
         updateSidebarEdgeHandle()
         updateInspectorEdgeHandle()
@@ -1074,7 +1081,8 @@ final class MainViewController: NSViewController {
         inspector: NSSplitViewItem,
         sidebarCollapsed: Bool,
         inspectorCollapsed: Bool,
-        restoreFocus: Bool
+        restoreFocus: Bool,
+        completion: (() -> Void)? = nil
     ) {
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.2
@@ -1090,6 +1098,7 @@ final class MainViewController: NSViewController {
             if restoreFocus {
                 self.focusNavigationView()
             }
+            completion?()
         }
     }
 

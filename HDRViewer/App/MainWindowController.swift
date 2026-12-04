@@ -204,8 +204,11 @@ final class MainWindowController: NSWindowController {
     }
 
     @objc func toggleZenMode(_ sender: Any?) {
-        mainViewController.toggleZenMode()
-        updateToolbarVisibility()
+        // 工具栏显隐会改变窗口布局，不能和 0.2s 的侧栏动画同时进行；
+        // 等侧栏 / 胶片条动画完成后再切换工具栏，避免动画被布局打断。
+        mainViewController.toggleZenMode { [weak self] in
+            self?.updateToolbarVisibility()
+        }
     }
 
     /// 禅模式和原生全屏都属于沉浸浏览：隐藏工具栏，只留图像。
@@ -213,7 +216,12 @@ final class MainWindowController: NSWindowController {
     private func updateToolbarVisibility() {
         let immersive = mainViewController.isZenMode
             || window?.styleMask.contains(.fullScreen) == true
-        window?.toolbar?.isVisible = !immersive
+        // 工具栏显隐本身不要做动画，否则会和侧栏/胶片条的收尾布局叠在一起。
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            context.allowsImplicitAnimation = false
+            window?.toolbar?.isVisible = !immersive
+        }
     }
 
     @objc func toggleSidebar(_ sender: Any?) {
