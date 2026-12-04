@@ -963,6 +963,11 @@ final class MainViewController: NSViewController {
         imageViewController.togglePlayback()
     }
 
+    /// 只控制当前图的动画帧播放，不受幻灯片状态影响；菜单「动画」子菜单使用。
+    func toggleAnimationPlayback() {
+        imageViewController.togglePlayback()
+    }
+
     @objc func previousFrame(_ sender: Any?) {
         imageViewController.stepFrame(by: -1)
     }

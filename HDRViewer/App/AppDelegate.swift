@@ -331,6 +331,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func buildMenu(openFolderTarget: MainWindowController) {
         let mainMenu = NSMenu()
 
+        func modeItem(_ title: String, action: Selector, raw: Int, key: String = "") -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.target = openFolderTarget
+            item.representedObject = NSNumber(value: raw)
+            return item
+        }
+
         let appMenuItem = NSMenuItem()
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
@@ -355,6 +362,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         openItem.target = openFolderTarget
         fileMenu.addItem(openItem)
+        fileMenu.addItem(.separator())
 
         let saveItem = NSMenuItem(
             title: L10n.t("另存为…", "Save As…"),
@@ -371,16 +379,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         saveAndDeleteItem.target = openFolderTarget
         fileMenu.addItem(saveAndDeleteItem)
-        fileMenu.addItem(.separator())
-
-        let clearCacheItem = NSMenuItem(
-            title: L10n.t("清理缩略图缓存…", "Clear Thumbnail Cache…"),
-            action: #selector(MainWindowController.clearThumbnailCache(_:)),
-            keyEquivalent: ""
-        )
-        clearCacheItem.target = openFolderTarget
-        fileMenu.addItem(.separator())
-        fileMenu.addItem(clearCacheItem)
         fileMenuItem.submenu = fileMenu
 
         // 编辑：搜索框、可选中的元数据值都依赖标准 Edit 菜单提供 Cmd+A/C/V。
@@ -424,6 +422,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         nextItem.target = openFolderTarget
 
+        let firstItem = NSMenuItem(
+            title: L10n.t("首张（Home）", "First (Home)"),
+            action: #selector(MainWindowController.firstImage(_:)),
+            keyEquivalent: ""
+        )
+        firstItem.target = openFolderTarget
+
+        let lastItem = NSMenuItem(
+            title: L10n.t("末张（End）", "Last (End)"),
+            action: #selector(MainWindowController.lastImage(_:)),
+            keyEquivalent: ""
+        )
+        lastItem.target = openFolderTarget
+
         let refreshItem = NSMenuItem(
             title: L10n.t("刷新", "Refresh"),
             action: #selector(MainWindowController.refresh(_:)),
@@ -431,57 +443,119 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         refreshItem.target = openFolderTarget
 
+        // 动画播放属于当前图的帧播放，收进子菜单；幻灯片有独立菜单。
+        let animationItem = NSMenuItem(title: L10n.t("动画", "Animation"), action: nil, keyEquivalent: "")
+        let animationMenu = NSMenu(title: L10n.t("动画", "Animation"))
         let playItem = NSMenuItem(
-            title: L10n.t("播放 / 暂停（空格）", "Play / Pause (Space)"),
-            action: #selector(MainWindowController.togglePlayback(_:)),
+            title: L10n.t("播放 / 暂停动画", "Play / Pause Animation"),
+            action: #selector(MainWindowController.toggleAnimationPlayback(_:)),
             keyEquivalent: ""
         )
         playItem.target = openFolderTarget
-
         let previousFrameItem = NSMenuItem(
             title: L10n.t("上一帧", "Previous Frame"),
             action: #selector(MainWindowController.previousFrame(_:)),
             keyEquivalent: ","
         )
         previousFrameItem.target = openFolderTarget
-
         let nextFrameItem = NSMenuItem(
             title: L10n.t("下一帧", "Next Frame"),
             action: #selector(MainWindowController.nextFrame(_:)),
             keyEquivalent: "."
         )
         nextFrameItem.target = openFolderTarget
+        animationMenu.addItem(playItem)
+        animationMenu.addItem(.separator())
+        animationMenu.addItem(previousFrameItem)
+        animationMenu.addItem(nextFrameItem)
+        animationItem.submenu = animationMenu
 
-        let slideshowItem = NSMenuItem(
+        viewMenu.addItem(previousItem)
+        viewMenu.addItem(nextItem)
+        viewMenu.addItem(firstItem)
+        viewMenu.addItem(lastItem)
+        viewMenu.addItem(.separator())
+        viewMenu.addItem(animationItem)
+        viewMenu.addItem(.separator())
+        viewMenu.addItem(refreshItem)
+        viewMenuItem.submenu = viewMenu
+
+        // 幻灯片：启动与本次播放设置集中在一个菜单。
+        let slideshowMenuItem = NSMenuItem(
+            title: L10n.t("幻灯片", "Slideshow"), action: nil, keyEquivalent: ""
+        )
+        mainMenu.addItem(slideshowMenuItem)
+        let slideshowMenu = NSMenu(title: L10n.t("幻灯片", "Slideshow"))
+
+        let slideshowStartItem = NSMenuItem(
             title: L10n.t("幻灯片播放…（P）", "Slideshow… (P)"),
             action: #selector(MainWindowController.toggleSlideshow(_:)),
             keyEquivalent: ""
         )
-        slideshowItem.target = openFolderTarget
+        slideshowStartItem.target = openFolderTarget
+        slideshowMenu.addItem(slideshowStartItem)
+        slideshowMenu.addItem(.separator())
 
-        viewMenu.addItem(previousItem)
-        viewMenu.addItem(nextItem)
-        viewMenu.addItem(.separator())
-        viewMenu.addItem(playItem)
-        viewMenu.addItem(previousFrameItem)
-        viewMenu.addItem(nextFrameItem)
-        viewMenu.addItem(.separator())
-        viewMenu.addItem(slideshowItem)
-        viewMenu.addItem(.separator())
-        viewMenu.addItem(refreshItem)
-        viewMenuItem.submenu = viewMenu
+        let shuffleItem = NSMenuItem(
+            title: L10n.t("随机播放", "Shuffle"),
+            action: #selector(MainWindowController.toggleSlideshowShuffle(_:)),
+            keyEquivalent: ""
+        )
+        shuffleItem.target = openFolderTarget
+        let subfoldersItem = NSMenuItem(
+            title: L10n.t("包含子文件夹", "Include Subfolders"),
+            action: #selector(MainWindowController.toggleSlideshowSubfolders(_:)),
+            keyEquivalent: ""
+        )
+        subfoldersItem.target = openFolderTarget
+        let immersiveItem = NSMenuItem(
+            title: L10n.t("沉浸模式（禅模式 + 全屏）", "Immersive (Zen + Full Screen)"),
+            action: #selector(MainWindowController.toggleSlideshowImmersive(_:)),
+            keyEquivalent: ""
+        )
+        immersiveItem.target = openFolderTarget
+        slideshowMenu.addItem(shuffleItem)
+        slideshowMenu.addItem(subfoldersItem)
+        slideshowMenu.addItem(immersiveItem)
+        slideshowMenu.addItem(.separator())
+
+        let intervalItem = NSMenuItem(title: L10n.t("间隔", "Interval"), action: nil, keyEquivalent: "")
+        let intervalMenu = NSMenu(title: L10n.t("间隔", "Interval"))
+        for seconds in SlideshowPreferences.intervalOptions {
+            intervalMenu.addItem(modeItem(
+                L10n.t("\(Int(seconds)) 秒", "\(Int(seconds)) s"),
+                action: #selector(MainWindowController.setSlideshowInterval(_:)),
+                raw: Int(seconds)
+            ))
+        }
+        intervalMenu.addItem(.separator())
+        let customIntervalItem = NSMenuItem(
+            title: L10n.t("自定义…", "Custom…"),
+            action: #selector(MainWindowController.customSlideshowInterval(_:)),
+            keyEquivalent: ""
+        )
+        customIntervalItem.target = openFolderTarget
+        intervalMenu.addItem(customIntervalItem)
+        intervalItem.submenu = intervalMenu
+        slideshowMenu.addItem(intervalItem)
+
+        let transitionItem = NSMenuItem(title: L10n.t("过渡效果", "Transition"), action: nil, keyEquivalent: "")
+        let transitionMenu = NSMenu(title: L10n.t("过渡效果", "Transition"))
+        for transition in SlideshowTransition.allCases {
+            transitionMenu.addItem(modeItem(
+                transition.title,
+                action: #selector(MainWindowController.setSlideshowTransition(_:)),
+                raw: transition.rawValue
+            ))
+        }
+        transitionItem.submenu = transitionMenu
+        slideshowMenu.addItem(transitionItem)
+        slideshowMenuItem.submenu = slideshowMenu
 
         // 查看：可见性 + 显示模式
         let inspectMenuItem = NSMenuItem(title: L10n.t("查看", "View"), action: nil, keyEquivalent: "")
         mainMenu.addItem(inspectMenuItem)
         let inspectMenu = NSMenu(title: L10n.t("查看", "View"))
-
-        func modeItem(_ title: String, action: Selector, raw: Int, key: String = "") -> NSMenuItem {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
-            item.target = openFolderTarget
-            item.representedObject = NSNumber(value: raw)
-            return item
-        }
 
         // 网格 / 单张：菜单项只显示快捷键提示，按键由 MainWindowController
         // 的本地监听处理，避免纯字母 keyEquivalent 干扰搜索框输入。
@@ -558,70 +632,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         zoomMenu.addItem(zoomOutItem)
         zoomMenuItem.submenu = zoomMenu
         inspectMenu.addItem(zoomMenuItem)
-
-        // 幻灯片选项：随机 / 包含子文件夹 / 间隔 / 过渡
-        let slideshowOptionsItem = NSMenuItem(
-            title: L10n.t("幻灯片", "Slideshow"),
-            action: nil,
-            keyEquivalent: ""
-        )
-        let slideshowOptionsMenu = NSMenu(title: L10n.t("幻灯片", "Slideshow"))
-        let shuffleItem = NSMenuItem(
-            title: L10n.t("随机播放", "Shuffle"),
-            action: #selector(MainWindowController.toggleSlideshowShuffle(_:)),
-            keyEquivalent: ""
-        )
-        shuffleItem.target = openFolderTarget
-        let subfoldersItem = NSMenuItem(
-            title: L10n.t("包含子文件夹", "Include Subfolders"),
-            action: #selector(MainWindowController.toggleSlideshowSubfolders(_:)),
-            keyEquivalent: ""
-        )
-        subfoldersItem.target = openFolderTarget
-        let immersiveItem = NSMenuItem(
-            title: L10n.t("沉浸模式（禅模式 + 全屏）", "Immersive (Zen + Full Screen)"),
-            action: #selector(MainWindowController.toggleSlideshowImmersive(_:)),
-            keyEquivalent: ""
-        )
-        immersiveItem.target = openFolderTarget
-        slideshowOptionsMenu.addItem(shuffleItem)
-        slideshowOptionsMenu.addItem(subfoldersItem)
-        slideshowOptionsMenu.addItem(immersiveItem)
-        slideshowOptionsMenu.addItem(.separator())
-
-        let intervalItem = NSMenuItem(title: L10n.t("间隔", "Interval"), action: nil, keyEquivalent: "")
-        let intervalMenu = NSMenu(title: L10n.t("间隔", "Interval"))
-        for seconds in SlideshowPreferences.intervalOptions {
-            intervalMenu.addItem(modeItem(
-                L10n.t("\(Int(seconds)) 秒", "\(Int(seconds)) s"),
-                action: #selector(MainWindowController.setSlideshowInterval(_:)),
-                raw: Int(seconds)
-            ))
-        }
-        intervalMenu.addItem(.separator())
-        let customIntervalItem = NSMenuItem(
-            title: L10n.t("自定义…", "Custom…"),
-            action: #selector(MainWindowController.customSlideshowInterval(_:)),
-            keyEquivalent: ""
-        )
-        customIntervalItem.target = openFolderTarget
-        intervalMenu.addItem(customIntervalItem)
-        intervalItem.submenu = intervalMenu
-        slideshowOptionsMenu.addItem(intervalItem)
-
-        let transitionItem = NSMenuItem(title: L10n.t("过渡效果", "Transition"), action: nil, keyEquivalent: "")
-        let transitionMenu = NSMenu(title: L10n.t("过渡效果", "Transition"))
-        for transition in SlideshowTransition.allCases {
-            transitionMenu.addItem(modeItem(
-                transition.title,
-                action: #selector(MainWindowController.setSlideshowTransition(_:)),
-                raw: transition.rawValue
-            ))
-        }
-        transitionItem.submenu = transitionMenu
-        slideshowOptionsMenu.addItem(transitionItem)
-        slideshowOptionsItem.submenu = slideshowOptionsMenu
-        inspectMenu.addItem(slideshowOptionsItem)
 
         // 背景样式
         let bgMenuItem = NSMenuItem(title: L10n.t("背景样式", "Background"), action: nil, keyEquivalent: "")
@@ -704,8 +714,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         memoryItem.submenu = memoryMenu
         settingsMenu.addItem(memoryItem)
 
-        let decodeItem = NSMenuItem(title: L10n.t("大图解码", "Large Image Decoding"), action: nil, keyEquivalent: "")
-        let decodeMenu = NSMenu(title: L10n.t("大图解码", "Large Image Decoding"))
+        let decodeItem = NSMenuItem(title: L10n.t("解码", "Decoding"), action: nil, keyEquivalent: "")
+        let decodeMenu = NSMenu(title: L10n.t("解码", "Decoding"))
         for (title, value) in [
             (L10n.t(
                 "自动代理（长边 ≤ \(RenderLimits.maxTextureDimension)）",
@@ -723,12 +733,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.state = value == DecodePreferences.maxDecodeDimension ? .on : .off
             decodeMenu.addItem(item)
         }
+        decodeMenu.addItem(.separator())
+        let selfFusionItem = NSMenuItem(
+            title: L10n.t("Gain map 自融合", "Gain Map Self-Fusion"),
+            action: #selector(MainWindowController.toggleSelfFusion(_:)),
+            keyEquivalent: ""
+        )
+        selfFusionItem.target = openFolderTarget
+        decodeMenu.addItem(selfFusionItem)
         decodeItem.submenu = decodeMenu
         settingsMenu.addItem(decodeItem)
         settingsMenu.addItem(.separator())
 
-        let prefetchItem = NSMenuItem(title: L10n.t("预取与内存压力", "Prefetch & Memory Pressure"), action: nil, keyEquivalent: "")
-        let prefetchMenu = NSMenu(title: L10n.t("预取与内存压力", "Prefetch & Memory Pressure"))
+        let prefetchItem = NSMenuItem(title: L10n.t("缓存与预取", "Cache & Prefetch"), action: nil, keyEquivalent: "")
+        let prefetchMenu = NSMenu(title: L10n.t("缓存与预取", "Cache & Prefetch"))
 
         let imagePrefetchItem = NSMenuItem(
             title: L10n.t("图片预取", "Image Prefetch"),
@@ -766,6 +784,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         clearSDRCacheItem.target = openFolderTarget
         prefetchMenu.addItem(clearSDRCacheItem)
 
+        let clearThumbnailCacheItem = NSMenuItem(
+            title: L10n.t("清理缩略图缓存…", "Clear Thumbnail Cache…"),
+            action: #selector(MainWindowController.clearThumbnailCache(_:)),
+            keyEquivalent: ""
+        )
+        clearThumbnailCacheItem.target = openFolderTarget
+        prefetchMenu.addItem(clearThumbnailCacheItem)
+
         prefetchItem.submenu = prefetchMenu
         settingsMenu.addItem(prefetchItem)
         settingsMenu.addItem(.separator())
@@ -778,20 +804,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         finderExtensionItem.target = openFolderTarget
         settingsMenu.addItem(finderExtensionItem)
         settingsMenuItem.submenu = settingsMenu
-
-        let debugMenuItem = NSMenuItem(title: L10n.t("调试", "Debug"), action: nil, keyEquivalent: "")
-        mainMenu.addItem(debugMenuItem)
-        let debugMenu = NSMenu(title: L10n.t("调试", "Debug"))
-
-        let selfFusionItem = NSMenuItem(
-            title: L10n.t("Gain map 自融合", "Gain Map Self-Fusion"),
-            action: #selector(MainWindowController.toggleSelfFusion(_:)),
-            keyEquivalent: ""
-        )
-        selfFusionItem.target = openFolderTarget
-
-        debugMenu.addItem(selfFusionItem)
-        debugMenuItem.submenu = debugMenu
 
         NSApp.mainMenu = mainMenu
     }

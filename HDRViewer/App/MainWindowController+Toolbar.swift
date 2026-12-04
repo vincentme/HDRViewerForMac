@@ -20,14 +20,14 @@ extension NSToolbarItem.Identifier {
 
 extension MainWindowController: NSToolbarDelegate {
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        // 刷新不在工具栏：自动刷新（FSEvents 增量）是主路径，兜底用「文件 → 刷新 ⌘R」。
+        // 刷新不在工具栏：自动刷新（FSEvents 增量）是主路径，兜底用「浏览 → 刷新 ⌘R」。
         // 目录栏开关与「打开+最近」之间用 .space 断开布局；打开簇用分段控件
         // 合体（macOS 26 工具栏相邻项不会自动成组）。
         // .inspectorTrackingSeparator 放最右：右侧按钮停在面板左缘而非盖在
         // 面板上；面板收起时自动贴回窗口右缘。
         [
             .sidebarTrackingSeparator, .sidebarToggle, .space, .openGroup, .flexibleSpace,
-            .status, .viewMode, .zoomMode, .zoomStepper, .filmstripToggle, .slideshow, .hudToggle, .inspectorToggle,
+            .status, .viewMode, .slideshow, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle,
             .inspectorTrackingSeparator
         ]
     }
@@ -35,7 +35,7 @@ extension MainWindowController: NSToolbarDelegate {
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [
             .sidebarTrackingSeparator, .sidebarToggle, .space, .openGroup, .flexibleSpace,
-            .status, .viewMode, .zoomMode, .zoomStepper, .filmstripToggle, .slideshow, .hudToggle, .inspectorToggle,
+            .status, .viewMode, .slideshow, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle,
             .inspectorTrackingSeparator
         ]
     }

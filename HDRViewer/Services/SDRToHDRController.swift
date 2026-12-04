@@ -186,7 +186,7 @@ final class SDRToHDRController {
         } else {
             generation &+= 1
             // 关闭开关只停用显示，不丢缓存；再次打开时直接复用已有的 gain map。
-            // 用户要释放这部分内存时使用「设置 → 预取与内存压力 → 清理 SDR→HDR 缓存」。
+            // 用户要释放这部分内存时使用「设置 → 缓存与预取 → 清理 SDR→HDR 缓存」。
             cancelPrefetch()
             lastInferenceDuration = nil
             lastInferenceWasCacheHit = false

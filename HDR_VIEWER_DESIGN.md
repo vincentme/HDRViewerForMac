@@ -224,7 +224,7 @@
 
 显示与网格偏好写入 `ViewPreferences`（UserDefaults），启动时应用：视图模式、缩放适配、背景样式、缩略图尺寸、直方图模式，以及网格的「全部 / 年 / 月」、排序键和正反序。
 
-「设置」菜单另有：外观（跟随系统 / 浅色 / 深色，写入 `HDRViewer.appearance`，默认跟随系统）、内存缓存上限、大图解码、预取与内存压力。
+「设置」菜单另有：外观（跟随系统 / 浅色 / 深色，写入 `HDRViewer.appearance`，默认跟随系统）、内存缓存上限、解码、缓存与预取。
 
 ### 3.5 窗口布局
 
@@ -1493,7 +1493,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | EDR 输出 | 完成 | `CAMetalLayer`、`extendedLinearITUR_2020`、`rgba16Float` |
 | Tone mapping | 完成 | 亮度域 shoulder；SDR 内容直接输出；HDR 内容按显示 headroom 压缩 |
 | 缩略图 | 完成 | 异步生成 + `NSCache`；JXL 走系统 Quick Look，其他走 ImageIO；带 EXIF 方向 |
-| 缩略图缓存 | 完成 | 内存 `NSCache` 上限 600 张 / 256MB（按像素字节计 cost）；磁盘缓存 key 为 `文件 ID + mtime + 尺寸`（拿不到 ID 时退回路径），文件名带 `v2-` 前缀，旧 key 条目启动时清理；上限 512MB，超过后裁到 256MB，60 天过期；菜单「文件 → 清理缩略图缓存…」可手动清空 |
+| 缩略图缓存 | 完成 | 内存 `NSCache` 上限 600 张 / 256MB（按像素字节计 cost）；磁盘缓存 key 为 `文件 ID + mtime + 尺寸`（拿不到 ID 时退回路径），文件名带 `v2-` 前缀，旧 key 条目启动时清理；上限 512MB，超过后裁到 256MB，60 天过期；菜单「设置 → 缓存与预取 → 清理缩略图缓存…」可手动清空 |
 | 文件夹监听 | 完成 | FSEvents 递归监听当前根目录，0.3 秒去抖，按事件路径增量更新列表；目录改名用文件 ID 配对后按前缀迁移，不重新枚举；只在当前图像内容变化时重新解码 |
 | 空状态 | 完成 | 未打开文件夹、扫描中、无匹配图像三种提示 |
 | 最近文件夹 | 完成 | `UserDefaults` 持久化，顶部“最近”下拉 |
@@ -1523,7 +1523,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 窗口三段式布局（第 1 期） | 完成 | 左栏目录树 + 236pt 信息面板（名称/尺寸/位深/帧/色彩空间/headroom/方向/代理），右栏预览 + 112pt 胶片条占位（可折叠到 28pt）；外层保留可拖动 sidebar，内层用 Auto Layout 固定高度 |
 | 侧边栏文件夹树 | 完成 | 树里只留目录（含根节点），图片移入胶片条；`BrowserTreeBuilder` 按 `displayPath` 建树并归集每个目录的直接图片，徽标显示本目录张数；`NSOutlineView` + source list，重建时保留展开与选中 |
 | 胶片条与逐目录记忆 | 完成 | `NSCollectionView` 横向缩略图，选中与预览双向同步；切换目录时由 `FolderMemory` 回到该目录上次查看的图片（按 URL → fileID → 原索引兜底）；缩略图磁盘缓存改由胶片条负责 |
-| 大图内存 | 完成 | JXL 超过 8192 长边时改用 `JxlDecoderSetImageOutCallback` 按整数倍格点降采样，不再分配全尺寸输出缓冲；静态 ImageIO 大图（>16MP）先出 ≤4096 代理，1:1 再按设置上限解全尺寸；菜单「设置 → 大图解码」控制全尺寸上限。3 张 75MP JXL 实测进程占用 2697MB → 1151MB；101MP JPEG 代理约 215MB，全尺寸约 333MB |
+| 大图内存 | 完成 | JXL 超过 8192 长边时改用 `JxlDecoderSetImageOutCallback` 按整数倍格点降采样，不再分配全尺寸输出缓冲；静态 ImageIO 大图（>16MP）先出 ≤4096 代理，1:1 再按设置上限解全尺寸；菜单「设置 → 解码」控制全尺寸上限。3 张 75MP JXL 实测进程占用 2697MB → 1151MB；101MP JPEG 代理约 215MB，全尺寸约 333MB |
 | HDR 显示验证矩阵 | 完成 | 把 tone mapping 抽成 `ToneMapPipeline`（实时渲染与测试共用同一 shader），用离线 Metal 渲染覆盖「内容 headroom × 显示 headroom」矩阵：SDR/HDR 直通、4× 压到 1×/2×/4×、16× 渐近上限、保色相、单调性；实机项（SDR 屏、HDR 屏、换屏）列入 5.5 的人工清单 |
 | 多帧 / 动画 | 完成 | ImageIO 容器（HEICS、动画 AVIF/WebP、GIF、APNG、多页 TIFF）按需逐帧解码；JXL 动画由 libjxl 顺序解出全部帧。播放条支持播放/暂停、拖动进度、上一帧/下一帧（空格、`,`、`.`），HUD 显示「第 k/N 帧 · fps」 |
 | 逐帧缓存 | 完成 | `FrameCache` 按字节预算做 LRU（默认 256MB），播放时提前解下一帧；`ImageIOFrameProvider` 内存里只留缓存中的几帧 |
@@ -1624,7 +1624,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 - 发布包实测：Release app 6.0MB（10 个 dylib）、zip 2.2MB；解压后 `codesign --verify --deep --strict` 通过，运行 EXR / Radiance / HEIC 增益图 / AVIF / JXL 五种样本全部正常，扫描、纹理上传、自融合日志齐全。
 - 重构后 App 冒烟运行通过：5 张样本扫描、HEIC/PNG/JPEG 解码、`3840x2160` 纹理上传、预取均正常。
 
-- 缓存手动清理：菜单「文件 → 清理缩略图缓存…」弹出确认（显示当前占用），清理后状态栏提示释放大小、4 秒后恢复张数，列表缩略图自动重建。
+- 缓存手动清理：菜单「设置 → 缓存与预取 → 清理缩略图缓存…」弹出确认（显示当前占用），清理后状态栏提示释放大小、4 秒后恢复张数，列表缩略图自动重建。
 - 旧缓存迁移：启动时删除无 `v2-` 前缀的旧条目（实测清掉 1806 个 / 20MB），之后目录里的文件全部由新 key 方案生成。
 - ISO 21496-1 自融合：HEIC 样本解析出 `base 0.00 EV / alt +2.77 EV / gain -1.23~+2.77 EV / γ 1.00 / offset 0.0296`，融合后 headroom 6.82×，与 ImageIO 解出的 6.82× 一致。
 - 自融合与 ImageIO 的数值对比：同一样本裁 256×192 区域在线性域比较，平均绝对差 0.0045，肉眼与 ImageIO 结果一致。

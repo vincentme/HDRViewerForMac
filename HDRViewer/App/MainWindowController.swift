@@ -189,6 +189,10 @@ final class MainWindowController: NSWindowController {
         mainViewController.togglePlayback(sender)
     }
 
+    @objc func toggleAnimationPlayback(_ sender: Any?) {
+        mainViewController.toggleAnimationPlayback()
+    }
+
     @objc func toggleSlideshow(_ sender: Any?) {
         mainViewController.toggleSlideshowWithSetup()
     }
@@ -258,6 +262,14 @@ final class MainWindowController: NSWindowController {
 
     @objc func nextImage(_ sender: Any?) {
         mainViewController.selectNextImage()
+    }
+
+    @objc func firstImage(_ sender: Any?) {
+        mainViewController.selectBoundaryImage(last: false)
+    }
+
+    @objc func lastImage(_ sender: Any?) {
+        mainViewController.selectBoundaryImage(last: true)
     }
 
     @objc func toggleMetadata(_ sender: Any?) {
