@@ -450,6 +450,10 @@ final class MainWindowController: NSWindowController {
 }
 
 extension MainWindowController: NSWindowDelegate {
+    func windowWillClose(_ notification: Notification) {
+        mainViewController.stopSlideshow()
+    }
+
     func windowDidEnterFullScreen(_ notification: Notification) {
         updateToolbarVisibility()
         mainViewController.setWindowFullScreen(true)
