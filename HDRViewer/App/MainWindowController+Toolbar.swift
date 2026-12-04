@@ -10,6 +10,7 @@ extension NSToolbarItem.Identifier {
     static let hudToggle = NSToolbarItem.Identifier("HDRViewer.toolbar.hud")
     static let inspectorToggle = NSToolbarItem.Identifier("HDRViewer.toolbar.inspector")
     static let filmstripToggle = NSToolbarItem.Identifier("HDRViewer.toolbar.filmstrip")
+    static let slideshow = NSToolbarItem.Identifier("HDRViewer.toolbar.slideshow")
     static let zoomMode = NSToolbarItem.Identifier("HDRViewer.toolbar.zoom")
     /// −/+ 自由缩放按钮组（NSToolbarItemGroup 渲染成一体）。
     static let zoomStepper = NSToolbarItem.Identifier("HDRViewer.toolbar.zoomstepper")
@@ -26,7 +27,7 @@ extension MainWindowController: NSToolbarDelegate {
         // 面板上；面板收起时自动贴回窗口右缘。
         [
             .sidebarTrackingSeparator, .sidebarToggle, .space, .openGroup, .flexibleSpace,
-            .status, .viewMode, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle,
+            .status, .viewMode, .zoomMode, .zoomStepper, .filmstripToggle, .slideshow, .hudToggle, .inspectorToggle,
             .inspectorTrackingSeparator
         ]
     }
@@ -34,7 +35,7 @@ extension MainWindowController: NSToolbarDelegate {
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         [
             .sidebarTrackingSeparator, .sidebarToggle, .space, .openGroup, .flexibleSpace,
-            .status, .viewMode, .zoomMode, .zoomStepper, .filmstripToggle, .hudToggle, .inspectorToggle,
+            .status, .viewMode, .zoomMode, .zoomStepper, .filmstripToggle, .slideshow, .hudToggle, .inspectorToggle,
             .inspectorTrackingSeparator
         ]
     }
@@ -149,6 +150,15 @@ extension MainWindowController: NSToolbarDelegate {
             filmstripToolbarItem = item
             updateFilmstripToggleItem()
             return item
+        case .slideshow:
+            let item = symbolItem(
+                itemIdentifier, symbol: "play.rectangle",
+                label: L10n.t("幻灯片播放", "Start Slideshow"),
+                action: #selector(toggleSlideshow(_:))
+            )
+            slideshowToolbarItem = item
+            updateSlideshowToolbarItem()
+            return item
         default:
             return nil
         }
@@ -196,6 +206,9 @@ extension MainWindowController: NSToolbarItemValidation {
         if item.itemIdentifier == .filmstripToggle {
             // 目录没有直接图片时胶片条整条隐藏，开关无意义。
             return mainViewController.isFilmstripAvailable
+        }
+        if item.itemIdentifier == .slideshow {
+            return mainViewController.canStartSlideshow
         }
         return true
     }

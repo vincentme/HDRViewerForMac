@@ -1,6 +1,7 @@
 import AppKit
 import CoreImage
 import MetalKit
+import QuartzCore
 
 final class ImageViewController: NSViewController {
     var onActivate: (() -> Void)?
@@ -41,6 +42,26 @@ final class ImageViewController: NSViewController {
     /// paused 模式，隐藏期间不会自己重绘。
     func refreshDisplay() {
         metalView.needsDisplay = true
+    }
+
+    private func startTransitionDisplayLinkIfNeeded() {
+        guard renderer?.isTransitioning == true, transitionLink == nil else { return }
+        let link = view.displayLink(target: self, selector: #selector(stepTransition(_:)))
+        link.add(to: .main, forMode: .common)
+        transitionLink = link
+    }
+
+    @objc private func stepTransition(_ link: CADisplayLink) {
+        metalView.setNeedsDisplay(metalView.bounds)
+        if renderer?.isTransitioning != true {
+            link.invalidate()
+            transitionLink = nil
+        }
+    }
+
+    private func stopTransitionDisplayLink() {
+        transitionLink?.invalidate()
+        transitionLink = nil
     }
 
     var onContextMenu: ((NSEvent) -> NSMenu?)?
@@ -106,6 +127,7 @@ final class ImageViewController: NSViewController {
     private var playbackBarBottomConstraint: NSLayoutConstraint?
     private var bottomOverlayInset: CGFloat = 0
     private var topOverlayInset: CGFloat = 0
+    private var transitionLink: CADisplayLink?
 
     override func loadView() {
         let root = CanvasRootView()
@@ -247,6 +269,10 @@ final class ImageViewController: NSViewController {
         renderer.onTextureReady = { [weak self] in
             guard let self else { return }
             self.metalView.setNeedsDisplay(self.metalView.bounds)
+            self.startTransitionDisplayLinkIfNeeded()
+        }
+        renderer.onTransitionFinished = { [weak self] in
+            self?.stopTransitionDisplayLink()
         }
         metalView.device = device
         metalView.delegate = renderer
@@ -284,6 +310,7 @@ final class ImageViewController: NSViewController {
 
     deinit {
         brightnessTimer?.invalidate()
+        transitionLink?.invalidate()
         observerTokens.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
@@ -295,6 +322,7 @@ final class ImageViewController: NSViewController {
 
     override func viewWillDisappear() {
         super.viewWillDisappear()
+        stopTransitionDisplayLink()
         brightnessTimer?.invalidate()
         brightnessTimer = nil
     }
@@ -545,7 +573,8 @@ final class ImageViewController: NSViewController {
         _ loaded: LoadedImage,
         fileName: String,
         resetView: Bool = true,
-        resetAdjustments: Bool = true
+        resetAdjustments: Bool = true,
+        transition: SlideshowTransition? = nil
     ) {
         previewView.isHidden = true
         previewView.image = nil
@@ -575,6 +604,7 @@ final class ImageViewController: NSViewController {
             adjustments: adjustments
         )
         // 大图代理升级到全尺寸时不能重置缩放/平移，否则用户刚切到 1:1 会被弹回适应窗口。
+        renderer?.setTransition(transition)
         renderer?.setImage(loaded.image, metadata: loaded.metadata, resetView: resetView)
         renderer?.setAdjustments(adjustments)
         metalView.setNeedsDisplay(metalView.bounds)

@@ -114,6 +114,7 @@ The archive includes `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` and the `Lice
 | Collapse / expand a folder | `⌥Return`, click the disclosure triangle, or `←` / `→` on a folder with no images |
 | Rescan | `Cmd+R` |
 | Animation playback | Space to play/pause; `,` / `.` for previous/next frame, or drag the playback bar |
+| Slideshow | `P` starts/stops; “View → Slideshow” sets shuffle, include subfolders, interval, and transition |
 
 ### Display and layout
 

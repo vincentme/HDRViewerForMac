@@ -77,6 +77,30 @@ final class BrowserFolderSelectionTests: XCTestCase {
         XCTAssertEqual(controller.outlineView.numberOfRows, 3)
     }
 
+    func testSubtreeImagesIncludeDescendantsDepthFirst() {
+        let controller = makeController()
+        controller.setItems(
+            [
+                item("a.png"),
+                item("b.jpg"),
+                item("sub/c.heic"),
+                item("sub/nested/d.jxl"),
+                item("sub2/e.gif")
+            ],
+            root: root
+        )
+
+        XCTAssertEqual(
+            controller.imagesInSubtree(of: root).map(\.displayPath),
+            ["a.png", "b.jpg", "sub/c.heic", "sub/nested/d.jxl", "sub2/e.gif"]
+        )
+        XCTAssertEqual(
+            controller.imagesInSubtree(of: root.appendingPathComponent("sub", isDirectory: true))
+                .map(\.displayPath),
+            ["sub/c.heic", "sub/nested/d.jxl"]
+        )
+    }
+
     func testChangingRootResetsSelectionToNewRoot() {
         let controller = makeController()
         var received: [String] = []

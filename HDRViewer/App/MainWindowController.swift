@@ -8,6 +8,8 @@ final class MainWindowController: NSWindowController {
 
     /// 胶片条开关按钮；状态变化时换图标与提示文字。
     weak var filmstripToolbarItem: NSToolbarItem?
+    /// 幻灯片启停按钮；播放中换成停止图标。
+    weak var slideshowToolbarItem: NSToolbarItem?
     /// 视图模式切换按钮；单按钮比两段控件省空间，窄窗口下先于缩放簇保留。
     weak var viewModeToolbarItem: NSToolbarItem?
 
@@ -89,6 +91,9 @@ final class MainWindowController: NSWindowController {
         }
         mainViewController.onFilmstripStateChange = { [weak self] in
             self?.updateFilmstripToggleItem()
+        }
+        mainViewController.onSlideshowStateChange = { [weak self] in
+            self?.updateSlideshowToolbarItem()
         }
         installKeyRouterIfNeeded()
         window.contentViewController = mainViewController
@@ -173,6 +178,30 @@ final class MainWindowController: NSWindowController {
 
     @objc func togglePlayback(_ sender: Any?) {
         mainViewController.togglePlayback(sender)
+    }
+
+    @objc func toggleSlideshow(_ sender: Any?) {
+        mainViewController.toggleSlideshow()
+    }
+
+    @objc func toggleSlideshowShuffle(_ sender: Any?) {
+        mainViewController.toggleSlideshowShuffle()
+    }
+
+    @objc func toggleSlideshowSubfolders(_ sender: Any?) {
+        mainViewController.toggleSlideshowSubfolders()
+    }
+
+    @objc func setSlideshowInterval(_ sender: Any?) {
+        guard let seconds = (sender as? NSMenuItem)?.representedObject as? NSNumber else { return }
+        mainViewController.setSlideshowInterval(seconds.doubleValue)
+    }
+
+    @objc func setSlideshowTransition(_ sender: Any?) {
+        guard let raw = (sender as? NSMenuItem)?.representedObject as? NSNumber,
+              let transition = SlideshowTransition(rawValue: raw.intValue)
+        else { return }
+        mainViewController.setSlideshowTransition(transition)
     }
 
     @objc func previousFrame(_ sender: Any?) {
@@ -366,6 +395,24 @@ final class MainWindowController: NSWindowController {
         )
         item.toolTip = title
         item.isEnabled = mainViewController.isFilmstripAvailable
+    }
+
+    func updateSlideshowToolbarItem() {
+        guard let item = slideshowToolbarItem else { return }
+        let active = mainViewController.isSlideshowActive
+        let paused = mainViewController.isSlideshowPaused
+        let title: String
+        if active {
+            title = paused
+                ? L10n.t("继续幻灯片", "Resume Slideshow")
+                : L10n.t("停止幻灯片", "Stop Slideshow")
+        } else {
+            title = L10n.t("幻灯片播放", "Start Slideshow")
+        }
+        let symbol = active ? (paused ? "play.fill" : "stop.fill") : "play.rectangle"
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+        item.toolTip = title
+        item.isEnabled = mainViewController.canStartSlideshow
     }
 
     @objc func clearThumbnailCache(_ sender: Any?) {

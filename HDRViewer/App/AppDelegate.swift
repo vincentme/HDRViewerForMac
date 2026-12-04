@@ -452,12 +452,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         nextFrameItem.target = openFolderTarget
 
+        let slideshowItem = NSMenuItem(
+            title: L10n.t("幻灯片播放（P）", "Slideshow (P)"),
+            action: #selector(MainWindowController.toggleSlideshow(_:)),
+            keyEquivalent: ""
+        )
+        slideshowItem.target = openFolderTarget
+
         viewMenu.addItem(previousItem)
         viewMenu.addItem(nextItem)
         viewMenu.addItem(.separator())
         viewMenu.addItem(playItem)
         viewMenu.addItem(previousFrameItem)
         viewMenu.addItem(nextFrameItem)
+        viewMenu.addItem(.separator())
+        viewMenu.addItem(slideshowItem)
         viewMenu.addItem(.separator())
         viewMenu.addItem(refreshItem)
         viewMenuItem.submenu = viewMenu
@@ -549,6 +558,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         zoomMenu.addItem(zoomOutItem)
         zoomMenuItem.submenu = zoomMenu
         inspectMenu.addItem(zoomMenuItem)
+
+        // 幻灯片选项：随机 / 包含子文件夹 / 间隔 / 过渡
+        let slideshowOptionsItem = NSMenuItem(
+            title: L10n.t("幻灯片", "Slideshow"),
+            action: nil,
+            keyEquivalent: ""
+        )
+        let slideshowOptionsMenu = NSMenu(title: L10n.t("幻灯片", "Slideshow"))
+        let shuffleItem = NSMenuItem(
+            title: L10n.t("随机播放", "Shuffle"),
+            action: #selector(MainWindowController.toggleSlideshowShuffle(_:)),
+            keyEquivalent: ""
+        )
+        shuffleItem.target = openFolderTarget
+        let subfoldersItem = NSMenuItem(
+            title: L10n.t("包含子文件夹", "Include Subfolders"),
+            action: #selector(MainWindowController.toggleSlideshowSubfolders(_:)),
+            keyEquivalent: ""
+        )
+        subfoldersItem.target = openFolderTarget
+        slideshowOptionsMenu.addItem(shuffleItem)
+        slideshowOptionsMenu.addItem(subfoldersItem)
+        slideshowOptionsMenu.addItem(.separator())
+
+        let intervalItem = NSMenuItem(title: L10n.t("间隔", "Interval"), action: nil, keyEquivalent: "")
+        let intervalMenu = NSMenu(title: L10n.t("间隔", "Interval"))
+        for seconds in SlideshowPreferences.intervalOptions {
+            intervalMenu.addItem(modeItem(
+                L10n.t("\(Int(seconds)) 秒", "\(Int(seconds)) s"),
+                action: #selector(MainWindowController.setSlideshowInterval(_:)),
+                raw: Int(seconds)
+            ))
+        }
+        intervalItem.submenu = intervalMenu
+        slideshowOptionsMenu.addItem(intervalItem)
+
+        let transitionItem = NSMenuItem(title: L10n.t("过渡效果", "Transition"), action: nil, keyEquivalent: "")
+        let transitionMenu = NSMenu(title: L10n.t("过渡效果", "Transition"))
+        for transition in SlideshowTransition.allCases {
+            transitionMenu.addItem(modeItem(
+                transition.title,
+                action: #selector(MainWindowController.setSlideshowTransition(_:)),
+                raw: transition.rawValue
+            ))
+        }
+        transitionItem.submenu = transitionMenu
+        slideshowOptionsMenu.addItem(transitionItem)
+        slideshowOptionsItem.submenu = slideshowOptionsMenu
+        inspectMenu.addItem(slideshowOptionsItem)
 
         // 背景样式
         let bgMenuItem = NSMenuItem(title: L10n.t("背景样式", "Background"), action: nil, keyEquivalent: "")

@@ -203,9 +203,10 @@ final class SDRToHDRController {
 
     /// 全局开关开启时，为已预取的邻图后台生成 gain map；不改变当前画面。
     /// 预取使用独立低优先级队列，避免阻塞用户切到的当前图。
-    func prefetch(loaded: LoadedImage, item: ImageItem) {
+    /// `force` 用于幻灯片：不依赖「AI HDR 邻图预取」开关，保证下一张已就绪。
+    func prefetch(loaded: LoadedImage, item: ImageItem, force: Bool = false) {
         guard enabled,
-              PrefetchPreferences.sdrToHDRPrefetchEnabled,
+              force || PrefetchPreferences.sdrToHDRPrefetchEnabled,
               !MemoryPressureMonitor.shared.shouldPausePrefetch,
               inference.isAvailable,
               Self.supports(loaded),
@@ -230,7 +231,7 @@ final class SDRToHDRController {
             let elapsed = CFAbsoluteTimeGetCurrent() - startedAt
             self.prefetchInFlight.remove(keyString)
             guard self.enabled,
-                  PrefetchPreferences.sdrToHDRPrefetchEnabled,
+                  force || PrefetchPreferences.sdrToHDRPrefetchEnabled,
                   !MemoryPressureMonitor.shared.shouldPausePrefetch
             else { return }
 

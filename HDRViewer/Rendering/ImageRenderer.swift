@@ -1,5 +1,6 @@
 import MetalKit
 import CoreImage
+import QuartzCore
 
 /// 一次纹理上传的取消令牌；只允许最新请求落地。
 private final class TextureUploadTask {
@@ -45,6 +46,35 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
     private var zoom: CGFloat = 1.0
     private var panOffset: CGPoint = .zero
     private(set) var zoomMode: ViewPreferences.ZoomMode = .fit
+
+    /// 新纹理仍在后台上传时，GMNet 结果先挂起，避免把新图的 gain map 套到旧图上。
+    private struct PendingGainMap {
+        let texture: MTLTexture
+        let qmax: Float
+        let strength: Float
+    }
+    private var pendingGainMap: PendingGainMap?
+    private var pendingAdjustments: ImageAdjustments?
+    private var awaitingTexture = false
+
+    /// 幻灯片过渡：保留上一张纹理及其 headroom / gain map / 变换。
+    private var pendingTransition: SlideshowTransition = .none
+    private var previousTexture: MTLTexture?
+    private var previousImageSize: CGSize = .zero
+    private var previousImageHeadroom: Float = 1
+    private var previousGainMapTexture: MTLTexture?
+    private var previousGainScale: Float = 0
+    private var previousAdjustments = ImageAdjustments.identity
+    private var previousZoom: CGFloat = 1
+    private var previousPanOffset = CGPoint.zero
+    private var previousZoomMode: ViewPreferences.ZoomMode = .fit
+    private var transitionEffect: SlideshowTransition = .none
+    private var transitionStartedAt: CFTimeInterval = 0
+    private(set) var isTransitioning = false
+    /// 过渡期间新旧纹理同时驻留；超大图不保留上一张，避免峰值显存翻倍过多。
+    private static let transitionTextureBudget = 1_200_000_000
+    /// 过渡绘制完最后一帧后回调，用于停止 CADisplayLink。
+    var onTransitionFinished: (() -> Void)?
     /// 底部悬浮层（胶片条）的高度，视图坐标；fit 模式构图时为它让位。
     private var bottomInset: CGFloat = 0
     /// 顶部标题栏 / 工具栏让出的高度，视图坐标；全屏铺满时为 0。
@@ -254,17 +284,14 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
     /// 上传完成后再回主线程替换 texture / headroom 并请求重绘。
     func setImage(_ image: CIImage, metadata: ImageMetadata, resetView: Bool = true) {
         uploadTask?.cancel()
+        finishTransition()
         let task = TextureUploadTask()
         uploadTask = task
+        awaitingTexture = true
+        pendingGainMap = nil
+        pendingAdjustments = nil
 
-        if resetView { resetTransform() }
         let headroom = max(metadata.contentHeadroom, 1.0)
-        // 新纹理先回到原始 headroom；如果 SDR→HDR 开关仍然打开，
-        // ImageViewController 会在 onTextureReady/缓存命中后重新应用 gain map。
-        gainMapTexture = nil
-        gainScale = 0
-        baseImageHeadroom = headroom
-        imageHeadroom = headroom
         let orientation = metadata.orientation
         // 上传过程不持有 renderer，视图关闭后 token 取消即可让它尽快结束。
         let device = self.device
@@ -315,14 +342,82 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
 
             DispatchQueue.main.async {
                 guard let self, self.uploadTask === task, !task.isCancelled else { return }
+
+                // 先保留旧画面，再一次性切换新纹理、headroom、gain map 和调整参数，
+                // 避免旧图在新纹理上传期间先变色或先重排。
+                if self.pendingTransition != .none,
+                   let oldTexture = self.texture,
+                   self.imageSize.width > 0,
+                   oldTexture.width * oldTexture.height * 8
+                    + prepared.width * prepared.height * 8
+                    <= Self.transitionTextureBudget {
+                    self.capturePreviousFrame(oldTexture: oldTexture)
+                    self.transitionEffect = self.pendingTransition
+                    self.transitionStartedAt = CACurrentMediaTime()
+                    self.isTransitioning = true
+                } else {
+                    self.clearPreviousFrame()
+                }
+                self.pendingTransition = .none
+
                 self.texture = texture
                 self.imageSize = prepared.size
+                if resetView { self.resetTransform() }
                 self.baseImageHeadroom = headroom
+                if let pendingAdjustments = self.pendingAdjustments {
+                    self.adjustments = pendingAdjustments
+                    self.pendingAdjustments = nil
+                }
+                self.gainMapTexture = nil
+                self.gainScale = 0
+                if let pendingGainMap = self.pendingGainMap {
+                    self.gainMapTexture = pendingGainMap.texture
+                    self.gainScale = pendingGainMap.qmax * min(max(pendingGainMap.strength, 0), 1)
+                    self.pendingGainMap = nil
+                }
+                self.awaitingTexture = false
                 self.updateImageHeadroom()
                 NSLog("[HDRViewer] texture \(prepared.width)x\(prepared.height) headroom=\(self.imageHeadroom)")
                 self.onTextureReady?()
             }
         }
+    }
+
+    /// 设置下一次纹理就绪时使用的过渡效果；`.none` 表示直接切换。
+    func setTransition(_ transition: SlideshowTransition?) {
+        pendingTransition = transition ?? .none
+    }
+
+    private func capturePreviousFrame(oldTexture: MTLTexture) {
+        previousTexture = oldTexture
+        previousImageSize = imageSize
+        previousImageHeadroom = imageHeadroom
+        previousGainMapTexture = gainMapTexture
+        previousGainScale = gainScale
+        previousAdjustments = adjustments
+        previousZoom = zoom
+        previousPanOffset = panOffset
+        previousZoomMode = zoomMode
+    }
+
+    private func clearPreviousFrame() {
+        previousTexture = nil
+        previousImageSize = .zero
+        previousImageHeadroom = 1
+        previousGainMapTexture = nil
+        previousGainScale = 0
+        previousAdjustments = .identity
+        previousZoom = 1
+        previousPanOffset = .zero
+        previousZoomMode = .fit
+        transitionEffect = .none
+        isTransitioning = false
+    }
+
+    private func finishTransition() {
+        guard isTransitioning || previousTexture != nil else { return }
+        clearPreviousFrame()
+        onTransitionFinished?()
     }
 
     /// 应用 GMNet gain map；`strength` 只改变显示时的指数，不需要重新推理。
@@ -358,20 +453,43 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
             )
         }
 
+        if awaitingTexture {
+            // 新纹理还没上屏，gain map 属于新图；先挂起，避免作用到旧纹理。
+            pendingGainMap = PendingGainMap(texture: texture, qmax: qmax, strength: strength)
+            return
+        }
         gainMapTexture = texture
         updateSDRToHDRHeadroom(qmax: qmax, strength: strength)
     }
 
     func setSDRToHDRStrength(_ strength: Float, qmax: Float) {
+        if awaitingTexture {
+            guard let pending = pendingGainMap else { return }
+            pendingGainMap = PendingGainMap(
+                texture: pending.texture,
+                qmax: qmax,
+                strength: strength
+            )
+            return
+        }
         updateSDRToHDRHeadroom(qmax: qmax, strength: strength)
     }
 
     func setAdjustments(_ adjustments: ImageAdjustments) {
-        self.adjustments = adjustments.clamped()
+        let clamped = adjustments.clamped()
+        if awaitingTexture {
+            pendingAdjustments = clamped
+            return
+        }
+        self.adjustments = clamped
         updateImageHeadroom()
     }
 
     func clearSDRToHDR() {
+        if awaitingTexture {
+            pendingGainMap = nil
+            return
+        }
         gainMapTexture = nil
         gainScale = 0
         updateImageHeadroom()
@@ -394,6 +512,11 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
     func clear() {
         uploadTask?.cancel()
         uploadTask = nil
+        finishTransition()
+        awaitingTexture = false
+        pendingGainMap = nil
+        pendingAdjustments = nil
+        pendingTransition = .none
         texture = nil
         imageSize = .zero
         imageHeadroom = 1.0
@@ -460,72 +583,89 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
             return
         }
 
-        var scale = SIMD2<Float>(1, 1)
-        var offset = SIMD2<Float>(0, 0)
+        let drawableSize = view.drawableSize
+        let viewSize = view.bounds.size
+        let geometry = renderGeometry(
+            imageSize: imageSize,
+            zoomMode: zoomMode,
+            zoom: zoom,
+            panOffset: panOffset,
+            drawableSize: drawableSize,
+            viewSize: viewSize
+        )
 
-        // 这里只判断有没有纹理，纹理本身在最后统一传给 toneMap.encode。
-        if texture != nil {
-            let drawableSize = view.drawableSize
-            let viewSize = view.bounds.size
-            var fitScale = SIMD2<Float>(1, 1)
-            var fitVerticalShift: Float = 0
-
-            if drawableSize.width > 0, drawableSize.height > 0,
-               imageSize.width > 0, imageSize.height > 0 {
-                switch zoomMode {
-                case .fit:
-                    // 完整放进「去掉顶部工具栏 / 底部胶片条后的可见区域」；
-                    // 两个 inset 都从视图坐标换算成 drawable 像素。
-                    let insetPixels: Float
-                    if bottomInset > 0, viewSize.height > 0 {
-                        insetPixels = Float(bottomInset * drawableSize.height / viewSize.height)
-                    } else {
-                        insetPixels = 0
-                    }
-                    let topInsetPixels: Float
-                    if topInset > 0, viewSize.height > 0 {
-                        topInsetPixels = Float(topInset * drawableSize.height / viewSize.height)
-                    } else {
-                        topInsetPixels = 0
-                    }
-                    let mapping = Self.fitMapping(
-                        imageSize: imageSize,
-                        drawableSize: drawableSize,
-                        topInsetPixels: topInsetPixels,
-                        bottomInsetPixels: insetPixels
-                    )
-                    fitScale = mapping.scale
-                    fitVerticalShift = mapping.ndcShift
-                case .fill:
-                    // 等比铺满：一维正好铺满、另一维溢出裁切，宽高比不变。
-                    fitScale = Self.fillMapping(imageSize: imageSize, drawableSize: drawableSize)
-                case .actual:
-                    // 1:1 像素：纹理像素 / 视图坐标点（Retina 上 1 纹理像素 = 2 设备像素，
-                    // 与 macOS 预览的「实际大小」一致）。
-                    fitScale.x = Float(imageSize.width / viewSize.width)
-                    fitScale.y = Float(imageSize.height / viewSize.height)
+        // 缩放百分比：相对「实际像素 1:1」（1 纹理像素 / 1 视图点）。
+        if imageSize.width > 0, viewSize.width > 0, texture != nil {
+            let actualScale = Float(imageSize.width / viewSize.width)
+            if actualScale > 0 {
+                let percent = Int((geometry.scale.x / actualScale * 100).rounded())
+                if percent != zoomPercent {
+                    zoomPercent = percent
+                    onZoomPercentChange?(percent)
                 }
             }
+        }
 
-            let zoomScale = Float(zoom)
-            scale = SIMD2<Float>(fitScale.x * zoomScale, fitScale.y * zoomScale)
-            offset = SIMD2<Float>(
-                viewSize.width > 0 ? Float(panOffset.x / viewSize.width * 2.0) : 0,
-                viewSize.height > 0 ? Float(panOffset.y / viewSize.height * 2.0) : 0
-            )
-            // fit 模式把图像中心从整窗中心上移半个 inset（fill/actual 不偏移）
-            offset.y += fitVerticalShift
-
-            // 缩放百分比：相对「实际像素 1:1」（1 纹理像素 / 1 视图点）。
-            if imageSize.width > 0, viewSize.width > 0 {
-                let actualScale = Float(imageSize.width / viewSize.width)
-                if actualScale > 0 {
-                    let percent = Int((scale.x / actualScale * 100).rounded())
-                    if percent != zoomPercent {
-                        zoomPercent = percent
-                        onZoomPercentChange?(percent)
-                    }
+        if isTransitioning,
+           let previousTexture,
+           imageSize.width > 0,
+           previousImageSize.width > 0,
+           let currentTexture = texture {
+            let progress = transitionProgress()
+            if progress >= 1 {
+                // 最后一帧直接画当前图，避免旧图在 fit 留白区多留一帧。
+                finishTransition()
+            } else {
+                let previousGeometry = renderGeometry(
+                    imageSize: previousImageSize,
+                    zoomMode: previousZoomMode,
+                    zoom: previousZoom,
+                    panOffset: previousPanOffset,
+                    drawableSize: drawableSize,
+                    viewSize: viewSize
+                )
+                var currentScale = geometry.scale
+                var currentOffset = geometry.offset
+                var currentOpacity: Float = 1
+                switch transitionEffect {
+                case .none:
+                    currentOpacity = 1
+                case .fade:
+                    currentOpacity = Float(progress)
+                case .slide:
+                    // 新图从右侧滑入，旧图保持不动，形成覆盖式滑动。
+                    currentOffset.x += Float((1 - progress) * 2)
+                    currentOpacity = 1
+                case .zoom:
+                    let scale = Float(0.94 + 0.06 * progress)
+                    currentScale *= scale
+                    currentOpacity = Float(progress)
                 }
+
+                toneMap.encodeTransition(
+                    previous: previousTexture,
+                    previousContentHeadroom: previousImageHeadroom,
+                    previousGainMap: previousGainMapTexture,
+                    previousGainScale: previousGainScale,
+                    previousAdjustments: previousAdjustments,
+                    previousScale: previousGeometry.scale,
+                    previousOffset: previousGeometry.offset,
+                    current: currentTexture,
+                    currentContentHeadroom: imageHeadroom,
+                    currentGainMap: gainMapTexture,
+                    currentGainScale: gainScale,
+                    currentAdjustments: adjustments,
+                    currentScale: currentScale,
+                    currentOffset: currentOffset,
+                    currentOpacity: currentOpacity,
+                    output: drawable.texture,
+                    commandBuffer: commandBuffer,
+                    displayHeadroom: displayHeadroom,
+                    clearColor: view.clearColor
+                )
+                commandBuffer.present(drawable)
+                commandBuffer.commit()
+                return
             }
         }
 
@@ -538,13 +678,77 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
             gainMap: gainMapTexture,
             gainScale: gainScale,
             adjustments: adjustments,
-            scale: scale,
-            offset: offset,
+            scale: geometry.scale,
+            offset: geometry.offset,
             clearColor: view.clearColor
         )
 
         commandBuffer.present(drawable)
         commandBuffer.commit()
+    }
+
+    private func transitionProgress() -> CGFloat {
+        guard transitionEffect != .none else { return 1 }
+        let duration = max(transitionEffect.duration, 0.01)
+        let t = min(max((CACurrentMediaTime() - transitionStartedAt) / duration, 0), 1)
+        return CGFloat(t * t * (3 - 2 * t))
+    }
+
+    private func renderGeometry(
+        imageSize: CGSize,
+        zoomMode: ViewPreferences.ZoomMode,
+        zoom: CGFloat,
+        panOffset: CGPoint,
+        drawableSize: CGSize,
+        viewSize: CGSize
+    ) -> (scale: SIMD2<Float>, offset: SIMD2<Float>) {
+        var fitScale = SIMD2<Float>(1, 1)
+        var fitVerticalShift: Float = 0
+
+        if drawableSize.width > 0, drawableSize.height > 0,
+           imageSize.width > 0, imageSize.height > 0 {
+            switch zoomMode {
+            case .fit:
+                // 完整放进「去掉顶部工具栏 / 底部胶片条后的可见区域」；
+                // 两个 inset 都从视图坐标换算成 drawable 像素。
+                let insetPixels: Float
+                if bottomInset > 0, viewSize.height > 0 {
+                    insetPixels = Float(bottomInset * drawableSize.height / viewSize.height)
+                } else {
+                    insetPixels = 0
+                }
+                let topInsetPixels: Float
+                if topInset > 0, viewSize.height > 0 {
+                    topInsetPixels = Float(topInset * drawableSize.height / viewSize.height)
+                } else {
+                    topInsetPixels = 0
+                }
+                let mapping = Self.fitMapping(
+                    imageSize: imageSize,
+                    drawableSize: drawableSize,
+                    topInsetPixels: topInsetPixels,
+                    bottomInsetPixels: insetPixels
+                )
+                fitScale = mapping.scale
+                fitVerticalShift = mapping.ndcShift
+            case .fill:
+                fitScale = Self.fillMapping(imageSize: imageSize, drawableSize: drawableSize)
+            case .actual:
+                fitScale.x = Float(imageSize.width / viewSize.width)
+                fitScale.y = Float(imageSize.height / viewSize.height)
+            }
+        }
+
+        let zoomScale = Float(zoom)
+        var offset = SIMD2<Float>(
+            viewSize.width > 0 ? Float(panOffset.x / viewSize.width * 2.0) : 0,
+            viewSize.height > 0 ? Float(panOffset.y / viewSize.height * 2.0) : 0
+        )
+        offset.y += fitVerticalShift
+        return (
+            SIMD2<Float>(fitScale.x * zoomScale, fitScale.y * zoomScale),
+            offset
+        )
     }
 
     /// fit 模式的构图数学：把图像完整放进「去掉上下悬浮层后的可见区域」。

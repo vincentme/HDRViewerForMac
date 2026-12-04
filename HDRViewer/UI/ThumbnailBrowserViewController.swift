@@ -236,6 +236,15 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
         select(index: index, notify: notify)
     }
 
+    /// 幻灯片播放到当前目录之外的子文件夹图片时，清掉列表里的旧选中，
+    /// 避免胶片条 / 网格显示一张与画面不符的高亮。
+    func clearSelection() {
+        guard currentFlatIndex != nil else { return }
+        suppressSelectionCallback = true
+        collectionView.deselectAll(nil)
+        suppressSelectionCallback = false
+    }
+
     func selectRelative(offset: Int) {
         guard !images.isEmpty else { return }
         let current = currentFlatIndex

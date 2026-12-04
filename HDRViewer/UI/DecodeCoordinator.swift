@@ -86,6 +86,15 @@ final class DecodeCoordinator {
         prefetchAround(item)
     }
 
+    /// 幻灯片：按播放顺序预热后续图片。解码完成会走 onPrefetched，
+    /// 进而触发 AI HDR gain map 预取。内存压力下自动放弃。
+    func prewarm(items: [ImageItem]) {
+        guard !items.isEmpty,
+              !MemoryPressureMonitor.shared.shouldPausePrefetch
+        else { return }
+        loader.prefetch(items: items, keeping: currentItem)
+    }
+
     func applyMemoryBudget() {
         loader.applyMemoryBudget()
     }

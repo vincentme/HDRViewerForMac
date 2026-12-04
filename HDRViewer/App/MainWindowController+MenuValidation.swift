@@ -42,6 +42,22 @@ extension MainWindowController: NSMenuItemValidation {
             menuItem.title = mainViewController.isFilmstripHidden
                 ? L10n.t("显示胶片条", "Show Filmstrip")
                 : L10n.t("隐藏胶片条", "Hide Filmstrip")
+        case #selector(toggleSlideshow(_:)):
+            menuItem.title = mainViewController.isSlideshowActive
+                ? L10n.t("停止幻灯片（P）", "Stop Slideshow (P)")
+                : L10n.t("幻灯片播放（P）", "Slideshow (P)")
+            menuItem.state = mainViewController.isSlideshowActive ? .on : .off
+            return mainViewController.canStartSlideshow
+        case #selector(toggleSlideshowShuffle(_:)):
+            menuItem.state = SlideshowPreferences.shuffle ? .on : .off
+        case #selector(toggleSlideshowSubfolders(_:)):
+            menuItem.state = SlideshowPreferences.includeSubfolders ? .on : .off
+        case #selector(setSlideshowInterval(_:)):
+            let value = (menuItem.representedObject as? NSNumber)?.doubleValue ?? -1
+            menuItem.state = abs(value - SlideshowPreferences.interval) < 0.01 ? .on : .off
+        case #selector(setSlideshowTransition(_:)):
+            let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
+            menuItem.state = value == SlideshowPreferences.transition.rawValue ? .on : .off
         case #selector(setDecodeDimension(_:)):
             let value = (menuItem.representedObject as? NSNumber)?.intValue ?? -1
             menuItem.state = value == DecodePreferences.maxDecodeDimension ? .on : .off

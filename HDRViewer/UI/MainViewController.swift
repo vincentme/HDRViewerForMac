@@ -62,6 +62,14 @@ final class MainViewController: NSViewController {
     private var currentImageIsProxy = false
     private var lastDisplayedItem: ImageItem?
     private var currentLoadedImage: LoadedImage?
+    private var slideshowPlaylist: SlideshowPlaylist?
+    private var slideshowTimer: Timer?
+    private var slideshowPaused = false
+    private var isAdvancingSlideshow = false
+    var isSlideshowActive: Bool { slideshowPlaylist != nil }
+    var isSlideshowPaused: Bool { slideshowPaused }
+    var canStartSlideshow: Bool { isSlideshowActive || !slideshowItems().isEmpty }
+    var onSlideshowStateChange: (() -> Void)?
     private lazy var contentContainer = ContentContainerViewController(
         imageViewController: imageViewController,
         filmstripViewController: filmstripViewController,
@@ -353,7 +361,12 @@ final class MainViewController: NSViewController {
             self?.updateSDRToHDRControl()
         }
         decode.onPrefetched = { [weak self] item, loaded in
-            self?.sdrToHDR.prefetch(loaded: loaded, item: item)
+            guard let self else { return }
+            self.sdrToHDR.prefetch(
+                loaded: loaded,
+                item: item,
+                force: self.isSlideshowActive
+            )
         }
         MemoryPressureMonitor.shared.onChange = { [weak self] level in
             guard let self else { return }
@@ -390,11 +403,20 @@ final class MainViewController: NSViewController {
             self.currentImageIsProxy = isPreview
             self.lastDisplayedItem = item
             self.currentLoadedImage = loaded
+            let slideTransition: SlideshowTransition? = {
+                guard !isUpgrade,
+                      let playlist = self.slideshowPlaylist,
+                      let current = playlist.current,
+                      current.isSameFile(as: item)
+                else { return nil }
+                return SlideshowPreferences.transition
+            }()
             self.imageViewController.display(
                 loaded,
                 fileName: item.displayPath,
                 resetView: !isUpgrade,
-                resetAdjustments: !isUpgrade
+                resetAdjustments: !isUpgrade,
+                transition: slideTransition
             )
             if !isUpgrade, restoredAdjustments != .identity {
                 self.imageViewController.setAdjustments(restoredAdjustments)
@@ -408,6 +430,9 @@ final class MainViewController: NSViewController {
             self.sdrToHDR.prepare(loaded: loaded, item: item)
             self.updateSDRToHDRControl()
             self.updateInspectorZoom()
+            if !isUpgrade {
+                self.slideshowDidDisplay(item)
+            }
             // 如果偏好就是 1:1，代理出图后立即补全尺寸。
             if isPreview, self.imageViewController.currentZoomMode == .actual {
                 self.decode.requestFullResolution()
@@ -427,6 +452,7 @@ final class MainViewController: NSViewController {
                     self?.decode.reloadCurrent()
                 }
             )
+            self.slideshowDidFail(item)
         }
         decode.onLoading = { [weak self] item in
             self?.imageViewController.showLoading(fileName: item.displayPath)
@@ -449,6 +475,7 @@ final class MainViewController: NSViewController {
     }
 
     deinit {
+        slideshowTimer?.invalidate()
         folderWatcher.stop()
         folderMemory.flush()
         NotificationCenter.default.removeObserver(self)
@@ -767,6 +794,9 @@ final class MainViewController: NSViewController {
     /// 切换网格 / 单张。菜单、工具栏按钮和 G/E 快捷键都汇聚到这里；
     /// 进入网格时把键盘焦点交给网格，返回单张时交回目录树（沿用既有焦点模型）。
     func setViewMode(_ mode: ViewPreferences.ViewMode, persist: Bool = true) {
+        if mode == .grid {
+            stopSlideshow()
+        }
         if persist { ViewPreferences.viewMode = mode }
         let changed = viewMode != mode
         viewMode = mode
@@ -914,6 +944,236 @@ final class MainViewController: NSViewController {
 
     @objc func nextFrame(_ sender: Any?) {
         imageViewController.stepFrame(by: 1)
+    }
+
+    // MARK: - 幻灯片
+
+    func toggleSlideshow() {
+        if isSlideshowActive {
+            stopSlideshow()
+        } else {
+            startSlideshow()
+        }
+    }
+
+    func startSlideshow() {
+        guard !isSlideshowActive else { return }
+        if viewMode == .grid {
+            setViewMode(.loupe)
+        }
+        let items = slideshowItems()
+        guard !items.isEmpty else {
+            showTransientStatus(L10n.t(
+                "当前文件夹没有可播放的图片",
+                "No playable images in the current folder"
+            ))
+            return
+        }
+        let playlist = SlideshowPlaylist(
+            items: items,
+            startingAt: currentImage,
+            shuffle: SlideshowPreferences.shuffle
+        )
+        slideshowPlaylist = playlist
+        slideshowPaused = false
+        updateSlideshowStatus()
+        onSlideshowStateChange?()
+
+        guard let first = playlist.current else { return }
+        if currentImage?.isSameFile(as: first) == true,
+           lastDisplayedItem?.isSameFile(as: first) == true {
+            scheduleSlideshowTimer()
+            prewarmSlideshow()
+        } else {
+            showSlideshowItem(first)
+        }
+    }
+
+    func stopSlideshow() {
+        guard isSlideshowActive else { return }
+        slideshowTimer?.invalidate()
+        slideshowTimer = nil
+        slideshowPlaylist = nil
+        slideshowPaused = false
+        updateStatus(count: browserViewController.allItems.count)
+        onSlideshowStateChange?()
+        decode.prefetchNeighbors()
+    }
+
+    func toggleSlideshowPause() {
+        guard isSlideshowActive else { return }
+        slideshowPaused.toggle()
+        if slideshowPaused {
+            slideshowTimer?.invalidate()
+            slideshowTimer = nil
+        } else {
+            scheduleSlideshowTimer()
+        }
+        onSlideshowStateChange?()
+    }
+
+    func slideshowStep(_ offset: Int) {
+        guard var playlist = slideshowPlaylist else { return }
+        if offset >= 0 {
+            playlist.advance()
+        } else {
+            playlist.rewind()
+        }
+        slideshowPlaylist = playlist
+        showSlideshowItem()
+        updateSlideshowStatus()
+        onSlideshowStateChange?()
+    }
+
+    func toggleSlideshowShuffle() {
+        SlideshowPreferences.shuffle.toggle()
+        restartSlideshowIfNeeded()
+        onSlideshowStateChange?()
+    }
+
+    func toggleSlideshowSubfolders() {
+        SlideshowPreferences.includeSubfolders.toggle()
+        restartSlideshowIfNeeded()
+        onSlideshowStateChange?()
+    }
+
+    func setSlideshowInterval(_ interval: TimeInterval) {
+        SlideshowPreferences.interval = interval
+        if isSlideshowActive, !slideshowPaused {
+            scheduleSlideshowTimer()
+        }
+    }
+
+    func setSlideshowTransition(_ transition: SlideshowTransition) {
+        SlideshowPreferences.transition = transition
+    }
+
+    private func slideshowItems() -> [ImageItem] {
+        guard SlideshowPreferences.includeSubfolders, let folder = currentFolderURL else {
+            return currentFolderItems
+        }
+        let subtree = browserViewController.imagesInSubtree(of: folder)
+        guard !subtree.isEmpty else { return currentFolderItems }
+        let directPaths = Set(currentFolderItems.map(\.url.path))
+        return currentFolderItems + subtree.filter { !directPaths.contains($0.url.path) }
+    }
+
+    private func restartSlideshowIfNeeded() {
+        guard isSlideshowActive else { return }
+        let wasPaused = slideshowPaused
+        let current = slideshowPlaylist?.current ?? currentImage
+        let items = slideshowItems()
+        guard !items.isEmpty else {
+            stopSlideshow()
+            return
+        }
+        let playlist = SlideshowPlaylist(
+            items: items,
+            startingAt: current,
+            shuffle: SlideshowPreferences.shuffle
+        )
+        slideshowPlaylist = playlist
+        slideshowPaused = wasPaused
+        updateSlideshowStatus()
+        slideshowTimer?.invalidate()
+        slideshowTimer = nil
+        guard let first = playlist.current else { return }
+        if wasPaused {
+            showSlideshowItem(first)
+        } else if currentImage?.isSameFile(as: first) == true,
+                  lastDisplayedItem?.isSameFile(as: first) == true {
+            scheduleSlideshowTimer()
+            prewarmSlideshow()
+        } else {
+            showSlideshowItem(first)
+        }
+    }
+
+    private func showSlideshowItem(_ item: ImageItem? = nil) {
+        guard let playlist = slideshowPlaylist,
+              let target = item ?? playlist.current
+        else {
+            stopSlideshow()
+            return
+        }
+        let alreadyShowing = currentImage?.isSameFile(as: target) == true
+            && lastDisplayedItem?.isSameFile(as: target) == true
+
+        isAdvancingSlideshow = true
+        showImage(target, playlist: playlist.items)
+        isAdvancingSlideshow = false
+
+        if alreadyShowing {
+            slideshowDidDisplay(target)
+        } else {
+            prewarmSlideshow()
+        }
+    }
+
+    private func slideshowDidDisplay(_ item: ImageItem) {
+        guard let playlist = slideshowPlaylist,
+              !slideshowPaused,
+              let current = playlist.current,
+              current.isSameFile(as: item)
+        else { return }
+        scheduleSlideshowTimer()
+        prewarmSlideshow()
+        updateSlideshowStatus()
+        onSlideshowStateChange?()
+    }
+
+    private func slideshowDidFail(_ item: ImageItem) {
+        guard let playlist = slideshowPlaylist,
+              let current = playlist.current,
+              current.isSameFile(as: item),
+              !slideshowPaused
+        else { return }
+        showTransientStatus(L10n.t(
+            "幻灯片跳过无法解码的图片",
+            "Slideshow skipped an image that could not be decoded"
+        ))
+        scheduleSlideshowTimer(after: 1)
+    }
+
+    private func advanceSlideshow() {
+        guard var playlist = slideshowPlaylist, !slideshowPaused else { return }
+        playlist.advance()
+        slideshowPlaylist = playlist
+        showSlideshowItem()
+        updateSlideshowStatus()
+        onSlideshowStateChange?()
+    }
+
+    private func updateSlideshowStatus() {
+        guard let playlist = slideshowPlaylist else { return }
+        statusLabel.stringValue = L10n.t(
+            "幻灯片 \(playlist.positionNumber) / \(playlist.count)",
+            "Slideshow \(playlist.positionNumber) / \(playlist.count)"
+        )
+    }
+
+    private func scheduleSlideshowTimer(after interval: TimeInterval? = nil) {
+        slideshowTimer?.invalidate()
+        slideshowTimer = nil
+        guard isSlideshowActive, !slideshowPaused else { return }
+        let timer = Timer(timeInterval: interval ?? SlideshowPreferences.interval, repeats: false) {
+            [weak self] _ in
+            self?.advanceSlideshow()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        slideshowTimer = timer
+    }
+
+    private func prewarmSlideshow() {
+        guard var probe = slideshowPlaylist, probe.count > 1 else { return }
+        var next: [ImageItem] = []
+        let count = min(3, probe.count - 1)
+        for _ in 0..<count {
+            if let item = probe.advance() {
+                next.append(item)
+            }
+        }
+        decode.prewarm(items: next)
     }
 
     #if DEBUG
@@ -1143,6 +1403,7 @@ final class MainViewController: NSViewController {
 
     private func startScan(preserveSelection: Bool = true) {
         guard let rootURL else { return }
+        stopSlideshow()
 
         scanTask?.cancel()
         if preserveSelection {
@@ -1228,6 +1489,10 @@ final class MainViewController: NSViewController {
     }
 
     private func updateStatus(count: Int) {
+        if isSlideshowActive {
+            updateSlideshowStatus()
+            return
+        }
         let suffix = lastSkippedCount > 0 ? L10n.skipped(lastSkippedCount) : ""
         statusLabel.stringValue = L10n.photos(count) + suffix
     }
@@ -1239,7 +1504,11 @@ final class MainViewController: NSViewController {
 
         let workItem = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            self.updateStatus(count: self.browserViewController.allItems.count)
+            if self.isSlideshowActive {
+                self.updateSlideshowStatus()
+            } else {
+                self.updateStatus(count: self.browserViewController.allItems.count)
+            }
         }
         statusResetWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: workItem)
@@ -1281,6 +1550,7 @@ final class MainViewController: NSViewController {
         let result = FolderItemMerger.merge(diff, into: currentItems)
         guard result.items != currentItems else { return }
 
+        stopSlideshow()
         NSLog("[HDRViewer] diff applied items=\(result.items.count) removals=\(diff.removals.count) prefixes=\(diff.removedDirectoryPrefixes.count) moves=\(diff.moves.count) upserts=\(diff.upserts.count)")
 
         browserViewController.applyDiff(result.items, changedURLs: result.changedURLs, root: rootURL)
@@ -1295,6 +1565,7 @@ final class MainViewController: NSViewController {
 
     /// 目录树选中变化：胶片条换一组图，并回到该目录上次查看的那张。
     private func folderDidChange(_ url: URL, images: [ImageItem], descendantCount: Int) {
+        stopSlideshow()
         currentFolderURL = url
         currentFolderItems = images
 
@@ -1372,6 +1643,11 @@ final class MainViewController: NSViewController {
               ordered != currentFolderItems
         else { return }
 
+        let itemSetChanged = Set(currentFolderItems.map(\.url.path))
+            != Set(ordered.map(\.url.path))
+        if itemSetChanged {
+            stopSlideshow()
+        }
         currentFolderItems = ordered
         filmstripViewController.configure(
             folderName: currentFolderDisplayName,
@@ -1380,12 +1656,17 @@ final class MainViewController: NSViewController {
             emptyHint: currentFolderEmptyHint
         )
         if let currentImage {
-            decode.updateCurrentItem(currentImage, images: ordered)
+            // 幻灯片进行中保持播放列表的预取顺序，避免排序日期回填后打乱预热。
+            decode.updateCurrentItem(
+                currentImage,
+                images: slideshowPlaylist?.items ?? ordered
+            )
         }
     }
 
     /// 显示一张图：同一张不重复解码，改名只更新路径，其余交给解码编排器。
-    private func showImage(_ item: ImageItem) {
+    private func showImage(_ item: ImageItem, playlist: [ImageItem]? = nil) {
+        let images = playlist ?? currentFolderItems
         if let current = currentImage {
             if item.url == current.url, item.modificationDate == current.modificationDate {
                 selectInBrowsers(item)
@@ -1393,7 +1674,7 @@ final class MainViewController: NSViewController {
             }
             if item.isSameFile(as: current), item.modificationDate == current.modificationDate {
                 // 只是改名/移动，画面不变
-                decode.updateCurrentItem(item, images: currentFolderItems)
+                decode.updateCurrentItem(item, images: images)
                 remember(item)
                 selectInBrowsers(item)
                 imageViewController.updateFileName(item.displayPath)
@@ -1408,8 +1689,22 @@ final class MainViewController: NSViewController {
         }
         remember(item)
         selectInBrowsers(item)
+        if slideshowPlaylist != nil,
+           !currentFolderItems.contains(where: { $0.isSameFile(as: item) }) {
+            filmstripViewController.clearSelection()
+            gridViewController.clearSelection()
+        }
+        if !isAdvancingSlideshow, var playlist = slideshowPlaylist {
+            if playlist.seek(to: item) {
+                slideshowPlaylist = playlist
+                scheduleSlideshowTimer()
+                onSlideshowStateChange?()
+            } else {
+                stopSlideshow()
+            }
+        }
         updateBackdrop(for: item)
-        decode.begin(item: item, images: currentFolderItems)
+        decode.begin(item: item, images: images)
     }
 
     /// 同步胶片条与网格的选中；两者共用同一份图片列表和选中语义。
@@ -1938,6 +2233,7 @@ final class MainViewController: NSViewController {
 
     /// 清空当前图像，并作废在途解码、预览和底图回调。
     private func clearCurrentImage() {
+        stopSlideshow()
         decode.clear()
         sdrToHDR.clear()
         currentLoadedImage = nil

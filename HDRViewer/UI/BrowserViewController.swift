@@ -315,6 +315,26 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         return node.folderURL
     }
 
+    /// 幻灯片「包含子文件夹」：按目录树深度优先收集该目录及其所有后代的直接图片。
+    /// 每个目录内部保持 FolderTree 的文件名顺序。
+    func imagesInSubtree(of folderURL: URL) -> [ImageItem] {
+        guard let tree = folderTree else { return [] }
+        let target = folderURL.standardizedFileURL.resolvingSymlinksInPath().path
+        guard let node = nodeByPath.values.first(where: {
+            $0.folderURL.standardizedFileURL.resolvingSymlinksInPath().path == target
+        }) else { return [] }
+
+        var result: [ImageItem] = []
+        func collect(_ node: BrowserNode) {
+            result.append(contentsOf: tree.directImages[node.folderURL] ?? [])
+            for child in node.children {
+                collect(child)
+            }
+        }
+        collect(node)
+        return result
+    }
+
     func focus() {
         view.window?.makeFirstResponder(outlineView)
     }

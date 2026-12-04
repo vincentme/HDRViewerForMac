@@ -38,6 +38,13 @@ final class ToneMapPipeline {
         descriptor.vertexFunction = vertexFunction
         descriptor.fragmentFunction = fragmentFunction
         descriptor.colorAttachments[0].pixelFormat = .rgba16Float
+        descriptor.colorAttachments[0].isBlendingEnabled = true
+        descriptor.colorAttachments[0].rgbBlendOperation = .add
+        descriptor.colorAttachments[0].alphaBlendOperation = .add
+        descriptor.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
+        descriptor.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
+        descriptor.colorAttachments[0].sourceAlphaBlendFactor = .one
+        descriptor.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
 
         guard let pipelineState = try? device.makeRenderPipelineState(descriptor: descriptor) else {
             NSLog("[HDRViewer] Metal: 无法创建 render pipeline")
@@ -105,47 +112,130 @@ final class ToneMapPipeline {
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
             return
         }
-
         if let input {
-            // params: xy = 画面缩放，z = 显示 headroom，w = 是否启用 tone mapping
-            // transform: xy = NDC 平移
-            var params = SIMD4<Float>(
-                scale.x,
-                scale.y,
-                max(displayHeadroom, 1.0),
-                Self.isToneMappingEnabled(contentHeadroom: contentHeadroom) ? 1.0 : 0.0
+            draw(
+                input: input,
+                encoder: encoder,
+                displayHeadroom: displayHeadroom,
+                contentHeadroom: contentHeadroom,
+                gainMap: gainMap,
+                gainScale: gainScale,
+                adjustments: adjustments,
+                scale: scale,
+                offset: offset,
+                opacity: 1
             )
-            var transform = SIMD4<Float>(offset.x, offset.y, 0, 0)
-            // x = gainScale（Qmax * strength）；yzw 预留。
-            var gainParams = SIMD4<Float>(gainScale, 0, 0, 0)
-            // x = exposure EV，y = contrast，z = highlights，w = shadows。
-            var adjustParams = SIMD4<Float>(
-                adjustments.exposure,
-                adjustments.contrast,
-                adjustments.highlights,
-                adjustments.shadows
-            )
-            // x = whites，y = blacks。
-            var adjustParams2 = SIMD4<Float>(
-                adjustments.whites,
-                adjustments.blacks,
-                0,
-                0
-            )
-
-            encoder.setRenderPipelineState(pipelineState)
-            encoder.setVertexBytes(&params, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
-            encoder.setVertexBytes(&transform, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
-            encoder.setFragmentBytes(&params, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
-            encoder.setFragmentBytes(&gainParams, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
-            encoder.setFragmentBytes(&adjustParams, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
-            encoder.setFragmentBytes(&adjustParams2, length: MemoryLayout<SIMD4<Float>>.stride, index: 3)
-            encoder.setFragmentTexture(input, index: 0)
-            encoder.setFragmentTexture(gainMap ?? fallbackGainTexture, index: 1)
-            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         }
-
         encoder.endEncoding()
+    }
+
+    /// 幻灯片过渡：先画上一张，再用透明度叠上当前张。
+    /// 当前张的 scale / offset / opacity 已经由调用方按过渡效果算好。
+    func encodeTransition(
+        previous: MTLTexture,
+        previousContentHeadroom: Float,
+        previousGainMap: MTLTexture?,
+        previousGainScale: Float,
+        previousAdjustments: ImageAdjustments,
+        previousScale: SIMD2<Float>,
+        previousOffset: SIMD2<Float>,
+        current: MTLTexture,
+        currentContentHeadroom: Float,
+        currentGainMap: MTLTexture?,
+        currentGainScale: Float,
+        currentAdjustments: ImageAdjustments,
+        currentScale: SIMD2<Float>,
+        currentOffset: SIMD2<Float>,
+        currentOpacity: Float,
+        output: MTLTexture,
+        commandBuffer: MTLCommandBuffer,
+        displayHeadroom: Float,
+        clearColor: MTLClearColor
+    ) {
+        let descriptor = MTLRenderPassDescriptor()
+        descriptor.colorAttachments[0].texture = output
+        descriptor.colorAttachments[0].loadAction = .clear
+        descriptor.colorAttachments[0].storeAction = .store
+        descriptor.colorAttachments[0].clearColor = clearColor
+
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else {
+            return
+        }
+        draw(
+            input: previous,
+            encoder: encoder,
+            displayHeadroom: displayHeadroom,
+            contentHeadroom: previousContentHeadroom,
+            gainMap: previousGainMap,
+            gainScale: previousGainScale,
+            adjustments: previousAdjustments,
+            scale: previousScale,
+            offset: previousOffset,
+            opacity: 1
+        )
+        draw(
+            input: current,
+            encoder: encoder,
+            displayHeadroom: displayHeadroom,
+            contentHeadroom: currentContentHeadroom,
+            gainMap: currentGainMap,
+            gainScale: currentGainScale,
+            adjustments: currentAdjustments,
+            scale: currentScale,
+            offset: currentOffset,
+            opacity: min(max(currentOpacity, 0), 1)
+        )
+        encoder.endEncoding()
+    }
+
+    private func draw(
+        input: MTLTexture,
+        encoder: MTLRenderCommandEncoder,
+        displayHeadroom: Float,
+        contentHeadroom: Float,
+        gainMap: MTLTexture?,
+        gainScale: Float,
+        adjustments: ImageAdjustments,
+        scale: SIMD2<Float>,
+        offset: SIMD2<Float>,
+        opacity: Float
+    ) {
+        // params: xy = 画面缩放，z = 显示 headroom，w = 是否启用 tone mapping
+        // transform: xy = NDC 平移
+        var params = SIMD4<Float>(
+            scale.x,
+            scale.y,
+            max(displayHeadroom, 1.0),
+            Self.isToneMappingEnabled(contentHeadroom: contentHeadroom) ? 1.0 : 0.0
+        )
+        var transform = SIMD4<Float>(offset.x, offset.y, 0, 0)
+        // x = gainScale（Qmax * strength）；y = 绘制透明度；zw 预留。
+        var gainParams = SIMD4<Float>(gainScale, opacity, 0, 0)
+        // x = exposure EV，y = contrast，z = highlights，w = shadows。
+        var adjustParams = SIMD4<Float>(
+            adjustments.exposure,
+            adjustments.contrast,
+            adjustments.highlights,
+            adjustments.shadows
+        )
+        // x = whites，y = blacks。
+        var adjustParams2 = SIMD4<Float>(
+            adjustments.whites,
+            adjustments.blacks,
+            0,
+            0
+        )
+
+        encoder.setRenderPipelineState(pipelineState)
+        encoder.setVertexBytes(&params, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+        encoder.setVertexBytes(&transform, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+        encoder.setFragmentBytes(&params, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+        encoder.setFragmentBytes(&gainParams, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+        encoder.setFragmentBytes(&adjustParams, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+        encoder.setFragmentBytes(&adjustParams2, length: MemoryLayout<SIMD4<Float>>.stride, index: 3)
+        encoder.setFragmentTexture(input, index: 0)
+        encoder.setFragmentTexture(gainMap ?? fallbackGainTexture, index: 1)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 
     private static let shaderSource = #"""
@@ -246,7 +336,7 @@ final class ToneMapPipeline {
             rgb *= ratio;
         }
 
-        return float4(rgb, sample.a);
+        return float4(rgb, sample.a * gainParams.y);
     }
     """#
 }

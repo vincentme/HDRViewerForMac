@@ -129,10 +129,10 @@ final class ViewCommandRouter {
         return .consumed
     }
 
-    /// 纯字母快捷键：F 禅模式、G 网格、E 单张。
+    /// 纯字母快捷键：F 禅模式、G 网格、E 单张、P 幻灯片。
     private func handleCharacterShortcut(_ event: NSEvent) -> NSEvent? {
         guard let key = event.charactersIgnoringModifiers?.lowercased(),
-              key == "f" || key == "g" || key == "e"
+              key == "f" || key == "g" || key == "e" || key == "p"
         else { return event }
 
         let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
@@ -151,6 +151,8 @@ final class ViewCommandRouter {
             mainViewController.setViewMode(.grid)
         case "e":
             mainViewController.setViewMode(.loupe)
+        case "p":
+            mainViewController.toggleSlideshow()
         default:
             return event
         }
