@@ -1,5 +1,4 @@
 import XCTest
-@testable import HDRViewer
 
 final class PhotoDateStoreTests: XCTestCase {
     func testPersistsAndReloadsDates() throws {

@@ -1,5 +1,4 @@
 import XCTest
-@testable import HDRViewer
 
 final class SlideshowPlaylistTests: XCTestCase {
     private func item(_ name: String) -> ImageItem {
