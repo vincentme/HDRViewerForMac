@@ -47,6 +47,8 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
     private(set) var zoomMode: ViewPreferences.ZoomMode = .fit
     /// 底部悬浮层（胶片条）的高度，视图坐标；fit 模式构图时为它让位。
     private var bottomInset: CGFloat = 0
+    /// 顶部标题栏 / 工具栏让出的高度，视图坐标；全屏铺满时为 0。
+    private(set) var topInset: CGFloat = 0
     /// 当前缩放相对「实际像素 1:1」的百分比；draw 时更新并回调。
     private(set) var zoomPercent: Int = 100
     /// 缩放百分比变化回调（draw 内触发，主线程）。
@@ -97,8 +99,20 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
         if let anchor,
            viewSize.width > 0,
            viewSize.height > 0,
-           let previousScale = Self.scale(for: zoomMode, imageSize: imageSize, viewSize: viewSize, bottomInset: bottomInset),
-           let targetScale = Self.scale(for: mode, imageSize: imageSize, viewSize: viewSize, bottomInset: bottomInset) {
+           let previousScale = Self.scale(
+               for: zoomMode,
+               imageSize: imageSize,
+               viewSize: viewSize,
+               bottomInset: bottomInset,
+               topInset: topInset
+           ),
+           let targetScale = Self.scale(
+               for: mode,
+               imageSize: imageSize,
+               viewSize: viewSize,
+               bottomInset: bottomInset,
+               topInset: topInset
+           ) {
             panOffset = Self.rebasedPan(
                 panOffset: panOffset,
                 anchor: anchor,
@@ -119,7 +133,8 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
         for mode: ViewPreferences.ZoomMode,
         imageSize: CGSize,
         viewSize: CGSize,
-        bottomInset: CGFloat
+        bottomInset: CGFloat,
+        topInset: CGFloat = 0
     ) -> CGSize? {
         guard imageSize.width > 0, imageSize.height > 0,
               viewSize.width > 0, viewSize.height > 0
@@ -130,6 +145,7 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
             let mapping = fitMapping(
                 imageSize: imageSize,
                 drawableSize: viewSize,
+                topInsetPixels: Float(topInset),
                 bottomInsetPixels: Float(bottomInset)
             )
             return CGSize(width: CGFloat(mapping.scale.x), height: CGFloat(mapping.scale.y))
@@ -211,6 +227,11 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
     /// 底部悬浮层高度变化时调用；draw 每帧重算 fit，无需额外失效逻辑。
     func setBottomInset(_ inset: CGFloat) {
         bottomInset = max(inset, 0)
+    }
+
+    /// 顶部标题栏 / 工具栏让出的高度；draw 每帧重算 fit。
+    func setTopInset(_ inset: CGFloat) {
+        topInset = max(inset, 0)
     }
 
     func zoom(by factor: CGFloat) {
@@ -453,17 +474,24 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
                imageSize.width > 0, imageSize.height > 0 {
                 switch zoomMode {
                 case .fit:
-                    // 完整放进「去掉底部胶片条后的可见区域」；inset 为 0 时
-                    // 与整窗适配一致。inset 从视图坐标换算成 drawable 像素。
+                    // 完整放进「去掉顶部工具栏 / 底部胶片条后的可见区域」；
+                    // 两个 inset 都从视图坐标换算成 drawable 像素。
                     let insetPixels: Float
                     if bottomInset > 0, viewSize.height > 0 {
                         insetPixels = Float(bottomInset * drawableSize.height / viewSize.height)
                     } else {
                         insetPixels = 0
                     }
+                    let topInsetPixels: Float
+                    if topInset > 0, viewSize.height > 0 {
+                        topInsetPixels = Float(topInset * drawableSize.height / viewSize.height)
+                    } else {
+                        topInsetPixels = 0
+                    }
                     let mapping = Self.fitMapping(
                         imageSize: imageSize,
                         drawableSize: drawableSize,
+                        topInsetPixels: topInsetPixels,
                         bottomInsetPixels: insetPixels
                     )
                     fitScale = mapping.scale
@@ -519,34 +547,36 @@ final class ImageRenderer: NSObject, MTKViewDelegate {
         commandBuffer.commit()
     }
 
-    /// fit 模式的构图数学：把图像完整放进「去掉底部悬浮层后的可见区域」。
+    /// fit 模式的构图数学：把图像完整放进「去掉上下悬浮层后的可见区域」。
     ///
-    /// 返回相对整个 drawable 的缩放，以及把图像中心从整窗中心上移
-    /// 半个 inset 的 NDC 垂直偏移。`bottomInsetPixels` 为 0 时与旧的
-    /// 整窗适配公式完全一致。
+    /// 返回相对整个 drawable 的缩放，以及把图像中心从整窗中心
+    /// 按 (bottomInset − topInset) / 2 平移的 NDC 垂直偏移。
+    /// 两个 inset 都为 0 时与旧的整窗适配公式完全一致。
     static func fitMapping(
         imageSize: CGSize,
         drawableSize: CGSize,
+        topInsetPixels: Float = 0,
         bottomInsetPixels: Float
     ) -> (scale: SIMD2<Float>, ndcShift: Float) {
         let width = Float(drawableSize.width)
         let height = Float(drawableSize.height)
         guard width > 0, height > 0, imageSize.width > 0, imageSize.height > 0,
-              height - bottomInsetPixels > 0
+              height - topInsetPixels - bottomInsetPixels > 0
         else { return (SIMD2(1, 1), 0) }
 
         let imageAspect = Float(imageSize.width / imageSize.height)
-        let effectiveHeight = height - bottomInsetPixels
+        let effectiveHeight = height - topInsetPixels - bottomInsetPixels
         let effectiveAspect = width / effectiveHeight
+        let ndcShift = (bottomInsetPixels - topInsetPixels) / height
 
         if imageAspect > effectiveAspect {
             // 图比可见区「更高」：宽度铺满，绘制高 = 宽/宽高比 ≤ 可见区高
-            return (SIMD2(1, width / (imageAspect * height)), bottomInsetPixels / height)
+            return (SIMD2(1, width / (imageAspect * height)), ndcShift)
         }
         // 图比可见区「更矮」：高度铺满可见区，宽度按宽高比收缩
         return (
             SIMD2(effectiveHeight * imageAspect / width, effectiveHeight / height),
-            bottomInsetPixels / height
+            ndcShift
         )
     }
 

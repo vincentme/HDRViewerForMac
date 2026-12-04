@@ -105,6 +105,7 @@ final class ImageViewController: NSViewController {
     /// 胶片条悬浮时，播放条与 HUD 要让出的底部空间。
     private var playbackBarBottomConstraint: NSLayoutConstraint?
     private var bottomOverlayInset: CGFloat = 0
+    private var topOverlayInset: CGFloat = 0
 
     override func loadView() {
         let root = CanvasRootView()
@@ -206,6 +207,16 @@ final class ImageViewController: NSViewController {
         updateBottomInsets()
         metalView.setNeedsDisplay(metalView.bounds)
     }
+
+    /// 沉浸模式过渡时顶部让出的高度；由渲染器计入 fit 构图，避免视图高度瞬变。
+    func setTopOverlayInset(_ inset: CGFloat) {
+        topOverlayInset = inset
+        renderer?.setTopInset(inset)
+        metalView.setNeedsDisplay(metalView.bounds)
+    }
+
+    var currentBottomOverlayInset: CGFloat { bottomOverlayInset }
+    var currentTopOverlayInset: CGFloat { topOverlayInset }
 
     /// 播放条出现时 HUD 再抬高一档；两者都叠加胶片条的悬浮高度。
     private func updateBottomInsets() {

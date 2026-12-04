@@ -56,6 +56,32 @@ final class ImageRendererFitMappingTests: XCTestCase {
         XCTAssertEqual(mapping.ndcShift, 0.2, accuracy: 1e-6)
     }
 
+    /// drawable 1000×1000、顶部 inset 200：竖图（0.5 ≤ 1.25）高度铺满可见区 800，
+    /// 宽度收缩到 400，中心下移 inset/2 = 100px（NDC -0.2）。
+    func testTopInsetShiftsImageDown() {
+        let mapping = ImageRenderer.fitMapping(
+            imageSize: CGSize(width: 500, height: 1000),
+            drawableSize: CGSize(width: 1000, height: 1000),
+            topInsetPixels: 200,
+            bottomInsetPixels: 0
+        )
+        XCTAssertEqual(mapping.scale.x, 0.4, accuracy: 1e-6)
+        XCTAssertEqual(mapping.scale.y, 0.8, accuracy: 1e-6)
+        XCTAssertEqual(mapping.ndcShift, -0.2, accuracy: 1e-6)
+    }
+
+    func testTopAndBottomInsetsCancelShift() {
+        let mapping = ImageRenderer.fitMapping(
+            imageSize: CGSize(width: 500, height: 1000),
+            drawableSize: CGSize(width: 1000, height: 1000),
+            topInsetPixels: 200,
+            bottomInsetPixels: 200
+        )
+        XCTAssertEqual(mapping.scale.x, 0.3, accuracy: 1e-6)
+        XCTAssertEqual(mapping.scale.y, 0.6, accuracy: 1e-6)
+        XCTAssertEqual(mapping.ndcShift, 0, accuracy: 1e-6)
+    }
+
     /// 退化输入：零尺寸或 inset 覆盖整个高度时回退单位映射，不产生 NaN。
     func testDegenerateSizesFallBackToIdentity() {
         for (imageSize, drawableSize, inset) in [

@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 
 /// 右侧容器：预览铺满，胶片条以悬浮胶囊叠在底部。
 ///
@@ -18,6 +19,19 @@ final class ContentContainerViewController: NSViewController {
 
     private var filmstripHeightConstraint: NSLayoutConstraint!
     private var imageViewConstraints: [NSLayoutConstraint] = []
+    private var imageTopConstraint: NSLayoutConstraint!
+    private var topInsetLink: CADisplayLink?
+    private var bottomInsetLink: CADisplayLink?
+    private struct InsetAnimation {
+        let start: CGFloat
+        let target: CGFloat
+        let startedAt: CFTimeInterval
+        let duration: TimeInterval
+        let completion: (() -> Void)?
+    }
+    private var topInsetAnimation: InsetAnimation?
+    private var bottomInsetAnimation: InsetAnimation?
+    private var isAnimatingTopInset = false
     private var viewMode: ViewPreferences.ViewMode = .loupe
     /// 禅模式等沉浸场景让预览铺到窗口顶边，由透明标题栏覆盖，
     /// 而不是从安全区（标题栏 / 工具栏下方）开始留一条空白。
@@ -48,6 +62,11 @@ final class ContentContainerViewController: NSViewController {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) 未实现")
+    }
+
+    deinit {
+        topInsetLink?.invalidate()
+        bottomInsetLink?.invalidate()
     }
 
     override func loadView() {
@@ -110,11 +129,12 @@ final class ContentContainerViewController: NSViewController {
 
     private func makeImageViewConstraints() -> [NSLayoutConstraint] {
         let imageView = imageViewController.view
-        let top = isImageFullBleed
-            ? imageView.topAnchor.constraint(equalTo: view.topAnchor)
-            : imageView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
+        imageTopConstraint = imageView.topAnchor.constraint(
+            equalTo: view.topAnchor,
+            constant: isImageFullBleed ? 0 : view.safeAreaInsets.top
+        )
         return [
-            top,
+            imageTopConstraint,
             imageView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             imageView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             imageView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
@@ -122,14 +142,105 @@ final class ContentContainerViewController: NSViewController {
     }
 
     /// 沉浸模式：预览顶边贴窗口顶部，画面铺到透明标题栏下面。
-    /// 网格模式不生效，切回单张时按当前状态重建约束。
-    func setImageFullBleed(_ fullBleed: Bool) {
-        guard isImageFullBleed != fullBleed else { return }
+    /// 视图高度可以瞬变，但渲染器的 top inset 会同步补偿，让可见 fit 区域连续。
+    func setImageFullBleed(_ fullBleed: Bool, animated: Bool = true) {
+        guard isImageFullBleed != fullBleed else {
+            if !fullBleed { syncImageTopInset() }
+            return
+        }
         isImageFullBleed = fullBleed
         guard imageViewController.view.superview != nil else { return }
-        NSLayoutConstraint.deactivate(imageViewConstraints)
-        imageViewConstraints = makeImageViewConstraints()
-        NSLayoutConstraint.activate(imageViewConstraints)
+        topInsetLink?.invalidate()
+        topInsetLink = nil
+        topInsetAnimation = nil
+
+        if fullBleed {
+            // 先把视图顶到窗口顶部，同时用旧的安全区高度作为渲染器 top inset，
+            // 再把它动画到 0；上半部分可见区域不会跳。
+            let start = imageTopConstraint.constant
+            imageTopConstraint.constant = 0
+            imageViewController.setTopOverlayInset(start)
+            guard animated else {
+                imageViewController.setTopOverlayInset(0)
+                return
+            }
+            animateTopInset(from: start, to: 0, duration: 0.2)
+        } else {
+            let target = view.safeAreaInsets.top
+            guard animated else {
+                imageTopConstraint.constant = target
+                imageViewController.setTopOverlayInset(0)
+                return
+            }
+            isAnimatingTopInset = true
+            animateTopInset(from: imageViewController.currentTopOverlayInset, to: target, duration: 0.2) {
+                [weak self] in
+                guard let self else { return }
+                self.isAnimatingTopInset = false
+                self.imageTopConstraint.constant = target
+                self.imageViewController.setTopOverlayInset(0)
+                self.view.layoutSubtreeIfNeeded()
+            }
+        }
+    }
+
+    private func syncImageTopInset() {
+        guard imageTopConstraint != nil,
+              !isAnimatingTopInset,
+              !isImageFullBleed
+        else { return }
+        let target = view.safeAreaInsets.top
+        guard abs(imageTopConstraint.constant - target) > 0.5 else { return }
+        imageTopConstraint.constant = target
+    }
+
+    private func animateTopInset(
+        from start: CGFloat,
+        to target: CGFloat,
+        duration: TimeInterval,
+        completion: (() -> Void)? = nil
+    ) {
+        imageViewController.setTopOverlayInset(start)
+        guard abs(start - target) > 0.5 else {
+            imageViewController.setTopOverlayInset(target)
+            completion?()
+            return
+        }
+        topInsetAnimation = InsetAnimation(
+            start: start,
+            target: target,
+            startedAt: CACurrentMediaTime(),
+            duration: duration,
+            completion: completion
+        )
+        let link = view.displayLink(target: self, selector: #selector(stepTopInset(_:)))
+        link.add(to: .main, forMode: .common)
+        topInsetLink = link
+    }
+
+    @objc private func stepTopInset(_ link: CADisplayLink) {
+        guard let animation = topInsetAnimation else {
+            link.invalidate()
+            topInsetLink = nil
+            return
+        }
+        let t = min(1, (CACurrentMediaTime() - animation.startedAt) / animation.duration)
+        let eased = t * t * (3 - 2 * t)
+        imageViewController.setTopOverlayInset(
+            animation.start + (animation.target - animation.start) * CGFloat(eased)
+        )
+        if t >= 1 {
+            link.invalidate()
+            topInsetLink = nil
+            topInsetAnimation = nil
+            imageViewController.setTopOverlayInset(animation.target)
+            animation.completion?()
+        }
+    }
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        syncImageTopInset()
     }
 
     /// 播放条 / HUD 需要让出的底部空间。
@@ -138,10 +249,51 @@ final class ContentContainerViewController: NSViewController {
         return effectiveHeight() + Self.bottomInset + Self.overlayGap
     }
 
-    private func updateOverlayInset() {
-        let inset = overlayInset
-        imageViewController.setBottomOverlayInset(inset)
-        gridViewController.setBottomOverlayInset(inset)
+    private func updateOverlayInset(animated: Bool = false, duration: TimeInterval = 0.2) {
+        let target = overlayInset
+        gridViewController.setBottomOverlayInset(target)
+        bottomInsetLink?.invalidate()
+        bottomInsetLink = nil
+        bottomInsetAnimation = nil
+        guard animated else {
+            imageViewController.setBottomOverlayInset(target)
+            return
+        }
+        animateBottomInset(from: imageViewController.currentBottomOverlayInset, to: target, duration: duration)
+    }
+
+    private func animateBottomInset(from start: CGFloat, to target: CGFloat, duration: TimeInterval) {
+        imageViewController.setBottomOverlayInset(start)
+        guard abs(start - target) > 0.5 else { return }
+        bottomInsetAnimation = InsetAnimation(
+            start: start,
+            target: target,
+            startedAt: CACurrentMediaTime(),
+            duration: duration,
+            completion: nil
+        )
+        let link = view.displayLink(target: self, selector: #selector(stepBottomInset(_:)))
+        link.add(to: .main, forMode: .common)
+        bottomInsetLink = link
+    }
+
+    @objc private func stepBottomInset(_ link: CADisplayLink) {
+        guard let animation = bottomInsetAnimation else {
+            link.invalidate()
+            bottomInsetLink = nil
+            return
+        }
+        let t = min(1, (CACurrentMediaTime() - animation.startedAt) / animation.duration)
+        let eased = t * t * (3 - 2 * t)
+        imageViewController.setBottomOverlayInset(
+            animation.start + (animation.target - animation.start) * CGFloat(eased)
+        )
+        if t >= 1 {
+            link.invalidate()
+            bottomInsetLink = nil
+            bottomInsetAnimation = nil
+            imageViewController.setBottomOverlayInset(animation.target)
+        }
     }
 
     /// 切换中间画布的浏览模式：网格时隐藏 Metal 预览，网格的滚动内容
@@ -178,16 +330,16 @@ final class ContentContainerViewController: NSViewController {
         filmstripViewController.view.isHidden = hide
 
         guard animated else {
-            updateOverlayInset()
+            updateOverlayInset(animated: false)
             view.layoutSubtreeIfNeeded()
             if !hide { filmstripViewController.revealCurrentSelection() }
             onLayoutChange?()
             return
         }
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.16
+            context.duration = 0.2
             context.allowsImplicitAnimation = true
-            updateOverlayInset()
+            updateOverlayInset(animated: true)
             view.layoutSubtreeIfNeeded()
         } completionHandler: { [weak self] in
             if !hide { self?.filmstripViewController.revealCurrentSelection() }

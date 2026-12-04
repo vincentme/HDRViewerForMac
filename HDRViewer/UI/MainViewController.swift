@@ -1010,8 +1010,6 @@ final class MainViewController: NSViewController {
 
     private func updateImmersiveLayout() {
         contentContainer.setImageFullBleed(isZenMode || isWindowFullScreen)
-        // 先让约束切换落定，再开始侧栏动画，避免同一轮 runloop 里二次布局。
-        view.layoutSubtreeIfNeeded()
     }
 
     /// F：一键收起左右侧栏、胶片条和 HUD；再按恢复进入前的状态。
@@ -1019,6 +1017,14 @@ final class MainViewController: NSViewController {
         guard let sidebar = sidebarSplitItem, let inspector = inspectorSplitItem else { return }
 
         if let restore = zenRestoreState {
+            // 先把胶片条 / 预览 inset 的动画排好，再启动侧栏宽度动画，
+            // 三者使用同一时长，避免图像 fit 在不同阶段先后到位。
+            contentContainer.setFilmstripHidden(restore.filmstrip, persist: false)
+            setHUDVisible(restore.hud, persist: false)
+            zenRestoreState = nil
+            updateImmersiveLayout()
+            updateSidebarEdgeHandle()
+            updateInspectorEdgeHandle()
             animateZenLayout(
                 sidebar: sidebar,
                 inspector: inspector,
@@ -1026,12 +1032,6 @@ final class MainViewController: NSViewController {
                 inspectorCollapsed: restore.inspector,
                 restoreFocus: true
             )
-            contentContainer.setFilmstripHidden(restore.filmstrip, persist: false)
-            setHUDVisible(restore.hud, persist: false)
-            zenRestoreState = nil
-            updateImmersiveLayout()
-            updateSidebarEdgeHandle()
-            updateInspectorEdgeHandle()
             return
         }
 
@@ -1056,8 +1056,12 @@ final class MainViewController: NSViewController {
             showsDebugInfo
         )
         // 进入禅模式先把预览铺满；退出时先恢复安全区。
-        // 约束在动画开始前落定，侧栏动画期间不再改图像布局。
+        // 约束和 inset 动画先排好，再启动侧栏宽度动画，三者同时过渡。
         updateImmersiveLayout()
+        contentContainer.setFilmstripHidden(true, persist: false)
+        setHUDVisible(false, persist: false)
+        updateSidebarEdgeHandle()
+        updateInspectorEdgeHandle()
         animateZenLayout(
             sidebar: sidebar,
             inspector: inspector,
@@ -1065,10 +1069,6 @@ final class MainViewController: NSViewController {
             inspectorCollapsed: true,
             restoreFocus: false
         )
-        contentContainer.setFilmstripHidden(true, persist: false)
-        setHUDVisible(false, persist: false)
-        updateSidebarEdgeHandle()
-        updateInspectorEdgeHandle()
     }
 
     /// zen 切换会改变网格宽度和滚动范围；动画结束后把选中项滚回视野。

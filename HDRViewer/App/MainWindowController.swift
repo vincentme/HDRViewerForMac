@@ -404,12 +404,12 @@ final class MainWindowController: NSWindowController {
 
 extension MainWindowController: NSWindowDelegate {
     func windowDidEnterFullScreen(_ notification: Notification) {
-        mainViewController.setWindowFullScreen(true)
         updateToolbarVisibility()
+        mainViewController.setWindowFullScreen(true)
     }
 
     func windowDidExitFullScreen(_ notification: Notification) {
-        mainViewController.setWindowFullScreen(false)
         updateToolbarVisibility()
+        mainViewController.setWindowFullScreen(false)
     }
 }
