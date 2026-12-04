@@ -37,7 +37,7 @@ Supports SDR/HDR still images, animations, RAW, Ultra HDR, ISO 21496-1 gain maps
 - Output uses the image's true content headroom; SDR displays automatically receive luminance-domain tone mapping, while HDR displays hand off to EDR.
 - Two-stage decoding for large images: a proxy with a long edge of at most 4096 is shown first, then full resolution replaces it at 1:1 or 100% zoom while preserving zoom and pan.
 - The grid defaults to a flat, filename-ascending layout; sorts by filename / capture date / creation date / modification date / file size in either direction.
-- Date grouping by all / year / month, per-group collapse and trackpad pinch to change grouping granularity. Date priority is EXIF capture time → file modification time → creation time.
+- Date grouping by all / year / month, per-group collapse and trackpad pinch to change grouping granularity. The grid header labels “Group by” and “Sort by”. The grouping date control is hidden in flat mode; when sorting by filename / size, the grouping date can be chosen independently as capture time / modification time / creation time; when sorting by date, grouping follows the sort date and the grouping date control is hidden. Missing capture time falls back to file modification time.
 - EXIF is read lazily for grouping and skipped in flat mode; up to four reads run concurrently and old work is cancelled when the folder changes.
 - Live filename filtering in the grid; `Cmd+F` focuses the filter field in grid mode and the folder search field in single-image mode.
 - Each folder remembers its last viewed image across sessions (up to 512 folders). Renames are followed by file identity; deleted files fall back to the original index or the first image.
@@ -125,7 +125,7 @@ The archive includes `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` and the `Lice
 | Zoom fit | Menu “View → Zoom Fit”: Fit to Window / 1:1 / Fill |
 | Background style | Menu “View → Background Style”: Follow Theme / White / Gray / Black / Custom |
 | Thumbnail size | Menu “View → Thumbnail Size”: Small / Medium / Large |
-| Grid grouping | “All / Year / Month” at the top of the grid, or trackpad pinch |
+| Grid grouping | “All / Year / Month” at the top of the grid, or trackpad pinch; the “Group by” popup chooses capture / modified / created. The grouping date is hidden in flat mode; when sorting by date, grouping follows the sort date and the grouping date control is hidden |
 | Sorting | In single-image mode at the right of the filmstrip header, in grid mode at the top of the grid; both share the same sort key and direction, so the filmstrip and ←/→ navigation always agree |
 | Grid filtering | Filter field at the top of the grid, filtering by filename/relative path as you type |
 | Collapse / expand filmstrip | Click the arrow on the right side of the title bar |

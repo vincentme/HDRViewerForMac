@@ -23,6 +23,9 @@ final class GridViewController: ThumbnailBrowserViewController {
         action: nil
     )
     private let sortPopup = NSPopUpButton()
+    private let groupDatePopup = NSPopUpButton()
+    private let groupDateLabel = NSTextField(labelWithString: L10n.t("分组时间", "Group by"))
+    private let sortLabel = NSTextField(labelWithString: L10n.t("排序依据", "Sort by"))
     private let directionButton = NSButton()
     private let filterField = NSSearchField()
     private let hintLabel = EmptyStateView(font: .systemFont(ofSize: 13), color: .secondaryLabelColor)
@@ -33,6 +36,7 @@ final class GridViewController: ThumbnailBrowserViewController {
     /// zen / 网格切换会改变可视宽度，等布局稳定后再把选中格滚回来。
     private var revealAfterLayout = false
     private var groupGranularity: GridGroupGranularity = ViewPreferences.gridGranularity
+    private var groupDateSource: GridGroupDateSource = ViewPreferences.gridGroupDateSource
     private var sortKey: GridSortKey = ViewPreferences.gridSort
     private var sortAscending = ViewPreferences.gridSortAscending
     private var collapsedGroupKeys: Set<String> = []
@@ -43,7 +47,7 @@ final class GridViewController: ThumbnailBrowserViewController {
     private var currentFolderKey = ""
     private struct CachedGrouping {
         let images: [ImageItem]
-        let dates: [String: Date]
+        let captureDates: [String: Date]
         let sections: [ThumbnailSection]
     }
     private var groupingCache: [String: CachedGrouping] = [:]
@@ -84,9 +88,25 @@ final class GridViewController: ThumbnailBrowserViewController {
         groupingControl.setWidth(30, forSegment: 2)
         groupingControl.setContentHuggingPriority(.required, for: .horizontal)
         groupingControl.toolTip = L10n.t(
-            "全部：平铺；年/月：按拍摄时间分组。无拍摄时间使用文件修改时间",
-            "All: flat; Year/Month: group by capture time, falling back to file modification time"
+            "全部：平铺；年/月：按分组时间分组。排序依据为日期时自动跟随排序日期",
+            "All: flat; Year/Month: group by the grouping date. Follows the sort date when sorting by date"
         )
+
+        for label in [groupDateLabel, sortLabel] {
+            label.font = .systemFont(ofSize: 11)
+            label.textColor = .secondaryLabelColor
+            label.setContentHuggingPriority(.required, for: .horizontal)
+            label.setContentCompressionResistancePriority(.required, for: .horizontal)
+        }
+
+        groupDatePopup.addItems(withTitles: GridGroupDateSource.allCases.map(\.title))
+        groupDatePopup.selectItem(at: groupDateSource.rawValue)
+        groupDatePopup.controlSize = .small
+        groupDatePopup.setAccessibilityLabel(L10n.t("网格分组时间", "Grid grouping date"))
+        groupDatePopup.target = self
+        groupDatePopup.action = #selector(groupDateChanged)
+        groupDatePopup.setContentHuggingPriority(.required, for: .horizontal)
+        groupDatePopup.toolTip = groupDateSource.toolTip
 
         sortPopup.addItems(withTitles: GridSortKey.allCases.map(\.title))
         sortPopup.selectItem(at: sortKey.rawValue)
@@ -118,7 +138,15 @@ final class GridViewController: ThumbnailBrowserViewController {
         filterField.translatesAutoresizingMaskIntoConstraints = false
         filterField.widthAnchor.constraint(equalToConstant: 150).isActive = true
 
-        let controls = NSStackView(views: [groupingControl, sortPopup, directionButton, filterField])
+        let controls = NSStackView(views: [
+            groupingControl,
+            groupDateLabel,
+            groupDatePopup,
+            sortLabel,
+            sortPopup,
+            directionButton,
+            filterField
+        ])
         controls.orientation = .horizontal
         controls.alignment = .centerY
         controls.spacing = 8
@@ -254,10 +282,13 @@ final class GridViewController: ThumbnailBrowserViewController {
         filterField.stringValue = ""
         filterField.isEnabled = hasImages
         groupingControl.isEnabled = hasImages
+        groupDatePopup.selectItem(at: groupDateSource.rawValue)
+        groupDatePopup.toolTip = groupDateSource.toolTip
         sortPopup.isEnabled = hasImages
         directionButton.isEnabled = hasImages
 
         latestImages = images
+        updateGroupDateControlAvailability()
         lastSelectedItem = selected
         updateSubtitle()
         groupingToken &+= 1
@@ -279,7 +310,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         latestDates = provisionalDates(for: images)
         datesResolved = false
         mergeCachedDates()
-        applyOrderedImages(filteredImages, dates: latestDates, selected: selected)
+        applyOrderedImages(filteredImages, captureDates: latestDates, selected: selected)
         publishOrderedImages()
         startDateResolutionIfNeeded()
     }
@@ -303,6 +334,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         dateResolutionInFlight = false
         latestImages = []
         latestDates = [:]
+        updateGroupDateControlAvailability()
         orderedImages = []
         filterQuery = ""
         filterField.stringValue = ""
@@ -320,7 +352,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         updateSubtitle()
         applyOrderedImages(
             filteredImages,
-            dates: latestDates,
+            captureDates: latestDates,
             selected: selected
         )
         startDateResolutionIfNeeded()
@@ -378,6 +410,13 @@ final class GridViewController: ThumbnailBrowserViewController {
         setGranularity(granularity)
     }
 
+    @objc private func groupDateChanged() {
+        let source = GridGroupDateSource(
+            rawValue: groupDatePopup.indexOfSelectedItem
+        ) ?? .captureDate
+        setGroupDateSource(source)
+    }
+
     /// 网格头部和单张模式共用同一个排序入口；偏好同步持久化。
     func setSort(key: GridSortKey, ascending: Bool) {
         let changed = sortKey != key || sortAscending != ascending
@@ -387,10 +426,11 @@ final class GridViewController: ThumbnailBrowserViewController {
         ViewPreferences.gridSortAscending = ascending
         sortPopup.selectItem(at: key.rawValue)
         updateDirectionButton()
+        updateGroupDateControlAvailability()
         mergeCachedDates()
         applyOrderedImages(
             filteredImages,
-            dates: latestDates,
+            captureDates: latestDates,
             selected: currentItem ?? lastSelectedItem
         )
         publishOrderedImages()
@@ -453,18 +493,46 @@ final class GridViewController: ThumbnailBrowserViewController {
         guard granularity != groupGranularity else { return }
         groupGranularity = granularity
         groupingControl.selectedSegment = granularity.rawValue
+        updateGroupDateControlAvailability()
         ViewPreferences.gridGranularity = granularity
         mergeCachedDates()
         applyOrderedImages(
             filteredImages,
-            dates: latestDates,
+            captureDates: latestDates,
             selected: currentItem ?? lastSelectedItem
         )
         startDateResolutionIfNeeded()
     }
 
+    private func setGroupDateSource(_ source: GridGroupDateSource) {
+        guard source != groupDateSource else { return }
+        groupDateSource = source
+        groupDatePopup.selectItem(at: source.rawValue)
+        groupDatePopup.toolTip = source.toolTip
+        ViewPreferences.gridGroupDateSource = source
+        mergeCachedDates()
+        applyOrderedImages(
+            filteredImages,
+            captureDates: latestDates,
+            selected: currentItem ?? lastSelectedItem
+        )
+        startDateResolutionIfNeeded()
+    }
+
+    private var effectiveGroupDateSource: GridGroupDateSource {
+        sortKey.groupingDateSource ?? groupDateSource
+    }
+
+    private func updateGroupDateControlAvailability() {
+        let hidden = sortKey.groupingDateSource != nil || groupGranularity == .all
+        groupDateLabel.isHidden = hidden
+        groupDatePopup.isHidden = hidden
+        groupDatePopup.isEnabled = !hidden && !latestImages.isEmpty
+    }
+
     var needsCaptureDates: Bool {
-        groupGranularity != .all || sortKey == .captureDate
+        (groupGranularity != .all && effectiveGroupDateSource == .captureDate)
+            || sortKey == .captureDate
     }
 
     private func startDateResolutionIfNeeded() {
@@ -489,7 +557,7 @@ final class GridViewController: ThumbnailBrowserViewController {
             self.latestDates = dates
             self.applyOrderedImages(
                 self.filteredImages,
-                dates: dates,
+                captureDates: dates,
                 selected: self.currentItem ?? self.lastSelectedItem
             )
             self.publishOrderedImages()
@@ -498,7 +566,7 @@ final class GridViewController: ThumbnailBrowserViewController {
 
     private func applyOrderedImages(
         _ images: [ImageItem],
-        dates: [String: Date],
+        captureDates: [String: Date],
         selected: ImageItem?
     ) {
         if images.isEmpty {
@@ -510,19 +578,20 @@ final class GridViewController: ThumbnailBrowserViewController {
             return
         }
 
-        let cacheKey = "\(currentFolderKey)|\(groupGranularity.rawValue)|\(sortKey.rawValue)|\(sortAscending)"
+        let groupDates = groupingDates(from: images, captureDates: captureDates)
+        let cacheKey = "\(currentFolderKey)|\(groupGranularity.rawValue)|\(effectiveGroupDateSource.rawValue)|\(sortKey.rawValue)|\(sortAscending)"
         let fullSections: [ThumbnailSection]
 
         if let cached = groupingCache[cacheKey],
            cached.images == images,
-           cached.dates == dates {
+           cached.captureDates == captureDates {
             fullSections = cached.sections
             touchGroupingCache(cacheKey)
         } else {
             if groupGranularity == .all {
                 let sorted = GridSorting.sorted(
                     images,
-                    dates: dates,
+                    dates: captureDates,
                     key: sortKey,
                     ascending: sortAscending
                 )
@@ -530,7 +599,8 @@ final class GridViewController: ThumbnailBrowserViewController {
             } else {
                 let groups = GridGrouping.groups(
                     items: images,
-                    dates: dates,
+                    groupDates: groupDates,
+                    sortDates: captureDates,
                     granularity: groupGranularity,
                     sortKey: sortKey,
                     sortAscending: sortAscending
@@ -547,7 +617,7 @@ final class GridViewController: ThumbnailBrowserViewController {
             }
             groupingCache[cacheKey] = CachedGrouping(
                 images: images,
-                dates: dates,
+                captureDates: captureDates,
                 sections: fullSections
             )
             touchGroupingCache(cacheKey)
@@ -604,7 +674,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         let selected = currentItem ?? lastSelectedItem
         applyOrderedImages(
             filteredImages,
-            dates: latestDates,
+            captureDates: latestDates,
             selected: selected
         )
     }
@@ -617,6 +687,32 @@ final class GridViewController: ThumbnailBrowserViewController {
             }
         }
         return result
+    }
+
+    private func groupingDates(
+        from images: [ImageItem],
+        captureDates: [String: Date]
+    ) -> [String: Date] {
+        switch effectiveGroupDateSource {
+        case .captureDate:
+            return captureDates
+        case .modificationDate:
+            var result: [String: Date] = [:]
+            for item in images {
+                if let date = item.modificationDate {
+                    result[item.cacheKey] = date
+                }
+            }
+            return result
+        case .creationDate:
+            var result: [String: Date] = [:]
+            for item in images {
+                if let date = item.creationDate {
+                    result[item.cacheKey] = date
+                }
+            }
+            return result
+        }
     }
 
     /// 只同步查缓存，不碰文件；全命中时无需再显示“读取拍摄时间…”。

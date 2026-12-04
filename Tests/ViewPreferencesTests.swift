@@ -40,6 +40,25 @@ final class ViewPreferencesTests: XCTestCase {
         XCTAssertEqual(ViewPreferences.viewMode, .loupe)
     }
 
+    func testGridGroupDateSourceDefaultsAndPersists() {
+        let key = "HDRViewer.GridGroupDateSource"
+        let oldValue = UserDefaults.standard.object(forKey: key)
+        defer {
+            if let oldValue {
+                UserDefaults.standard.set(oldValue, forKey: key)
+            } else {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+
+        UserDefaults.standard.removeObject(forKey: key)
+        XCTAssertEqual(ViewPreferences.gridGroupDateSource, .captureDate)
+
+        ViewPreferences.gridGroupDateSource = .modificationDate
+        XCTAssertEqual(ViewPreferences.gridGroupDateSource, .modificationDate)
+        XCTAssertEqual(UserDefaults.standard.integer(forKey: key), 1)
+    }
+
     func testSDRToHDRDefaultsAndQuantization() {
         let enabledKey = "HDRViewer.SDRToHDREnabled"
         let strengthKey = "HDRViewer.SDRToHDRStrength"

@@ -16,6 +16,16 @@ enum GridSortKey: Int, CaseIterable {
         case .fileSize: return L10n.t("文件大小", "File Size")
         }
     }
+
+    /// 按文件时间排序时，分组自动跟随排序所用的时间，无需单独选择。
+    var groupingDateSource: GridGroupDateSource? {
+        switch self {
+        case .captureDate: return .captureDate
+        case .creationDate: return .creationDate
+        case .modificationDate: return .modificationDate
+        case .name, .fileSize: return nil
+        }
+    }
 }
 
 enum GridSorting {

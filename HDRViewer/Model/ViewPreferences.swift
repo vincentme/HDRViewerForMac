@@ -48,6 +48,7 @@ enum ViewPreferences {
     private static let customColorKey = "HDRViewer.CustomBackground"
     private static let histogramModeKey = "HDRViewer.HistogramMode"
     private static let gridGranularityKey = "HDRViewer.GridGranularity"
+    private static let gridGroupDateSourceKey = "HDRViewer.GridGroupDateSource"
     private static let gridSortKey = "HDRViewer.GridSortKey"
     private static let gridSortAscendingKey = "HDRViewer.GridSortAscending"
     private static let viewModeKey = "HDRViewer.ViewMode"
@@ -110,6 +111,19 @@ enum ViewPreferences {
             return GridGroupGranularity(rawValue: defaults.integer(forKey: gridGranularityKey)) ?? .all
         }
         set { defaults.set(newValue.rawValue, forKey: gridGranularityKey) }
+    }
+
+    /// 年 / 月分组使用的时间；与排序键独立，便于按文件名排序时仍按明确的时间分组。
+    static var gridGroupDateSource: GridGroupDateSource {
+        get {
+            guard defaults.object(forKey: gridGroupDateSourceKey) != nil else {
+                return .captureDate
+            }
+            return GridGroupDateSource(
+                rawValue: defaults.integer(forKey: gridGroupDateSourceKey)
+            ) ?? .captureDate
+        }
+        set { defaults.set(newValue.rawValue, forKey: gridGroupDateSourceKey) }
     }
 
     static var gridSort: GridSortKey {

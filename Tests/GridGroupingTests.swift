@@ -53,6 +53,14 @@ final class GridGroupingTests: XCTestCase {
         )
     }
 
+    func testDateSortKeysDriveGroupingDateSource() {
+        XCTAssertEqual(GridSortKey.captureDate.groupingDateSource, .captureDate)
+        XCTAssertEqual(GridSortKey.creationDate.groupingDateSource, .creationDate)
+        XCTAssertEqual(GridSortKey.modificationDate.groupingDateSource, .modificationDate)
+        XCTAssertNil(GridSortKey.name.groupingDateSource)
+        XCTAssertNil(GridSortKey.fileSize.groupingDateSource)
+    }
+
     func testMonthAndYearGroupingAreNewestFirst() {
         let july = item("july.jpg", id: 1)
         let january = item("january.jpg", id: 2)
@@ -66,7 +74,8 @@ final class GridGroupingTests: XCTestCase {
 
         let months = GridGrouping.groups(
             items: [old, july, unknown, january],
-            dates: dates,
+            groupDates: dates,
+            sortDates: dates,
             granularity: .month,
             calendar: calendar
         )
@@ -78,7 +87,8 @@ final class GridGroupingTests: XCTestCase {
 
         let years = GridGrouping.groups(
             items: [old, july, unknown, january],
-            dates: dates,
+            groupDates: dates,
+            sortDates: dates,
             granularity: .year,
             calendar: calendar
         )
@@ -101,7 +111,8 @@ final class GridGroupingTests: XCTestCase {
 
         let months = GridGrouping.groups(
             items: [old, july, unknown, january],
-            dates: dates,
+            groupDates: dates,
+            sortDates: dates,
             granularity: .month,
             sortAscending: true,
             calendar: calendar
@@ -110,11 +121,41 @@ final class GridGroupingTests: XCTestCase {
 
         let years = GridGrouping.groups(
             items: [old, july, unknown, january],
-            dates: dates,
+            groupDates: dates,
+            sortDates: dates,
             granularity: .year,
             sortAscending: true,
             calendar: calendar
         )
         XCTAssertEqual(years.map(\.images), [[old], [january, july], [unknown]])
+    }
+
+    func testGroupDatesAreIndependentFromSortDates() {
+        let january = item("january.jpg", id: 1)
+        let july = item("july.jpg", id: 2)
+        let december = item("december.jpg", id: 3)
+
+        let groupDates = [
+            january.identity.cacheKey: date(2024, 12),
+            july.identity.cacheKey: date(2024, 7),
+            december.identity.cacheKey: date(2024, 7)
+        ]
+        let sortDates = [
+            january.identity.cacheKey: date(2023, 1),
+            july.identity.cacheKey: date(2024, 7),
+            december.identity.cacheKey: date(2023, 12)
+        ]
+
+        let groups = GridGrouping.groups(
+            items: [january, july, december],
+            groupDates: groupDates,
+            sortDates: sortDates,
+            granularity: .month,
+            sortKey: .captureDate,
+            sortAscending: true,
+            calendar: calendar
+        )
+
+        XCTAssertEqual(groups.map(\.images), [[december, july], [january]])
     }
 }

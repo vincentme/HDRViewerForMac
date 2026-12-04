@@ -6,6 +6,34 @@ enum GridGroupGranularity: Int, CaseIterable {
     case month = 2
 }
 
+enum GridGroupDateSource: Int, CaseIterable {
+    case captureDate = 0
+    case modificationDate
+    case creationDate
+
+    var title: String {
+        switch self {
+        case .captureDate: return L10n.t("拍摄时间", "Capture Time")
+        case .modificationDate: return L10n.t("修改时间", "Modified")
+        case .creationDate: return L10n.t("创建时间", "Created")
+        }
+    }
+
+    var toolTip: String {
+        switch self {
+        case .captureDate:
+            return L10n.t(
+                "拍摄时间缺失时使用文件修改时间",
+                "Use file modification time when capture time is missing"
+            )
+        case .modificationDate:
+            return L10n.t("按文件修改时间分组", "Group by file modification time")
+        case .creationDate:
+            return L10n.t("按文件创建时间分组", "Group by file creation time")
+        }
+    }
+}
+
 struct GridGroup {
     let key: String
     let title: String
@@ -16,7 +44,8 @@ struct GridGroup {
 enum GridGrouping {
     static func groups(
         items: [ImageItem],
-        dates: [String: Date],
+        groupDates: [String: Date],
+        sortDates: [String: Date],
         granularity: GridGroupGranularity,
         sortKey: GridSortKey = .captureDate,
         sortAscending: Bool = false,
@@ -29,7 +58,7 @@ enum GridGrouping {
                 date: nil,
                 images: GridSorting.sorted(
                     items,
-                    dates: dates,
+                    dates: sortDates,
                     key: sortKey,
                     ascending: sortAscending
                 )
@@ -51,7 +80,7 @@ enum GridGrouping {
 
         var buckets: [String: Bucket] = [:]
         for item in items {
-            let date = dates[item.cacheKey]
+            let date = groupDates[item.cacheKey]
             let key: String
             let components: DateComponents?
             if let date {
@@ -95,7 +124,7 @@ enum GridGrouping {
                     date: bucket.date,
                     images: GridSorting.sorted(
                         bucket.images,
-                        dates: dates,
+                        dates: sortDates,
                         key: sortKey,
                         ascending: sortAscending
                     )
