@@ -98,6 +98,12 @@ final class MainWindowController: NSWindowController {
         mainViewController.onRequestImmersiveMode = { [weak self] in
             self?.enterSlideshowImmersiveMode()
         }
+        mainViewController.onSlideshowStarted = { [weak self] in
+            self?.captureSlideshowPresentation()
+        }
+        mainViewController.onSlideshowStopped = { [weak self] in
+            self?.restoreSlideshowPresentation()
+        }
         installKeyRouterIfNeeded()
         window.contentViewController = mainViewController
         window.appearance = AppearancePreferences.mode.appearance
@@ -285,6 +291,40 @@ final class MainWindowController: NSWindowController {
     /// 幻灯片“沉浸模式”：进入全屏并收起侧栏 / 胶片条 / HUD。
     /// 之后 Esc 退出全屏、F 退出禅模式都只改变窗口状态，不影响幻灯片播放。
     private var immersiveFullScreenRetryCount = 0
+    private struct SlideshowPresentationState {
+        let fullScreen: Bool
+        let zen: Bool
+    }
+    private var preSlideshowPresentation: SlideshowPresentationState?
+
+    private func captureSlideshowPresentation() {
+        preSlideshowPresentation = SlideshowPresentationState(
+            fullScreen: window?.styleMask.contains(.fullScreen) == true,
+            zen: mainViewController.isZenMode
+        )
+    }
+
+    /// 停止幻灯片时回到开始播放前的窗口状态，而不是一律退出沉浸模式。
+    private func restoreSlideshowPresentation() {
+        guard let target = preSlideshowPresentation else { return }
+        preSlideshowPresentation = nil
+
+        if target.zen {
+            if !mainViewController.isZenMode {
+                mainViewController.enterZenMode()
+            }
+        } else if mainViewController.isZenMode {
+            mainViewController.toggleZenMode()
+        }
+
+        // 先按目标状态落定工具栏，再处理全屏切换；全屏 delegate 会再校正一次。
+        setToolbarVisible(!(target.fullScreen || target.zen))
+
+        let isFullScreen = window?.styleMask.contains(.fullScreen) == true
+        if target.fullScreen != isFullScreen, window?.attachedSheet == nil {
+            window?.toggleFullScreen(nil)
+        }
+    }
 
     private func enterSlideshowImmersiveMode() {
         setToolbarVisible(false)
@@ -502,6 +542,8 @@ final class MainWindowController: NSWindowController {
 
 extension MainWindowController: NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
+        // 关窗不需要恢复全屏 / 禅模式，避免退出过程中触发窗口动画。
+        preSlideshowPresentation = nil
         mainViewController.stopSlideshow()
     }
 

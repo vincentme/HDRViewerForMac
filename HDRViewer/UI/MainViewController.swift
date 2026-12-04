@@ -75,6 +75,9 @@ final class MainViewController: NSViewController {
     var onSlideshowStateChange: (() -> Void)?
     /// 幻灯片设置要求进入沉浸模式时由窗口层负责全屏 + 禅模式。
     var onRequestImmersiveMode: (() -> Void)?
+    /// 开始 / 停止幻灯片时由窗口层记录、恢复播放前的窗口状态。
+    var onSlideshowStarted: (() -> Void)?
+    var onSlideshowStopped: (() -> Void)?
     private lazy var contentContainer = ContentContainerViewController(
         imageViewController: imageViewController,
         filmstripViewController: filmstripViewController,
@@ -1040,6 +1043,7 @@ final class MainViewController: NSViewController {
         )
         slideshowPlaylist = playlist
         slideshowPaused = false
+        onSlideshowStarted?()
         if SlideshowPreferences.immersive {
             onRequestImmersiveMode?()
         }
@@ -1068,6 +1072,7 @@ final class MainViewController: NSViewController {
         updateStatus(count: browserViewController.allItems.count)
         onSlideshowStateChange?()
         decode.prefetchNeighbors()
+        onSlideshowStopped?()
     }
 
     func toggleSlideshowPause() {
