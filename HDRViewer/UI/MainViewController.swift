@@ -947,6 +947,10 @@ final class MainViewController: NSViewController {
     }
 
     @objc func togglePlayback(_ sender: Any?) {
+        if isSlideshowActive {
+            toggleSlideshowPause()
+            return
+        }
         imageViewController.togglePlayback()
     }
 

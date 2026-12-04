@@ -48,7 +48,30 @@ final class ViewCommandRouter {
         case .notHandled:
             break
         }
+        if handleSlideshowSpace(event) {
+            return nil
+        }
         return handleCharacterShortcut(event)
+    }
+
+    /// 幻灯片播放中，空格作为播放 / 暂停；其他情况下空格仍交给动画帧播放。
+    /// 返回 true 表示事件已消费；false 表示继续派发。
+    private func handleSlideshowSpace(_ event: NSEvent) -> Bool {
+        guard event.keyCode == KeyCode.space,
+              mainViewController.isSlideshowActive,
+              event.windowNumber == window?.windowNumber,
+              window?.attachedSheet == nil
+        else { return false }
+
+        let responder = window?.firstResponder
+        guard !(responder is NSText || responder is NSTextField) else { return false }
+
+        let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
+        guard event.modifierFlags.intersection(blocked).isEmpty else { return false }
+        if event.isARepeat { return true }
+
+        mainViewController.toggleSlideshowPause()
+        return true
     }
 
     /// 网格 / zen 下的方向键、Return、Esc。

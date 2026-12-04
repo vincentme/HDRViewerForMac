@@ -289,7 +289,9 @@ final class ImageViewController: NSViewController {
         guard isSlideshowBarActive else { return }
         if isPaused {
             showSlideshowBar(autoHide: false)
-        } else if !slideshowBar.isHidden {
+        } else if !slideshowBar.isHidden, slideshowHideTimer == nil {
+            // 只在控制条刚重新显示 / 从暂停恢复时启动计时；
+            // 每次切图都会更新进度，不能在这里重置，否则短间隔下永远不隐藏。
             scheduleSlideshowAutoHide()
         }
     }
