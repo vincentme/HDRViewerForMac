@@ -26,6 +26,20 @@ final class RawImageDecoder {
     /// `extendedDynamicRangeAmount` 的系统默认值：既保留高光余量，又不做额外提亮。
     static let defaultExtendedDynamicRangeAmount: Float = 1.0
 
+    /// 给定 EDR 档位下 `CIRAWFilter` 能输出的高光上限（倍数）。
+    ///
+    /// 实测多台机器/机型（A7R IV、A7III、GFX、X-T4）的传感器饱和点都被解码器
+    /// 标定到同一组常数；这也是「加曝光探针」测出的封顶值，与照片内容无关。
+    /// 当前渲染的实测峰值若低于它，差值就是被默认渲染压住的高光。
+    static func headroomCeiling(forExtendedDynamicRangeAmount amount: Float) -> Float {
+        let clamped = amount.isFinite ? min(max(amount, 0), 2) : defaultExtendedDynamicRangeAmount
+        // (0, 1.0)、(1, 2.96)、(2, 6.40)，中间线性插值。
+        if clamped <= 1 {
+            return 1 + (2.96 - 1) * clamped
+        }
+        return 2.96 + (6.40 - 2.96) * (clamped - 1)
+    }
+
     /// - Parameter extendedDynamicRangeAmount: `CIRAWFilter` 的 EDR 强度（0…2）。
     ///   0 关闭 EDR，1 为默认输出，2 为最大高光余量。
     static func decode(

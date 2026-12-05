@@ -9,6 +9,7 @@ final class RawEDRControlView: NSView {
 
     private let titleLabel = NSTextField(labelWithString: L10n.t("RAW 高光余量", "RAW headroom"))
     private let statusLabel = NSTextField(labelWithString: "")
+    private let detailLabel = NSTextField(labelWithString: "")
     private let slider = NSSlider(
         value: Double(RawImageDecoder.defaultExtendedDynamicRangeAmount),
         minValue: 0,
@@ -20,6 +21,7 @@ final class RawEDRControlView: NSView {
     private let midLabel = NSTextField(labelWithString: L10n.t("默认", "Default"))
     private let highLabel = NSTextField(labelWithString: L10n.t("最大", "Max"))
     private var updating = false
+    private var measuredHeadroom: Float?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -34,6 +36,11 @@ final class RawEDRControlView: NSView {
         statusLabel.alignment = .right
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        detailLabel.font = .systemFont(ofSize: 9)
+        detailLabel.textColor = .tertiaryLabelColor
+        detailLabel.lineBreakMode = .byTruncatingTail
+        detailLabel.translatesAutoresizingMaskIntoConstraints = false
 
         slider.target = self
         slider.action = #selector(sliderChanged)
@@ -59,6 +66,7 @@ final class RawEDRControlView: NSView {
         addSubview(lowLabel)
         addSubview(midLabel)
         addSubview(highLabel)
+        addSubview(detailLabel)
 
         NSLayoutConstraint.activate([
             titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -77,7 +85,11 @@ final class RawEDRControlView: NSView {
             midLabel.centerXAnchor.constraint(equalTo: slider.centerXAnchor),
             midLabel.centerYAnchor.constraint(equalTo: lowLabel.centerYAnchor),
             highLabel.trailingAnchor.constraint(equalTo: slider.trailingAnchor),
-            highLabel.centerYAnchor.constraint(equalTo: lowLabel.centerYAnchor)
+            highLabel.centerYAnchor.constraint(equalTo: lowLabel.centerYAnchor),
+
+            detailLabel.leadingAnchor.constraint(equalTo: leadingAnchor),
+            detailLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            detailLabel.topAnchor.constraint(equalTo: lowLabel.bottomAnchor, constant: 3)
         ])
 
         update(amount: RawImageDecoder.defaultExtendedDynamicRangeAmount, measuredHeadroom: nil)
@@ -92,23 +104,42 @@ final class RawEDRControlView: NSView {
     func update(amount: Float, measuredHeadroom: Float?) {
         updating = true
         slider.doubleValue = min(max(Double(amount), slider.minValue), slider.maxValue)
-        updateStatus(measuredHeadroom: measuredHeadroom)
+        self.measuredHeadroom = measuredHeadroom
+        updateStatus()
         updating = false
     }
 
     @objc private func sliderChanged() {
         guard !updating else { return }
+        updateStatus()
         onChange?(Float(slider.doubleValue))
     }
 
-    private func updateStatus(measuredHeadroom: Float?) {
-        var parts = [String(format: "%.1f", slider.doubleValue)]
-        if let measuredHeadroom, measuredHeadroom > 1.01 {
-            parts.append(L10n.t(
-                "峰值 \(String(format: "%.2f×", measuredHeadroom))",
-                "peak \(String(format: "%.2f×", measuredHeadroom))"
-            ))
+    private func updateStatus() {
+        let amount = Float(slider.doubleValue)
+        let ceiling = RawImageDecoder.headroomCeiling(forExtendedDynamicRangeAmount: amount)
+        statusLabel.stringValue = String(format: "%.1f", amount)
+
+        guard let measuredHeadroom else {
+            detailLabel.stringValue = L10n.t(
+                "解码上限 \(String(format: "%.2f×", ceiling))",
+                "Decoder ceiling \(String(format: "%.2f×", ceiling))"
+            )
+            return
         }
-        statusLabel.stringValue = parts.joined(separator: " · ")
+
+        // 实测峰值低于解码上限时，差值就是默认渲染压住的高光。
+        let gap = ceiling - measuredHeadroom
+        if gap > 0.15, measuredHeadroom > 1.01 {
+            detailLabel.stringValue = L10n.t(
+                "峰值 \(String(format: "%.2f×", measuredHeadroom)) · 解码上限 \(String(format: "%.2f×", ceiling)) · 压住 \(String(format: "%.2f×", gap))",
+                "Peak \(String(format: "%.2f×", measuredHeadroom)) · ceiling \(String(format: "%.2f×", ceiling)) · \(String(format: "%.2f×", gap)) held back"
+            )
+        } else {
+            detailLabel.stringValue = L10n.t(
+                "峰值 \(String(format: "%.2f×", measuredHeadroom)) · 已达解码上限",
+                "Peak \(String(format: "%.2f×", measuredHeadroom)) · at decoder ceiling"
+            )
+        }
     }
 }

@@ -260,7 +260,7 @@ final class MetadataPanelViewController: NSViewController {
         let hidden = !isRaw
         rawEDRControl.isHidden = hidden
         rawEDRTopConstraint.constant = hidden ? 0 : 8
-        rawEDRHeightConstraint.constant = hidden ? 0 : 52
+        rawEDRHeightConstraint.constant = hidden ? 0 : 66
         guard !hidden else { return }
         rawEDRControl.update(amount: amount, measuredHeadroom: measuredHeadroom)
     }

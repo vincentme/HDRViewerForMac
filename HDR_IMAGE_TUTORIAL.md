@@ -385,7 +385,7 @@ macOS 的 EDR（Extended Dynamic Range）是 Apple 的 HDR 表示/渲染模型�
 | ISO 21496-1 gain map | `2^{AlternateHeadroom}`（本项目 `alternateHeadroomLinear`） |
 | Ultra HDR | gain map 的 `max_content_boost` |
 | JXL | `intensity_target / 203`（HDR 传递函数时；SDR 为 1） |
-| RAW | 解码后 `HeadroomEstimator` 统计峰值，Inspector 可手动覆盖 |
+| RAW | 解码后 `HeadroomEstimator` 统计峰值；上限由 `extendedDynamicRangeAmount` 标定（EDR 0/1/2 → 1.0×/2.96×/6.40×） |
 | EXR/Radiance/float TIFF | 无元数据时统计线性 BT.2020 峰值（上限 64） |
 
 这些值都是**比例**，不同来源的精度与定义不完全一样，所以 HUD 显示的是“内容 headroom”而非“母版绝对 nits”。
@@ -576,7 +576,35 @@ HDR = SDR × (1 + (headroom - 1) × gainMap)
 
 RAW 保存的是传感器 CFA 数据（Bayer 等），需要 demosaic → 白平衡 → 去噪/锐化 → 色彩矩阵/相机 profile → 色调曲线 → 输出到工作空间。同一个 RAW 在不同软件里看起来不同，正是因为这些步骤和相机 profile 不同。
 
-本项目用 `CIRAWFilter`：`extendedDynamicRangeAmount = 1.0`、`scaleFactor = 1.0`、`orientation = .up`（方向统一交给渲染器），输出 16-bit 工作数据。**contentHeadroom 按实际峰值统计**：解码后用 `CIAreaMaximum` 做一次全图峰值计算；Inspector 的「RAW 高光余量」默认自动，取消后可在 1–8× 手动覆盖。实测 `extendedDynamicRangeAmount = 1.0` 的 ARW/RAF 峰值约 2.6–3.0×，调高该参数还能更大，所以不采用固定经验值。
+本项目用 `CIRAWFilter`：`scaleFactor = 1.0`、`orientation = .up`（方向统一交给渲染器），输出 16-bit 工作数据。**contentHeadroom 按实际峰值统计**：解码后用 `CIAreaMaximum` 做一次全图峰值计算，不采用固定经验值。
+
+Inspector 的「RAW 高光余量」滑杆直接控制 `extendedDynamicRangeAmount`（SDK 限定 0…2）：0 关闭 EDR、1 为系统默认、2 为最大。它**真正改变解码输出的高光范围**，所以改动后会重新解码；只改 `contentHeadroom` 数值而不改解码参数，画面不会有任何变化——shader 只用它判断是否启用 tone mapping（`> 1.01`）。
+
+#### 为什么 RAW 的高光上限只有 6.4×
+
+RAW 是 14-bit 线性数据，理论动态范围约 14 stops，远高于任何显示设备。但 `CIRAWFilter` 会把「传感器饱和点」映射到一组**固定常数**，与照片内容和相机型号都无关：
+
+| EDR | 解码上限 |
+|---:|---:|
+| 0 | ≈1.0×（SDR 范围） |
+| 1 | 2.96× |
+| 2 | **6.40×** |
+
+实测 A7R IV、A7III、GFX、X-T4 共 6 张，三种机型上限完全一致。
+
+**6.40× 是渲染器的标定映射，不是传感器的物理上限。** 默认渲染为了保持中间调正常，不会把全部余量推到 1.0 以上；这也是为什么某些照片在 EDR=2 下峰值只有 3.4–4.7×。
+
+验证方法叫「曝光探针」：固定 EDR 后叠加曝光，看峰值是否还能上涨。
+
+```text
+EDR=2 exposure=+0.0EV → 4.66   // 默认输出
+EDR=2 exposure=+1.0EV → 6.39   // 这 1.7× 高光其实在文件里
+EDR=2 exposure=+4.0EV → 6.40   // 封顶
+```
+
+判断某张图是否被压住，可以看亮度分位：如果 p99.9 与 max 相等、且有成比例的像素精确停在该值，说明高光被默认渲染削平，而非照片本身的极限。
+
+对比其他格式的容器上限：Ultra HDR 是 16×（`max_display_boost`），JXL 的 PQ 可达数千倍。RAW 的 6.40× 是三者的最保守值。
 
 ### 7.4 格式与 HDR 机制总表
 
@@ -761,7 +789,7 @@ HUD 显示内容 headroom、当前/潜在显示 headroom、色彩空间、位深
 
 ### 9.9 本项目的边界
 
-- RAW 的 content headroom 按解码峰值实测，可在 Inspector 手动覆盖；
+- RAW 的 content headroom 按解码峰值实测；高光范围由 `extendedDynamicRangeAmount` 控制（Inspector 可调），解码上限固定在 1.0×/2.96×/6.40×（对应 EDR 0/1/2）；
 - 超过 8192 长边的 JXL 默认代理解码，1:1 查看会略软，可在设置切全尺寸；ImageIO 容器仍按全尺寸解码；
 - 网格/胶片条使用 SDR 缩略图，不是 HDR/EDR 缩略图；
 - gain map 自融合主要按单通道处理，多通道元数据以 ImageIO 回退为准；

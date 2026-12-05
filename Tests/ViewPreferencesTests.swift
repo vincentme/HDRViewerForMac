@@ -112,4 +112,39 @@ final class ViewPreferencesTests: XCTestCase {
         ViewPreferences.rawExtendedDynamicRangeAmount = 5
         XCTAssertEqual(ViewPreferences.rawExtendedDynamicRangeAmount, 2, "上限为 2")
     }
+
+    /// 解码上限是按机型实测出的常数：EDR 0/1/2 → 1.0×/2.96×/6.40×。
+    func testRawHeadroomCeilingMatchesMeasuredConstants() {
+        XCTAssertEqual(
+            RawImageDecoder.headroomCeiling(forExtendedDynamicRangeAmount: 0),
+            1.0,
+            accuracy: 1e-4
+        )
+        XCTAssertEqual(
+            RawImageDecoder.headroomCeiling(forExtendedDynamicRangeAmount: 1),
+            2.96,
+            accuracy: 1e-3
+        )
+        XCTAssertEqual(
+            RawImageDecoder.headroomCeiling(forExtendedDynamicRangeAmount: 2),
+            6.40,
+            accuracy: 1e-3
+        )
+        // 中间档位线性插值，且单调递增。
+        let mid = RawImageDecoder.headroomCeiling(forExtendedDynamicRangeAmount: 1.5)
+        XCTAssertGreaterThan(mid, 2.96)
+        XCTAssertLessThan(mid, 6.40)
+        // 越界与非法输入都要收敛到合法档位。
+        XCTAssertEqual(
+            RawImageDecoder.headroomCeiling(forExtendedDynamicRangeAmount: 9),
+            6.40,
+            accuracy: 1e-3
+        )
+        XCTAssertEqual(
+            RawImageDecoder.headroomCeiling(forExtendedDynamicRangeAmount: .nan),
+            2.96,
+            accuracy: 1e-3,
+            "非法值回落到默认档位"
+        )
+    }
 }

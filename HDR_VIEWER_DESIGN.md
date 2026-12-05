@@ -566,7 +566,7 @@ $$
 - libavif/libheif：从 HDR 元数据或 nclx/PQ 峰值推算。
 - gain map：`alt_hdr_headroom`。
 - EXR / Radiance / float TIFF：`CGImageGetContentHeadroom` 恒为 0，由 `HeadroomEstimator` 在解码后用 `CIAreaMaximum` 统计峰值通道（线性 BT.2020 下取值），按路径缓存。
-- RAW：高光范围由 `CIRAWFilter.extendedDynamicRangeAmount` 决定（Inspector 滑杆 0…2）；解码后用 `HeadroomEstimator` 统计峰值作为 `contentHeadroom`。
+- RAW：高光范围由 `CIRAWFilter.extendedDynamicRangeAmount` 决定（Inspector 滑杆 0…2）；解码后用 `HeadroomEstimator` 统计峰值作为 `contentHeadroom`。该档位能输出的高光有固定上限（EDR 0/1/2 → 约 1.0×/2.96×/6.40×），详见 6.8。
 
 ### 4.7 输出
 
@@ -859,6 +859,7 @@ let preview = filter.previewImage
 
 // 完整解码 + HDR
 filter.isDraftModeEnabled = false
+// 0…2：0 关闭 EDR、1 为系统默认、2 为最大；默认渲染的高光上限见 6.8
 filter.extendedDynamicRangeAmount = 1.0
 let full = filter.outputImage
 ```
@@ -876,6 +877,49 @@ let full = filter.outputImage
 - 新相机支持依赖 macOS 版本。
 - 可调参数不如 LibRaw 细。
 - 不同系统的默认渲染可能有差异。
+- **输出高光被标定到固定上限**，见下节。
+
+#### extendedDynamicRangeAmount 与解码上限（实测）
+
+`extendedDynamicRangeAmount` 的合法范围由 SDK 限定为 0…2（0 关闭 EDR、1 为默认、2 为最大）。
+但「档位」不等于「能输出多少高光」：解码器把传感器饱和点映射到一组**固定常数**，
+与照片内容和相机型号都无关。
+
+| EDR | 解码上限 | 说明 |
+|---:|---:|---|
+| 0 | ≈1.05–1.12× | 回落到 SDR 范围 |
+| 1 | **2.96×** | 系统默认档 |
+| 2 | **6.40×** | API 最大档 |
+
+实测样本：A7R IV（`7R400803.ARW`）、A7III（`_DSC0851.ARW`）、GFX（`_DSF5739.RAF`）、
+X-T4（`_DSF5758.RAF`）等 6 张，三种机型上限完全一致。
+
+**关键结论：6.40× 是渲染器的标定映射，不是传感器物理上限。**
+RAW 本身是 14-bit 线性，理论动态范围约 14 stops；默认渲染为了保持中间调正常，
+不会把全部余量推到 1.0 以上。
+
+验证方法（曝光探针）：在固定 EDR 下叠加 `exposure`，看峰值是否还能上涨。
+
+```text
+EDR=2 exposure=+0.0EV → 4.66   // 默认输出
+EDR=2 exposure=+1.0EV → 6.39   // 说明这 1.7× 高光其实在文件里
+EDR=2 exposure=+4.0EV → 6.40   // 封顶
+```
+
+以 `7R400803.ARW` 为例，亮度分位 p99.9 与 max 都是 4.29，且有 0.96% 的像素精确
+停在该值——这是被默认渲染削平的平台，并非照片本身的极限。
+
+Inspector 的「RAW 高光余量」会同时显示实测峰值与当前档位的解码上限，
+差值即被默认渲染压住的高光。想进一步提升只能绕开 `CIRAWFilter`（如 LibRaw 自行线性解码），
+代价是失去 Apple 的 demosaic / 白平衡质量。
+
+补充实测结论（用于排除其他可能）：
+
+- `boostAmount`（全局色调曲线）对峰值**无影响**：0 / 1 / 2 三档峰值完全相同。
+- `localToneMapAmount` 同理；该机型 `isLocalToneMapSupported = false`。
+- 关闭高光恢复不改变上限，只是把削平点略微抬高（4.66 → 5.10），上限仍是 6.40。
+- 换 `decoderVersion`（7 / 8 / 9）峰值差异 < 0.4×，上限仍是 6.40×。
+- 排除色彩空间截断：原生浮点峰值 `nativeRGB=(6.02, 4.30, 4.30)` 并非在某个固定值上饱和。
 
 #### LibRaw（可选）
 
@@ -1486,7 +1530,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 扫描规则 | 完成 | 跳过隐藏文件、package、符号链接；递归模式显示相对路径；自然排序 |
 | ImageIO 解码 | 完成 | `kCGImageSourceDecodeToHDR`；macOS 26+ 开启 `kCGComputeHDRStats` |
 | JXL 解码 | 完成 | libjxl，4 worker 线程；保留原始 PQ/HLG；全量解码后由 Core Image 缩放到最长边 8192 |
-| RAW 解码 | 完成 | `CIRAWFilter`；方向统一；`extendedDynamicRangeAmount` 由 Inspector 滑杆控制（0…2，改动重解码）；headroom 按峰值实测 |
+| RAW 解码 | 完成 | `CIRAWFilter`；方向统一；`extendedDynamicRangeAmount` 由 Inspector 滑杆控制（0…2，改动重解码）；headroom 按峰值实测，面板同时显示该档位的解码上限与被压住的高光 |
 | Ultra HDR | 完成 | libultrahdr；JPEG gain map 融合；失败回退 ImageIO |
 | 元数据 | 完成 | 尺寸、位深、色彩空间、content headroom、帧数、alpha、方向 |
 | 线性 BT.2020 | 完成 | Core Image → `rgba16Float` 纹理 |
@@ -1707,7 +1751,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 - **显示验证**：tone mapping 数值已由离线 Metal 测试覆盖；SDR/HDR 实机、EDR 开关和换屏仍需要按 5.5 人工清单验证（测试进程无法伪造 `NSScreen` headroom）。
 - **动画**：ImageIO 容器和 JXL 动画都支持，JXL 动画帧全部驻留内存（上限 1GB，超出截断）；ImageIO 容器按需逐帧解码。每帧重建 `rgba16Float` 纹理，4K 动画上传开销未优化。
 - **JXL**：77MP 全量解码约 1.2 秒（4 worker），单张峰值约 617MB；预取 2 路 + 用户解码最多约 1.8GB。纹理最长边 8192。
-- **RAW**：高光余量由 `extendedDynamicRangeAmount` 控制（Inspector 滑杆，改动需重解码）；`CIRAWFilter` 质量和速度依赖系统版本。
+- **RAW**：高光余量由 `extendedDynamicRangeAmount` 控制（Inspector 滑杆，改动需重解码）。解码器把高光上限标定在固定常数（EDR 0/1/2 → 约 1.0×/2.96×/6.40×），默认渲染通常不会用满，差值显示在 Inspector 上；想突破需换 LibRaw 路径。`CIRAWFilter` 质量和速度依赖系统版本。
 - **增益图**：JPEG Ultra HDR 用 libultrahdr；HEIC/AVIF 的 ISO 21496-1 自融合已覆盖；拿不到元数据或内核时回退 ImageIO。gain map 自融合目前以单通道为主，多通道元数据仍可完善。
 - **依赖与分发**：libjxl / libultrahdr 以 `minos 15.0` 动态链接并嵌入 `Contents/Frameworks`；当前只编 arm64、ad-hoc 签名、不启用 App Sandbox。缩略图磁盘缓存只有全量清理，没有按文件夹清理。
 - **浏览性能**：内存缓存默认物理内存 1/4（2–8GB），按 `宽×高×8` 估算而非硬上限；预取前进 3 + 后退 1，最多 2 路并发；连续快速切换仍可能落到 Quick Look 预览。

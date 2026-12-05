@@ -190,7 +190,7 @@ python3 scripts/gmnet_export.py \
 ## 已知限制
 
 - 未开启 App Sandbox，GitHub 直发 ad-hoc 签名包，仅 arm64。
-- RAW 高光余量由 `CIRAWFilter.extendedDynamicRangeAmount` 控制，可在 Inspector 用滑杆调整（0 关闭 EDR / 1 默认 / 2 最大，改动会重新解码）；float TIFF 经 ImageIO 解码后无色彩空间，按线性直通。
+- RAW 高光余量由 `CIRAWFilter.extendedDynamicRangeAmount` 控制，可在 Inspector 用滑杆调整（0 关闭 EDR / 1 默认 / 2 最大，改动会重新解码）。该参数的高光上限被解码器标定为固定常数（约 1.0× / 2.96× / 6.40×），默认渲染通常不会用满，Inspector 会显示被压住的差值；float TIFF 经 ImageIO 解码后无色彩空间，按线性直通。
 - 长边超过 8192 的 JXL 默认整数倍代理解码；ImageIO 单帧超过 16MP 时先出 4096 代理，适应窗口可能略软。
 - Ultra HDR JPEG、RAW、动画没有两阶段代理，仍由各自解码器全尺寸输出。
 - SDR→HDR 只支持 SDR 静态图；保存暂不写 ISO 21496-1 / AVIF / Ultra HDR gain map 容器。
