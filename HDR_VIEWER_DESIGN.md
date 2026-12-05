@@ -566,7 +566,7 @@ $$
 - libavif/libheif：从 HDR 元数据或 nclx/PQ 峰值推算。
 - gain map：`alt_hdr_headroom`。
 - EXR / Radiance / float TIFF：`CGImageGetContentHeadroom` 恒为 0，由 `HeadroomEstimator` 在解码后用 `CIAreaMaximum` 统计峰值通道（线性 BT.2020 下取值），按路径缓存。
-- RAW：由 `CIRAWFilter.extendedDynamicRangeAmount` 或自建管线决定。
+- RAW：高光范围由 `CIRAWFilter.extendedDynamicRangeAmount` 决定（Inspector 滑杆 0…2）；解码后用 `HeadroomEstimator` 统计峰值作为 `contentHeadroom`。
 
 ### 4.7 输出
 
@@ -1486,7 +1486,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 扫描规则 | 完成 | 跳过隐藏文件、package、符号链接；递归模式显示相对路径；自然排序 |
 | ImageIO 解码 | 完成 | `kCGImageSourceDecodeToHDR`；macOS 26+ 开启 `kCGComputeHDRStats` |
 | JXL 解码 | 完成 | libjxl，4 worker 线程；保留原始 PQ/HLG；全量解码后由 Core Image 缩放到最长边 8192 |
-| RAW 解码 | 完成 | `CIRAWFilter`；`extendedDynamicRangeAmount = 1.0`；方向统一 |
+| RAW 解码 | 完成 | `CIRAWFilter`；方向统一；`extendedDynamicRangeAmount` 由 Inspector 滑杆控制（0…2，改动重解码）；headroom 按峰值实测 |
 | Ultra HDR | 完成 | libultrahdr；JPEG gain map 融合；失败回退 ImageIO |
 | 元数据 | 完成 | 尺寸、位深、色彩空间、content headroom、帧数、alpha、方向 |
 | 线性 BT.2020 | 完成 | Core Image → `rgba16Float` 纹理 |
@@ -1562,7 +1562,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 - 最近文件夹已写入 `UserDefaults`；Debug 启动后可用“最近”下拉重新打开。
 - JXL：10147×7610（77MP）样本为 PQ、intensity 2306 nits，headroom 11.36，纹理为 8192×6144；解码+上传约 1.8 秒。
 - SDR JXL 回归：sRGB、intensity 255，headroom 1.0，4096×2731 解码约 0.3 秒。
-- RAW：ARW 4240×2832、orientation 8，经 `CIRAWFilter` 输出后纹理为 2832×4240，headroom 4.0。
+- RAW：ARW 4240×2832、orientation 8，经 `CIRAWFilter` 输出后纹理为 2832×4240；headroom 随 EDR 变化：EDR=0 → 1.0、EDR=1 → 2.96、EDR=2 → 5.64。
 - Ultra HDR：Apple gain map JPEG 经 libultrahdr 解码，384×512，headroom 8.0，Display P3 线性输出。
 - 普通 JPEG 回归通过，仍走 ImageIO 路径。
 - JXL 缩略图：由 `QLThumbnailGenerator` 生成 96px 缩略图（与 `qlmanage -t` 同源），列表不再显示占位图。
@@ -1707,7 +1707,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 - **显示验证**：tone mapping 数值已由离线 Metal 测试覆盖；SDR/HDR 实机、EDR 开关和换屏仍需要按 5.5 人工清单验证（测试进程无法伪造 `NSScreen` headroom）。
 - **动画**：ImageIO 容器和 JXL 动画都支持，JXL 动画帧全部驻留内存（上限 1GB，超出截断）；ImageIO 容器按需逐帧解码。每帧重建 `rgba16Float` 纹理，4K 动画上传开销未优化。
 - **JXL**：77MP 全量解码约 1.2 秒（4 worker），单张峰值约 617MB；预取 2 路 + 用户解码最多约 1.8GB。纹理最长边 8192。
-- **RAW**：content headroom 固定按 4.0 估算，未按实际高光统计；`CIRAWFilter` 质量和速度依赖系统版本。
+- **RAW**：高光余量由 `extendedDynamicRangeAmount` 控制（Inspector 滑杆，改动需重解码）；`CIRAWFilter` 质量和速度依赖系统版本。
 - **增益图**：JPEG Ultra HDR 用 libultrahdr；HEIC/AVIF 的 ISO 21496-1 自融合已覆盖；拿不到元数据或内核时回退 ImageIO。gain map 自融合目前以单通道为主，多通道元数据仍可完善。
 - **依赖与分发**：libjxl / libultrahdr 以 `minos 15.0` 动态链接并嵌入 `Contents/Frameworks`；当前只编 arm64、ad-hoc 签名、不启用 App Sandbox。缩略图磁盘缓存只有全量清理，没有按文件夹清理。
 - **浏览性能**：内存缓存默认物理内存 1/4（2–8GB），按 `宽×高×8` 估算而非硬上限；预取前进 3 + 后退 1，最多 2 路并发；连续快速切换仍可能落到 Quick Look 预览。
@@ -1828,7 +1828,6 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 **3. 格式细节**
 
 - gain map 自融合目前以单通道 `.r` 为主，多通道元数据可完善。
-- RAW headroom 固定 4.0，可用实际高光统计替代。
 - float TIFF 缺色彩空间的问题仍存在（按 `ProfileName` 附加 profile）。
 - JXL 动画最多常驻 1GB 帧，可考虑流式/窗口化帧缓存；4K 动画每帧纹理上传也还可优化。
 - 详见 4.5、6.8、15.4；这些是“在需要时补”的专业格式/性能项，不是阻塞主线的 bug。
