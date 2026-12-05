@@ -69,6 +69,8 @@ final class MainViewController: NSViewController {
     private var isWaitingForSlideshowCache = false
     private var slideshowPaused = false
     private var isAdvancingSlideshow = false
+    /// RAW 高光余量滑杆连续拖动时的重解码去抖。
+    private var rawEDRReloadWorkItem: DispatchWorkItem?
     var isSlideshowActive: Bool { slideshowPlaylist != nil }
     var isSlideshowPaused: Bool { slideshowPaused }
     var canStartSlideshow: Bool { isSlideshowActive || !slideshowItems().isEmpty }
@@ -365,6 +367,9 @@ final class MainViewController: NSViewController {
         metadataPanel.onSDRToHDRStrength = { [weak self] strength in
             self?.setSDRToHDRStrength(strength)
         }
+        metadataPanel.onRawEDRChange = { [weak self] amount in
+            self?.setRawExtendedDynamicRangeAmount(amount)
+        }
         metadataPanel.onImageAdjustmentsChange = { [weak self] adjustments in
             guard let self else { return }
             self.imageViewController.setAdjustments(adjustments)
@@ -454,6 +459,7 @@ final class MainViewController: NSViewController {
                 fileURL: item.url
             )
             self.metadataPanel.updateAdjustments(self.imageViewController.adjustments)
+            self.updateRawEDRControl(loaded: loaded, item: item)
             self.sdrToHDR.prepare(loaded: loaded, item: item)
             self.updateSDRToHDRControl()
             self.updateInspectorZoom()
@@ -903,6 +909,37 @@ final class MainViewController: NSViewController {
         // 缓存 key 不含融合开关；先清空内存/大图缓存，否则会命中旧解码结果。
         decode.applyMemoryBudget()
         decode.reloadCurrent()
+    }
+
+    /// RAW 高光余量：写偏好并去抖重解码当前图。
+    ///
+    /// `extendedDynamicRangeAmount` 只在解码时生效，缓存 key 也不含它，
+    /// 所以必须先清空缓存再重解；连续拖动时只保留最后一次。
+    private func setRawExtendedDynamicRangeAmount(_ amount: Float) {
+        let clamped = ViewPreferences.clampedRawExtendedDynamicRange(amount)
+        ViewPreferences.rawExtendedDynamicRangeAmount = clamped
+        NSLog("[HDRViewer] raw EDR \(String(format: "%.1f", clamped))")
+
+        rawEDRReloadWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, let item = self.currentImage else { return }
+            guard RawImageDecoder.supportedExtensions.contains(item.url.pathExtension.lowercased())
+            else { return }
+            self.decode.applyMemoryBudget()
+            self.decode.reloadCurrent()
+        }
+        rawEDRReloadWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+    }
+
+    /// 同步 RAW 滑杆的显隐、当前值和实测峰值。
+    private func updateRawEDRControl(loaded: LoadedImage, item: ImageItem) {
+        let isRaw = RawImageDecoder.supportedExtensions.contains(item.url.pathExtension.lowercased())
+        metadataPanel.updateRawEDR(
+            isRaw: isRaw,
+            amount: ViewPreferences.rawExtendedDynamicRangeAmount,
+            measuredHeadroom: loaded.metadata.contentHeadroom
+        )
     }
 
     /// 菜单入口：调整已解码图像的内存缓存上限。
@@ -2360,7 +2397,7 @@ final class MainViewController: NSViewController {
         }
         metadataPanel.updateSDRToHDR(
             available: available && sdrToHDR.isAvailable,
-            isHDRSource: currentLoadedImage.map { $0.metadata.contentHeadroom > 1.01 } ?? false,
+            isHDRSource: currentLoadedImage.map { $0.metadata.isRAW || $0.metadata.contentHeadroom > 1.01 } ?? false,
             enabled: sdrToHDR.isEnabled,
             strength: sdrToHDR.strength,
             status: status
@@ -2458,6 +2495,9 @@ final class MainViewController: NSViewController {
         imageViewController.clear()
         metadataPanel.clear()
         metadataPanel.updateAdjustments(.identity)
+        metadataPanel.updateRawEDR(isRaw: false, amount: 0, measuredHeadroom: nil)
+        rawEDRReloadWorkItem?.cancel()
+        rawEDRReloadWorkItem = nil
         updateSDRToHDRControl()
         updateInspectorZoom()
         updateBackdrop(for: nil)

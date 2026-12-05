@@ -707,9 +707,25 @@ final class DecodePipelineTests: XCTestCase {
 
         XCTAssertGreaterThan(loaded.metadata.width, 0)
         XCTAssertGreaterThan(loaded.metadata.height, 0)
-        XCTAssertEqual(loaded.metadata.contentHeadroom, 4.0, accuracy: 1e-6)
+        XCTAssertGreaterThanOrEqual(loaded.metadata.contentHeadroom, 1)
         XCTAssertEqual(loaded.image.extent.width, CGFloat(loaded.metadata.width), accuracy: 1)
         XCTAssertEqual(loaded.image.extent.height, CGFloat(loaded.metadata.height), accuracy: 1)
+
+        // EDR 0 关闭扩展动态范围，峰值应明显低于默认值；默认 1 才带回高光余量。
+        // 不同机型的基线不同（ARW 恰好回到 1.0，RAF 约 1.07），只比较相对关系。
+        let edrOff = try DecodePipeline.decode(url: sample, rawExtendedDynamicRangeAmount: 0)
+        XCTAssertLessThan(edrOff.metadata.contentHeadroom, 1.2, "EDR=0 应基本回到 SDR 范围")
+        XCTAssertLessThan(
+            edrOff.metadata.contentHeadroom,
+            loaded.metadata.contentHeadroom,
+            "EDR=0 的峰值应低于默认值"
+        )
+        let edrMax = try DecodePipeline.decode(url: sample, rawExtendedDynamicRangeAmount: 2)
+        XCTAssertGreaterThanOrEqual(
+            edrMax.metadata.contentHeadroom,
+            loaded.metadata.contentHeadroom - 1e-3,
+            "EDR=2 的峰值不应低于默认值"
+        )
 
         // RAW 输出是场景线性，中心像素应有内容（不是全黑/全白）
         let center = probe.sample(

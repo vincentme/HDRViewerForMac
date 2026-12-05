@@ -71,8 +71,10 @@ final class SDRToHDRController {
     var isEnabled: Bool { enabled }
 
     /// 当前图片是否是适合 GMNet 的 SDR 单帧图。
+    /// RAW 是场景线性数据，即使 EDR=0 让实测峰值回到 1.0 也不适合 GMNet。
     static func supports(_ loaded: LoadedImage) -> Bool {
         loaded.metadata.frameCount <= 1
+            && !loaded.metadata.isRAW
             && loaded.metadata.contentHeadroom <= 1.01
     }
 

@@ -190,7 +190,7 @@ Test media is generated at runtime; the repository contains 24 baseline fixtures
 ## Known limitations
 
 - App Sandbox is not enabled; releases are ad-hoc-signed direct downloads from GitHub and arm64-only.
-- RAW content headroom is fixed at 4.0; float TIFF has no color space after ImageIO decoding and is treated as linear passthrough.
+- RAW headroom is driven by `CIRAWFilter.extendedDynamicRangeAmount`, adjustable with an Inspector slider (0 disables EDR, 1 is default, 2 is maximum; changing it re-decodes); float TIFF has no color space after ImageIO decoding and is treated as linear passthrough.
 - JXL with a long edge above 8192 defaults to integer-scaled proxy decoding; ImageIO images larger than 16 MP start with a 4096 proxy, so Fit to Window may look slightly soft.
 - Ultra HDR JPEG, RAW and animations do not have two-stage proxies; 8K images are still decoded at full size by their respective decoders.
 - SDR→HDR supports SDR still images only; saves do not yet write ISO 21496-1 / AVIF / Ultra HDR gain-map containers.

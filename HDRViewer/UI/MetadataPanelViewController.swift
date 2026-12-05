@@ -41,13 +41,17 @@ final class MetadataPanelViewController: NSViewController {
     private let headroomView = HeadroomMeterView()
     private let statsStack = NSStackView()
     private let sdrToHDRControl = SDRToHDRControlView()
+    private let rawEDRControl = RawEDRControlView()
     private let adjustmentsControl = ImageAdjustmentsControlView()
     private var sdrToHDRTopConstraint: NSLayoutConstraint!
     private var sdrToHDRHeightConstraint: NSLayoutConstraint!
+    private var rawEDRTopConstraint: NSLayoutConstraint!
+    private var rawEDRHeightConstraint: NSLayoutConstraint!
     private var collapsedSections: Set<String> = []
 
     var onSDRToHDRToggle: ((Bool) -> Void)?
     var onSDRToHDRStrength: ((Float) -> Void)?
+    var onRawEDRChange: ((Float) -> Void)?
     var onImageAdjustmentsChange: ((ImageAdjustments) -> Void)?
 
     private var lastFileName: String?
@@ -123,6 +127,12 @@ final class MetadataPanelViewController: NSViewController {
         }
         view.addSubview(sdrToHDRControl)
 
+        rawEDRControl.translatesAutoresizingMaskIntoConstraints = false
+        rawEDRControl.onChange = { [weak self] amount in
+            self?.onRawEDRChange?(amount)
+        }
+        view.addSubview(rawEDRControl)
+
         adjustmentsControl.translatesAutoresizingMaskIntoConstraints = false
         adjustmentsControl.onChange = { [weak self] adjustments in
             self?.onImageAdjustmentsChange?(adjustments)
@@ -135,8 +145,15 @@ final class MetadataPanelViewController: NSViewController {
         contentStack.spacing = 3
         contentStack.translatesAutoresizingMaskIntoConstraints = false
 
-        sdrToHDRTopConstraint = sdrToHDRControl.topAnchor.constraint(
+        rawEDRTopConstraint = rawEDRControl.topAnchor.constraint(
             equalTo: statsStack.bottomAnchor,
+            constant: 0
+        )
+        rawEDRHeightConstraint = rawEDRControl.heightAnchor.constraint(equalToConstant: 0)
+        rawEDRControl.isHidden = true
+
+        sdrToHDRTopConstraint = sdrToHDRControl.topAnchor.constraint(
+            equalTo: rawEDRControl.bottomAnchor,
             constant: 8
         )
         sdrToHDRHeightConstraint = sdrToHDRControl.heightAnchor.constraint(equalToConstant: 76)
@@ -186,6 +203,11 @@ final class MetadataPanelViewController: NSViewController {
             sdrToHDRControl.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
             sdrToHDRHeightConstraint,
 
+            rawEDRTopConstraint,
+            rawEDRControl.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
+            rawEDRControl.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
+            rawEDRHeightConstraint,
+
             adjustmentsControl.topAnchor.constraint(equalTo: sdrToHDRControl.bottomAnchor, constant: 4),
             adjustmentsControl.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
             adjustmentsControl.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
@@ -231,6 +253,16 @@ final class MetadataPanelViewController: NSViewController {
         lastMetadata = nil
         lastFileURL = nil
         rebuild()
+    }
+
+    /// RAW 才有 EDR 滑杆；其他格式隐藏。`isRaw` 由调用方按扩展名判断。
+    func updateRawEDR(isRaw: Bool, amount: Float, measuredHeadroom: Float?) {
+        let hidden = !isRaw
+        rawEDRControl.isHidden = hidden
+        rawEDRTopConstraint.constant = hidden ? 0 : 8
+        rawEDRHeightConstraint.constant = hidden ? 0 : 52
+        guard !hidden else { return }
+        rawEDRControl.update(amount: amount, measuredHeadroom: measuredHeadroom)
     }
 
     // MARK: - 图像统计

@@ -86,4 +86,30 @@ final class ViewPreferencesTests: XCTestCase {
         ViewPreferences.sdrToHDRStrength = 1.0
         XCTAssertEqual(ViewPreferences.sdrToHDRStrength, 1.0)
     }
+
+    func testRawExtendedDynamicRangeDefaultsAndClamps() {
+        let key = "HDRViewer.RawExtendedDynamicRange"
+        let oldValue = UserDefaults.standard.object(forKey: key)
+        defer {
+            if let oldValue {
+                UserDefaults.standard.set(oldValue, forKey: key)
+            } else {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+
+        UserDefaults.standard.removeObject(forKey: key)
+        XCTAssertEqual(
+            ViewPreferences.rawExtendedDynamicRangeAmount,
+            RawImageDecoder.defaultExtendedDynamicRangeAmount,
+            "默认跟随 CIRAWFilter 的 1.0"
+        )
+
+        ViewPreferences.rawExtendedDynamicRangeAmount = 1.74
+        XCTAssertEqual(ViewPreferences.rawExtendedDynamicRangeAmount, 1.7, "应吸附到 0.1 档位")
+        ViewPreferences.rawExtendedDynamicRangeAmount = -1
+        XCTAssertEqual(ViewPreferences.rawExtendedDynamicRangeAmount, 0, "下限为 0")
+        ViewPreferences.rawExtendedDynamicRangeAmount = 5
+        XCTAssertEqual(ViewPreferences.rawExtendedDynamicRangeAmount, 2, "上限为 2")
+    }
 }

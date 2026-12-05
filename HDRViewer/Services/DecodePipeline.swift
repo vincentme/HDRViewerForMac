@@ -64,11 +64,13 @@ enum DecodePreferences {
 enum DecodePipeline {
     /// 与缓存、UI 无关的单次解码入口。
     /// `preferSelfFusion` 默认跟随设置；测试用它对比「自融合」与「ImageIO HDR 解码」。
+    /// `rawExtendedDynamicRangeAmount` 只对 RAW 生效，决定 `CIRAWFilter` 的高光余量。
     static func decode(
         url: URL,
         isCancelled: @escaping () -> Bool = { false },
         preferSelfFusion: Bool = DecodePreferences.useSelfFusion,
-        maxDimension: Int = DecodePreferences.maxDecodeDimension
+        maxDimension: Int = DecodePreferences.maxDecodeDimension,
+        rawExtendedDynamicRangeAmount: Float = ViewPreferences.rawExtendedDynamicRangeAmount
     ) throws -> LoadedImage {
         let ext = url.pathExtension.lowercased()
 
@@ -88,7 +90,10 @@ enum DecodePipeline {
 
         if RawImageDecoder.supportedExtensions.contains(ext) {
             do {
-                return try RawImageDecoder.decode(url: url)
+                return try RawImageDecoder.decode(
+                    url: url,
+                    extendedDynamicRangeAmount: rawExtendedDynamicRangeAmount
+                )
             } catch {
                 NSLog("[HDRViewer] raw decode failed \(url.lastPathComponent): \(error.localizedDescription); fallback to ImageIO")
                 return try decodeWithImageIO(

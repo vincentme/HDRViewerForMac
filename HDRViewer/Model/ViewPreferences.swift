@@ -54,6 +54,7 @@ enum ViewPreferences {
     private static let viewModeKey = "HDRViewer.ViewMode"
     private static let sdrToHDREnabledKey = "HDRViewer.SDRToHDREnabled"
     private static let sdrToHDRStrengthKey = "HDRViewer.SDRToHDRStrength"
+    private static let rawExtendedDynamicRangeKey = "HDRViewer.RawExtendedDynamicRange"
 
     static var zoomMode: ZoomMode {
         get { ZoomMode(rawValue: defaults.integer(forKey: zoomKey)) ?? .fit }
@@ -162,6 +163,23 @@ enum ViewPreferences {
 
     static func quantizedSDRToHDRStrength(_ value: Float) -> Float {
         min(max((value * 10).rounded() / 10, 0), 1)
+    }
+
+    /// `CIRAWFilter.extendedDynamicRangeAmount`：0 关闭 EDR，1 为系统默认，2 为最大 EDR。
+    /// 这是真正改变 RAW 高光范围的参数，改动后必须重新解码。
+    static var rawExtendedDynamicRangeAmount: Float {
+        get {
+            guard defaults.object(forKey: rawExtendedDynamicRangeKey) != nil else {
+                return RawImageDecoder.defaultExtendedDynamicRangeAmount
+            }
+            return clampedRawExtendedDynamicRange(defaults.float(forKey: rawExtendedDynamicRangeKey))
+        }
+        set { defaults.set(clampedRawExtendedDynamicRange(newValue), forKey: rawExtendedDynamicRangeKey) }
+    }
+
+    static func clampedRawExtendedDynamicRange(_ value: Float) -> Float {
+        guard value.isFinite else { return RawImageDecoder.defaultExtendedDynamicRangeAmount }
+        return min(max((value * 10).rounded() / 10, 0), 2)
     }
 
     private static var defaults: UserDefaults { .standard }

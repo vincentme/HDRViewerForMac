@@ -27,6 +27,9 @@ struct ImageMetadata {
     var exif: ExifSummary? = nil
     /// 文件源位深；解码精度与之不同（如 8-bit 源融合为 16-bit 浮点）时用于同时标注。
     var sourceBitDepth: Int? = nil
+    /// 是否由 `CIRAWFilter` 解出的 RAW。
+    /// RAW 是场景线性数据，即使 EDR=0 让峰值回落到 1.0 也不能当作 SDR 图处理。
+    var isRAW: Bool = false
 
     /// HUD / 信息面板使用：色域 · 传递函数。
     var colorSpaceDisplayName: String {

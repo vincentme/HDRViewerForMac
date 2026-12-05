@@ -72,7 +72,10 @@ final class ImageViewController: NSViewController {
     var onSlideshowTogglePause: (() -> Void)?
     var onSlideshowStop: (() -> Void)?
     var hasSDRToHDRGainMap: Bool { sdrToHDRGainMap != nil }
-    var isHDRSource: Bool { max(lastMetadata?.contentHeadroom ?? 1, 1) > 1.01 }
+    var isHDRSource: Bool {
+        guard let metadata = lastMetadata else { return false }
+        return metadata.isRAW || metadata.contentHeadroom > 1.01
+    }
 
     func exportCurrentImage(
         to url: URL,
