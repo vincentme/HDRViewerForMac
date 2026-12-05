@@ -1,12 +1,15 @@
 import AppKit
 
-/// 侧边栏里的文件夹行：图标 + 名称 + 图片数量。
+/// 侧边栏里的文件夹行：图标 + 名称。
+///
+/// 图片数量不在这里绘制：outline view 会按层级缩进并等量收窄单元格，
+/// 深层节点的数字会被挤到可视区外。数量改由 `BrowserViewController`
+/// 的叠加层统一绘制在侧栏右缘。
 final class FolderCellView: NSTableCellView {
     static let identifier = NSUserInterfaceItemIdentifier("FolderCell")
 
     private let iconView = NSImageView()
     private let titleLabel = NSTextField(labelWithString: "")
-    private let countLabel = NSTextField(labelWithString: "")
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -24,14 +27,6 @@ final class FolderCellView: NSTableCellView {
         titleLabel.lineBreakMode = .byTruncatingMiddle
         addSubview(titleLabel)
 
-        countLabel.translatesAutoresizingMaskIntoConstraints = false
-        countLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
-        countLabel.textColor = .tertiaryLabelColor
-        countLabel.alignment = .right
-        countLabel.setContentHuggingPriority(.required, for: .horizontal)
-        countLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-        addSubview(countLabel)
-
         NSLayoutConstraint.activate([
             iconView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
             iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -40,12 +35,16 @@ final class FolderCellView: NSTableCellView {
 
             titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 7),
             titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-
-            countLabel.leadingAnchor.constraint(greaterThanOrEqualTo: titleLabel.trailingAnchor, constant: 6),
-            countLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-            countLabel.centerYAnchor.constraint(equalTo: centerYAnchor)
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor)
         ])
+
+        // 标题让位给数量，避免长目录名压到数字上。
+        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
     }
+
+    /// 数量文本距侧栏右缘的默认距离。
+    static let defaultCountTrailingInset: CGFloat = 10
 
     required init?(coder: NSCoder) {
         nil
@@ -53,6 +52,5 @@ final class FolderCellView: NSTableCellView {
 
     func configure(with node: BrowserNode) {
         titleLabel.stringValue = node.title
-        countLabel.stringValue = node.imageCount > 0 ? "\(node.imageCount)" : ""
     }
 }

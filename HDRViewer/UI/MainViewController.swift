@@ -24,6 +24,14 @@ final class MainViewController: NSViewController {
     private var splitViewController: MainSplitViewController?
     private var lastExpandedSidebarWidth: CGFloat = 300
     private var sidebarDragStartPosition: CGFloat = 0
+    /// 侧栏 wrapper 的显式宽度约束。
+    ///
+    /// 只调用 `setPosition(_:ofDividerAt:)` 时，`NSSplitViewItem` 会在下一帧
+    /// 布局里按自己的内部规则重算宽度，用户拖出来的宽度会被回弹；
+    /// 用一个 999 优先级的约束把宽度钉住才能留住拖动结果。
+    private var sidebarWidthConstraint: NSLayoutConstraint?
+    /// 防止同步约束时又触发分隔线回调，形成递归。
+    private var isUpdatingSidebarWidthConstraint = false
     private var isSidebarEdgeDragging = false
     private lazy var sidebarEdgeHandle: SidebarEdgeHandleView = {
         let handle = SidebarEdgeHandleView()
@@ -152,6 +160,9 @@ final class MainViewController: NSViewController {
         }
         updateSidebarEdgeHandle()
         updateInspectorEdgeHandle()
+        if !isSidebarCollapsed {
+            pinSidebarWidth(browserViewController.view.frame.width)
+        }
         filmstripViewController.setSort(
             key: gridViewController.currentSortKey,
             ascending: gridViewController.currentSortAscending
@@ -185,6 +196,8 @@ final class MainViewController: NSViewController {
         sidebarItem.canCollapse = true
         sidebarItem.allowsFullHeightLayout = true
         // 侧栏抵抗被拉伸；窗口变宽时多余空间给内容区。
+        // 注意：这个优先级只影响「窗口尺寸变化」的分配，不影响分隔线拖动——
+        // 拖动由 MainSplitViewController 的 constrainSplitPosition + 宽度约束处理。
         sidebarItem.holdingPriority = .defaultHigh
 
         let contentItem = NSSplitViewItem(viewController: contentContainer)
@@ -205,6 +218,10 @@ final class MainViewController: NSViewController {
         // 结构从两栏变成三栏，换一个 autosave 键，避免恢复旧宽度；
         // v3 同时把默认侧栏宽度收窄到约 220pt。
         splitViewController.splitView.autosaveName = "HDRViewer.MainSplit.v3"
+        splitViewController.sidebarThicknessRange = 220...360
+        splitViewController.onSidebarDividerMoved = { [weak self] width in
+            self?.sidebarDidResize(to: width)
+        }
         splitViewController.addSplitViewItem(sidebarItem)
         splitViewController.addSplitViewItem(contentItem)
         splitViewController.addSplitViewItem(inspectorItem)
@@ -641,7 +658,22 @@ final class MainViewController: NSViewController {
     /// 外层侧栏（目录树 + 信息面板）的显示/隐藏。
     func toggleSidebar() {
         guard let item = sidebarSplitItem else { return }
-        item.animator().isCollapsed = !item.isCollapsed
+        let collapsing = !item.isCollapsed
+        // 折叠时宽度归零，显式宽度约束会和折叠布局冲突，必须先拆掉；
+        // 展开后按记住的宽度重新钉住。
+        if collapsing {
+            unpinSidebarWidth()
+            item.animator().isCollapsed = true
+        } else {
+            item.animator().isCollapsed = false
+            let width = min(
+                max(lastExpandedSidebarWidth, item.minimumThickness),
+                item.maximumThickness
+            )
+            DispatchQueue.main.async { [weak self] in
+                self?.pinSidebarWidth(width)
+            }
+        }
         updateSidebarEdgeHandle()
     }
 
@@ -651,9 +683,12 @@ final class MainViewController: NSViewController {
     private func beginSidebarEdgeDrag() {
         guard let item = sidebarSplitItem, let splitView = splitViewController?.splitView else { return }
         isSidebarEdgeDragging = true
-        // 直接赋值不带动画，拖动过程中不能再回弹。
-        item.isCollapsed = false
-        splitView.layoutSubtreeIfNeeded()
+        // 只在真正折叠时才展开；对已展开的项重复赋 false 会让 AppKit
+        // 排一次「恢复原宽度」的布局，把拖动结果覆盖掉。
+        if item.isCollapsed {
+            item.isCollapsed = false
+            splitView.layoutSubtreeIfNeeded()
+        }
         // 折叠时侧栏视图留在 split view 里但宽度为 0。
         var start = browserViewController.view.frame.width
         if start < item.minimumThickness {
@@ -666,9 +701,43 @@ final class MainViewController: NSViewController {
 
     /// 左缘命中带拖动：按相对按下位置的累计位移调整目录栏宽度。
     private func dragSidebar(by delta: CGFloat) {
-        guard let item = sidebarSplitItem, let splitView = splitViewController?.splitView else { return }
-        let target = min(max(sidebarDragStartPosition + delta, item.minimumThickness), item.maximumThickness)
+        guard let splitView = splitViewController?.splitView,
+              let item = sidebarSplitItem
+        else { return }
+        let target = min(
+            max(sidebarDragStartPosition + delta, item.minimumThickness),
+            item.maximumThickness
+        )
         splitView.setPosition(target, ofDividerAt: 0)
+    }
+
+    /// 用户拖动分隔线：`NSSplitViewItem` 的内部约束会在下一帧把宽度算回旧值，
+    /// 所以必须把落点写进显式宽度约束，让布局按新宽度解算。
+    private func sidebarDidResize(to width: CGFloat) {
+        guard !isUpdatingSidebarWidthConstraint else { return }
+        isUpdatingSidebarWidthConstraint = true
+        pinSidebarWidth(width)
+        isUpdatingSidebarWidthConstraint = false
+    }
+
+    /// 给侧栏 wrapper 安装宽度约束；首次调用时创建，之后只更新常量。
+    private func pinSidebarWidth(_ width: CGFloat) {
+        guard let wrapper = browserViewController.view.superview else { return }
+        if let sidebarWidthConstraint {
+            sidebarWidthConstraint.constant = width
+            return
+        }
+        let constraint = wrapper.widthAnchor.constraint(equalToConstant: width)
+        // 999 略低于 required：窗口窄到放不下时允许被打破，不会触发约束冲突。
+        constraint.priority = NSLayoutConstraint.Priority(999)
+        constraint.isActive = true
+        sidebarWidthConstraint = constraint
+    }
+
+    /// 折叠时解除宽度约束，否则它会和「宽度归零」的折叠布局打架。
+    private func unpinSidebarWidth() {
+        sidebarWidthConstraint?.isActive = false
+        sidebarWidthConstraint = nil
     }
 
     private func endSidebarEdgeDrag() {

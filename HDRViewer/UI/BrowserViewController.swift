@@ -45,17 +45,29 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
     private var expandedPaths: Set<String> = []
     private var nodeByPath: [String: BrowserNode] = [:]
     private var selectedFolderPath: String?
+    /// 目录树唯一的列；宽度在 `viewDidLayout` 里跟随可视宽度。
+    private var nodeColumn: NSTableColumn?
+    /// 数量文本的叠加层，按可见行复用。
+    private var countOverlayLabels: [NSTextField] = []
 
     override func viewDidLayout() {
         super.viewDidLayout()
-        let width = scrollView.contentView.bounds.width
-        guard width > 0, abs(outlineView.frame.width - width) > 0.5 else { return }
-        outlineView.frame = NSRect(
-            x: 0,
-            y: 0,
-            width: width,
-            height: max(outlineView.frame.height, scrollView.contentView.bounds.height)
-        )
+        let visibleWidth = scrollView.contentView.bounds.width
+        guard visibleWidth > 0 else { return }
+        syncColumnWidth()
+        if abs(outlineView.frame.width - visibleWidth) > 0.5 {
+            outlineView.frame = NSRect(
+                x: 0,
+                y: 0,
+                width: visibleWidth,
+                height: max(outlineView.frame.height, scrollView.contentView.bounds.height)
+            )
+        }
+        refreshCountOverlay()
+    }
+
+    @objc private func handleScrollerScroll(_ notification: Notification) {
+        refreshCountOverlay()
     }
 
     deinit {
@@ -104,7 +116,11 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         outlineView.allowsEmptySelection = true
         outlineView.backgroundColor = .clear
         outlineView.floatsGroupRows = false
-        outlineView.autoresizesOutlineColumn = true
+        // 关闭按内容自动算列宽：展开子目录后列宽会滞后于新行，
+        // 导致数量文本被排到可视区外。列宽统一由 viewDidLayout 设为可视宽度。
+        outlineView.autoresizesOutlineColumn = false
+        nodeColumn = column
+        column.width = 200
         outlineView.dataSource = self
         outlineView.delegate = self
         outlineView.onTogglePlayback = { [weak self] in
@@ -128,6 +144,13 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = false
         scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleScrollerScroll(_:)),
+            name: NSView.boundsDidChangeNotification,
+            object: scrollView.contentView
+        )
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scrollView)
 
@@ -565,6 +588,112 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
             ?? FolderCellView(frame: .zero)
         cell.configure(with: node)
         return cell
+    }
+
+    /// 每条可见行右侧叠一个数量标签，固定在侧栏可视区右缘。
+    ///
+    /// 不把数字放进单元格：outline view 会按层级缩进并等量收窄单元格，
+    /// 深层节点的数字会被挤出可视区。叠加层挂在轮廓视图上，但 x 坐标
+    /// 按「可视宽度」而不是 outline 自身宽度算，保证永远贴侧栏右缘。
+    private func refreshCountOverlay() {
+        let visibleRect = scrollView.contentView.bounds
+        let visibleWidth = visibleRect.width
+        let rightInset = FolderCellView.defaultCountTrailingInset
+        var used = 0
+
+        for row in 0..<outlineView.numberOfRows {
+            let rowRect = outlineView.rect(ofRow: row)
+            guard rowRect.intersects(visibleRect) else { continue }
+            guard let node = outlineView.item(atRow: row) as? BrowserNode,
+                  node.imageCount > 0
+            else { continue }
+
+            let label: NSTextField
+            if used < countOverlayLabels.count {
+                label = countOverlayLabels[used]
+            } else {
+                label = Self.makeCountOverlayLabel()
+                outlineView.addSubview(label)
+                countOverlayLabels.append(label)
+            }
+            used += 1
+            label.stringValue = "\(node.imageCount)"
+            label.sizeToFit()
+            let width = max(label.frame.width, 4)
+            // 行坐标是 outline 坐标系；可视区在 outline 里的水平范围就是
+            // [contentView.bounds.minX, +visibleWidth]。
+            let rightEdge = visibleRect.minX + visibleWidth
+            label.frame = NSRect(
+                x: rightEdge - rightInset - width,
+                y: rowRect.midY - label.frame.height / 2,
+                width: width,
+                height: label.frame.height
+            )
+            label.isHidden = false
+        }
+
+        for index in used..<countOverlayLabels.count {
+            countOverlayLabels[index].isHidden = true
+        }
+    }
+
+    private static func makeCountOverlayLabel() -> NSTextField {
+        let label = NSTextField(labelWithString: "")
+        label.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
+        label.textColor = .tertiaryLabelColor
+        label.alignment = .right
+        label.isEditable = false
+        label.isSelectable = false
+        return label
+    }
+
+    func outlineViewItemDidExpand(_ notification: Notification) {
+        resyncAfterExpandCollapse()
+    }
+
+    func outlineViewItemDidCollapse(_ notification: Notification) {
+        resyncAfterExpandCollapse()
+    }
+
+    /// 展开/折叠后补一次排版。
+    ///
+    /// 通知到达时新行还没进入布局，此时读到的行数和滚动条状态都是旧的；
+    /// 延后一帧等 AppKit 完成本轮布局再同步列宽和边距。
+    private func resyncAfterExpandCollapse() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.syncColumnWidth()
+            self.refreshCountOverlay()
+        }
+    }
+
+    /// 按当前可视宽度（必要时扣除 legacy 滚动条）设置列宽。
+    ///
+    /// outline view 会把单元格右移 `indentationPerLevel * level` 并等量收窄，
+    /// 所以列宽要额外加上最大缩进，保证最深的行右边缘仍落在可视区内。
+    private func syncColumnWidth() {
+        let visibleWidth = scrollView.contentView.bounds.width
+        guard visibleWidth > 0 else { return }
+        let scrollerWidth: CGFloat = scrollView.scrollerStyle == .legacy && needsVerticalScroller
+            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+            : 0
+        var maxLevel = 0
+        for row in 0..<outlineView.numberOfRows {
+            maxLevel = max(maxLevel, outlineView.level(forRow: row))
+        }
+        let compensation = CGFloat(maxLevel) * outlineView.indentationPerLevel
+        let columnWidth = max(visibleWidth - scrollerWidth + compensation, 80)
+        guard abs((nodeColumn?.width ?? 0) - columnWidth) > 0.5 else { return }
+        nodeColumn?.width = columnWidth
+        // 列宽变化后行视图不会自动重建，必须重载让单元格拿到新宽度。
+        outlineView.reloadData()
+        refreshCountOverlay()
+    }
+
+    /// 内容高度超过可视高度时才需要垂直滚动条。
+    private var needsVerticalScroller: Bool {
+        CGFloat(outlineView.numberOfRows) * outlineView.rowHeight
+            > scrollView.contentView.bounds.height + 0.5
     }
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
