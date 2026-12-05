@@ -107,8 +107,7 @@
 │  ImageIO       HEIC/AVIF/JPEG/PNG/WebP/...                  │
 │  libjxl        JPEG XL                                      │
 │  libultrahdr   Ultra HDR JPEG                               │
-│  CIRAWFilter   RAW（默认）                                   │
-│  LibRaw        RAW（可选，跨平台/更多控制）                   │
+│  CIRAWFilter   RAW（唯一路径，LibRaw 已评估否决，见 6.8）     │
 │  libavif       AVIF（精确路径，可选）                        │
 │  libheif       HEIC/HEIF（精确路径，可选）                   │
 └───────────────────────────────┬──────────────────────────────┘
@@ -701,7 +700,7 @@ tone mapping 的唯一实现是 `ToneMapPipeline`（Metal shader + 参数），�
 | DPX / Cineon | OpenImageIO | 10-bit log | 否 | 电影；需要 log→linear |
 | PFM | 自研解析 / OpenImageIO | 32-bit float | 否 | 渲染/科研；线性浮点 |
 | OpenEXR | OpenEXR | 场景线性浮点 | 否 | 需要 tone mapping |
-| RAW/DNG（含 ProRAW） | CIRAWFilter；LibRaw 备用 | 是（EDR） | DNG gain map 需 DNG SDK | RAW 是场景线性，需要相机 profile |
+| RAW/DNG（含 ProRAW） | CIRAWFilter | 是（EDR） | DNG gain map 需 DNG SDK | RAW 是场景线性，需要相机 profile |
 | 动画/多帧 | ImageIO / libavif / libwebp / libjxl | 视格式 | 否 | AVIF/WebP/JXL 动画、HEICS、多页 TIFF、MPO |
 | GIF/APNG | ImageIO | 否 | 否 | 动图按帧处理 |
 
@@ -910,8 +909,7 @@ EDR=2 exposure=+4.0EV → 6.40   // 封顶
 停在该值——这是被默认渲染削平的平台，并非照片本身的极限。
 
 Inspector 的「RAW 高光余量」会同时显示实测峰值与当前档位的解码上限，
-差值即被默认渲染压住的高光。想进一步提升只能绕开 `CIRAWFilter`（如 LibRaw 自行线性解码），
-代价是失去 Apple 的 demosaic / 白平衡质量。
+差值即被默认渲染压住的高光。
 
 补充实测结论（用于排除其他可能）：
 
@@ -921,7 +919,40 @@ Inspector 的「RAW 高光余量」会同时显示实测峰值与当前档位的
 - 换 `decoderVersion`（7 / 8 / 9）峰值差异 < 0.4×，上限仍是 6.40×。
 - 排除色彩空间截断：原生浮点峰值 `nativeRGB=(6.02, 4.30, 4.30)` 并非在某个固定值上饱和。
 
-#### LibRaw（可选）
+「加曝光还能涨」不等于「解码器压了很多」。6.40×（2.68 stops）对照 14-bit 传感器的
+14 stops 总范围，对应参考白位于饱和点下方约 11.3 stops，是合理的中间调位置；
+那 1.7× 的缺口要整体提亮 42% 换取，属于影调取舍而不是数据丢失。
+
+#### 为什么没有引入 LibRaw（2026-12 实测评估）
+
+曾经的计划是「想要更高高光余量就换 LibRaw 自行线性解码」。实际装 vcpkg 的
+`libraw` 0.22.3 跑了一轮对比后否决，数据如下：
+
+| 项目 | CIRAWFilter | LibRaw |
+|---|---|---|
+| 61MP（9568×6376）解码 | **260 ms** | 679 ms（linear）/ 1528 ms（AHD）/ 5143 ms（DCB） |
+| 峰值基准 | 6.40× 标定上限 | 同样归一化到 65535 = 1.0 |
+| 相机 profile / 镜头校正 / 降噪 | 系统内置 | 需自建 |
+| 库体积 | 系统自带 | 1.2 MB |
+
+关键否决理由：
+
+- **高光多半在传感器层面就已经没了。** 目标样本 `7R400803.ARW` 有 **7.51%**
+  的像素在 CFA 阶段就饱和（p99 起全是满量程 15871/15871），不存在可恢复的数据。
+- **LibRaw 也需要自己定参考白。** 用 `no_auto_bright=1` + 线性 gamma 后，
+  输出峰值仍是 1.0；要拿到 >1.0 必须在上面自建缩放，问题从「配一个参数」
+  变成「实现一套色调映射」。
+- **免不了影调取舍。** 传感器 14 stops 无法整体塞进显示 headroom，
+  无论用哪个解码器都要选参考白位置。
+
+许可证不是障碍：LibRaw 是 LGPL-2.1 / CDDL-1.0 双许可，选 CDDL 动态链接
+与项目 Apache-2.0 兼容。真正的问题是收益与成本不匹配——
+为多数照片并不存在的动态范围增益，付出 2.6–6× 解码时间和画质下降。
+
+若将来确有需求（例如做「中性 / 线性 RAW」模式），应作为**可选路径**
+而非替换默认解码，并且只在用户显式要求时启用。
+
+#### LibRaw（未引入，仅备查）
 
 - `libraw_open_file` → `libraw_unpack` → `libraw_dcraw_process`。
 - 输出 16-bit；设 `output_bps = 16`，并把 gamma 设为线性，避免默认 sRGB 曲线。
@@ -1751,7 +1782,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 - **显示验证**：tone mapping 数值已由离线 Metal 测试覆盖；SDR/HDR 实机、EDR 开关和换屏仍需要按 5.5 人工清单验证（测试进程无法伪造 `NSScreen` headroom）。
 - **动画**：ImageIO 容器和 JXL 动画都支持，JXL 动画帧全部驻留内存（上限 1GB，超出截断）；ImageIO 容器按需逐帧解码。每帧重建 `rgba16Float` 纹理，4K 动画上传开销未优化。
 - **JXL**：77MP 全量解码约 1.2 秒（4 worker），单张峰值约 617MB；预取 2 路 + 用户解码最多约 1.8GB。纹理最长边 8192。
-- **RAW**：高光余量由 `extendedDynamicRangeAmount` 控制（Inspector 滑杆，改动需重解码）。解码器把高光上限标定在固定常数（EDR 0/1/2 → 约 1.0×/2.96×/6.40×），默认渲染通常不会用满，差值显示在 Inspector 上；想突破需换 LibRaw 路径。`CIRAWFilter` 质量和速度依赖系统版本。
+- **RAW**：高光余量由 `extendedDynamicRangeAmount` 控制（Inspector 滑杆，改动需重解码）。解码器把高光上限标定在固定常数（EDR 0/1/2 → 约 1.0×/2.96×/6.40×），默认渲染通常不会用满，差值显示在 Inspector 上。已评估 LibRaw（0.22.3）并否决：解码慢 2.6–6×、画质依赖自建 profile、且样本高光多在传感器阶段已饱和，详见 6.8。`CIRAWFilter` 质量和速度依赖系统版本。
 - **增益图**：JPEG Ultra HDR 用 libultrahdr；HEIC/AVIF 的 ISO 21496-1 自融合已覆盖；拿不到元数据或内核时回退 ImageIO。gain map 自融合目前以单通道为主，多通道元数据仍可完善。
 - **依赖与分发**：libjxl / libultrahdr 以 `minos 15.0` 动态链接并嵌入 `Contents/Frameworks`；当前只编 arm64、ad-hoc 签名、不启用 App Sandbox。缩略图磁盘缓存只有全量清理，没有按文件夹清理。
 - **浏览性能**：内存缓存默认物理内存 1/4（2–8GB），按 `宽×高×8` 估算而非硬上限；预取前进 3 + 后退 1，最多 2 路并发；连续快速切换仍可能落到 Quick Look 预览。
