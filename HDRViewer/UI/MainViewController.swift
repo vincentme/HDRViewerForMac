@@ -2098,6 +2098,10 @@ final class MainViewController: NSViewController {
     }
 
     /// 换图时刷新窗口底图；先到的主线程回调用 token 丢掉过期结果。
+    ///
+    /// 底图会被高斯模糊再铺满窗口，分辨率需求很低；这里刻意复用胶片条的
+    /// 160 px 档位，让当前图在胶片条已解码时直接命中内存，避免每张图多一次
+    /// 320 px 的独立解码与磁盘条目。
     private func updateBackdrop(for item: ImageItem?, animated: Bool = true) {
         backdropToken &+= 1
         let token = backdropToken
@@ -2105,7 +2109,7 @@ final class MainViewController: NSViewController {
             backdropView.setImage(nil)
             return
         }
-        thumbnailProvider.thumbnail(for: item, maxPixelSize: 320) { [weak self] image in
+        thumbnailProvider.thumbnail(for: item, maxPixelSize: 160) { [weak self] image in
             guard let self, self.backdropToken == token else { return }
             self.backdropView.setImage(
                 image,
