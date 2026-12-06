@@ -9,16 +9,16 @@
 | [HDR_IMAGE_TUTORIAL.md](HDR_IMAGE_TUTORIAL.md) | 从码值、色域、传递函数到 EDR 和 tone mapping 的教学材料 | 想理解原理的读者 |
 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | 第三方依赖、模型和许可清单 | 发布/合规 |
 
-## 当前状态（2026-12-01）
+## 当前状态（2026-12-06）
 
 - 浏览：单张 EDR 预览、网格、递归目录树、FSEvents 增量、胶片条、动画播放、HUD、直方图、EXIF 元数据。
-- 编辑：曝光/对比度/高光/阴影/白点/黑点；参数按图片身份持久化；HDR/SDR 导出。
+- 编辑：曝光/对比度/高光/阴影/白点/黑点；参数按图片身份持久化；HDR/SDR 导出；「移到废纸篓」菜单项与 ⌘⌫ 快捷键。
 - 目录记忆：每个目录最后查看的图片跨会话保存，文件改名按文件 ID 跟随。
 - 网格：平铺/年/月分组、分组折叠、文件名/拍摄/创建/修改日期/大小排序、正反序、捏合缩放、文件名筛选和 `Cmd+F`；分组日期持久化缓存，最近目录扫描和分组结果在同会话内复用。
 - Finder：内置 Finder Sync 扩展，启用后可在文件夹/Finder 空白处右键用 HDRViewer for Mac 打开；扩展启动同一 App 包内的宿主后通过分布式通知送路径；也支持把文件夹或图片拖到主窗口。
 - SDR→HDR：Core ML GMNet + gain map + 11 档强度；原生 HDR 图自动隐藏该控件；邻图预取；内存缓存，不跨启动持久化。
-- 缓存与稳定性：已解码图像与 gain map 只在内存；系统内存压力下裁剪非当前图缓存；解码失败可直接重试；缩略图有磁盘缓存；调整参数持久化到 Application Support。
-- 工程：GitHub Actions 跑 macOS 15 Debug 测试和 Release 构建；151 个测试。
+- 缓存与稳定性：已解码图像与 gain map 只在内存；系统内存压力下裁剪非当前图缓存；解码失败可直接重试；缩略图有磁盘缓存；目录扫描结果按根目录持久化索引（冷启动先出列表再后台校正）；调整参数持久化到 Application Support。
+- 工程：GitHub Actions 跑 macOS 15 Debug 测试和 Release 构建；182 个测试。
 
 ## 维护约定
 
