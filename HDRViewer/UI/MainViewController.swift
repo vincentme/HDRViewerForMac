@@ -341,7 +341,7 @@ final class MainViewController: NSViewController {
             self?.zoomPercent = percent
             guard let self else { return }
             self.updateInspectorZoom()
-            self.updateStatus(count: self.browserViewController.allItems.count)
+            self.updateStatus()
             // 适应窗口时若代理被上采样，percent 也可能 ≥100；只有用户确实
             // 手动放大过（zoom ≠ 模式锚点）才升级，避免大屏上一出图就解全尺寸。
             if percent >= 100, self.imageViewController.isImageZoomed {
@@ -911,7 +911,7 @@ final class MainViewController: NSViewController {
         filmstripViewController.setSortControlsVisible(mode == .loupe)
         onViewModeChange?(mode)
         updateInspectorZoom()
-        updateStatus(count: browserViewController.allItems.count)
+        updateStatus()
 
         if mode == .grid {
             // 从单张进入网格时，胶片条可能没有滚到当前图片。
@@ -1213,7 +1213,7 @@ final class MainViewController: NSViewController {
         slideshowPlaylist = nil
         slideshowPaused = false
         imageViewController.setSlideshowActive(false)
-        updateStatus(count: browserViewController.allItems.count)
+        updateStatus()
         onSlideshowStateChange?()
         decode.prefetchNeighbors()
         onSlideshowStopped?()
@@ -1747,7 +1747,7 @@ final class MainViewController: NSViewController {
         lastSkippedCount = result.skippedCount
         NSLog("[HDRViewer] scan done items=\(result.items.count) skipped=\(result.skippedCount)")
         browserViewController.setItems(result.items, root: root)
-        updateStatus(count: result.items.count)
+        updateStatus()
         // 网格模式下扫描会把焦点临时交给目录树，结束后归还给网格；
         // 用户若正在搜索框输入则保持现状。
         let responder = view.window?.firstResponder
@@ -1784,13 +1784,18 @@ final class MainViewController: NSViewController {
         }
     }
 
-    private func updateStatus(count: Int) {
+    /// 刷新工具栏张数。
+    ///
+    /// 显示的是「当前选中目录的直接图片数」，与网格头部一致；
+    /// 不是整个扫描根目录的递归总数——那是 `browserViewController.allItems`，
+    /// 包含所有子目录，会让用户看到比当前文件夹多得多的数字。
+    private func updateStatus() {
         if isSlideshowActive {
             updateSlideshowStatus()
             return
         }
         let suffix = lastSkippedCount > 0 ? L10n.skipped(lastSkippedCount) : ""
-        statusLabel.stringValue = L10n.photos(count) + suffix
+        statusLabel.stringValue = L10n.photos(currentFolderItems.count) + suffix
     }
 
     /// 在状态栏短暂显示提示，几秒后恢复成张数。
@@ -1803,7 +1808,7 @@ final class MainViewController: NSViewController {
             if self.isSlideshowActive {
                 self.updateSlideshowStatus()
             } else {
-                self.updateStatus(count: self.browserViewController.allItems.count)
+                self.updateStatus()
             }
         }
         statusResetWorkItem = workItem
@@ -1854,7 +1859,7 @@ final class MainViewController: NSViewController {
             ScanResult(items: result.items, skippedCount: lastSkippedCount),
             for: rootURL.standardizedFileURL.path
         )
-        updateStatus(count: result.items.count)
+        updateStatus()
     }
 
     // MARK: - 目录与图像切换
@@ -1921,6 +1926,8 @@ final class MainViewController: NSViewController {
             selected: preferred,
             emptyHint: emptyHint
         )
+        // 切换目录后工具栏张数要跟着变（当前目录的直接图片数）。
+        updateStatus()
 
         guard let preferred else {
             clearCurrentImage()
