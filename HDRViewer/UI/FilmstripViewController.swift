@@ -350,8 +350,10 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
     }
 
     func applyThumbnailSizePreference() {
+        let selected = currentFlatIndex
         updateLayoutMetrics()
         collectionView.reloadData()
+        restoreSelectionAfterReload(selected)
     }
 
     private func updateCollectionFrame() {

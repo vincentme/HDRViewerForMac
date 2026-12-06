@@ -327,11 +327,27 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
         guard let index = index(of: item),
               let indexPath = indexPath(forFlatIndex: index)
         else { return }
+        let selected = currentFlatIndex
         collectionView.reloadItems(at: [indexPath])
+        restoreSelectionAfterReload(selected)
     }
 
     func reloadThumbnails() {
+        let selected = currentFlatIndex
         collectionView.reloadData()
+        restoreSelectionAfterReload(selected)
+    }
+
+    /// `reloadData` / `reloadItems` 会清掉当前选中（AppKit 不保留该状态）。
+    /// 按扁平索引恢复，否则下一次方向键会从「无选中」重新开始，直接跳回目录第一张。
+    func restoreSelectionAfterReload(_ index: Int?) {
+        guard let index,
+              currentFlatIndex == nil,
+              let path = indexPath(forFlatIndex: index)
+        else { return }
+        suppressSelectionCallback = true
+        collectionView.selectItems(at: [path], scrollPosition: [])
+        suppressSelectionCallback = false
     }
 
     func focus() {
