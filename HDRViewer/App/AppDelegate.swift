@@ -157,6 +157,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         controller.sendArrowKey(forward: false)
                     } else if step == "rotate" {
                         controller.rotateImageRight(nil)
+                    } else if step == "trash" {
+                        controller.trashCurrentImage()
                     }
                 }
             }

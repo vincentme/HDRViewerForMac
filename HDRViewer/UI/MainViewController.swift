@@ -1928,6 +1928,10 @@ final class MainViewController: NSViewController {
     /// 目录树选中变化：胶片条换一组图，并回到该目录上次查看的那张。
     private func folderDidChange(_ url: URL, images: [ImageItem], descendantCount: Int) {
         stopSlideshow()
+        // 记录重建前的排序与当前图：重扫后当前图消失（删除/移走）时，
+        // 用它按胶片条/网格的排序取相邻项，而不是落到目录记忆的索引位置。
+        let previousOrder = currentFolderItems
+        let previousItem = currentImage
         currentFolderURL = url
         currentFolderItems = images
 
@@ -1956,6 +1960,11 @@ final class MainViewController: NSViewController {
                     "Could not find in folder: \(target.lastPathComponent)"
                 ))
             }
+        }
+        // 当前图还在新列表里就保持不动；消失（删除/移走）则按原顺序取相邻项。
+        if preferred == nil, let previousItem {
+            preferred = images.first { $0.isSameFile(as: previousItem) }
+                ?? neighborItem(of: previousItem, in: previousOrder, presentIn: images)
         }
         if preferred == nil {
             preferred = folderMemory.preferredImage(in: url, from: images)
@@ -1997,6 +2006,33 @@ final class MainViewController: NSViewController {
         }
 
         showImage(preferred)
+    }
+
+    /// 当前图从列表里消失后，按删除前的排序找相邻项：先往后找，末尾再往前退。
+    /// 只在候选仍存在于新列表时采用，避免跨目录切换时误选到别的目录的图片。
+    private func neighborItem(
+        of item: ImageItem,
+        in previousOrder: [ImageItem],
+        presentIn images: [ImageItem]
+    ) -> ImageItem? {
+        guard let index = previousOrder.firstIndex(where: { $0.isSameFile(as: item) }) else {
+            return nil
+        }
+        if index + 1 < previousOrder.count {
+            for candidate in previousOrder[(index + 1)...] {
+                if let match = images.first(where: { $0.isSameFile(as: candidate) }) {
+                    return match
+                }
+            }
+        }
+        if index > 0 {
+            for candidate in previousOrder[..<index].reversed() {
+                if let match = images.first(where: { $0.isSameFile(as: candidate) }) {
+                    return match
+                }
+            }
+        }
+        return nil
     }
 
     /// 网格排序变化（排序键、方向或拍摄时间解析完成）：同步胶片条与前后导航顺序。
@@ -2332,18 +2368,12 @@ final class MainViewController: NSViewController {
 
         let performDelete = { [weak self] in
             guard let self else { return }
-            do {
-                try FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
-                self.adjustmentStore.remove(for: item)
-                self.showTransientStatus(L10n.t("已移到废纸篓", "Moved to Trash"))
-                self.refresh()
-            } catch {
-                let errorAlert = NSAlert()
-                errorAlert.messageText = L10n.t("无法删除文件", "Could not delete file")
-                errorAlert.informativeText = error.localizedDescription
-                errorAlert.alertStyle = .warning
-                errorAlert.runModal()
-            }
+            guard self.moveToTrash(
+                item,
+                failureTitle: L10n.t("无法删除文件", "Could not delete file")
+            ) else { return }
+            self.showTransientStatus(L10n.t("已移到废纸篓", "Moved to Trash"))
+            self.refresh()
         }
 
         if let window = view.window {
@@ -2354,6 +2384,36 @@ final class MainViewController: NSViewController {
             performDelete()
         }
     }
+
+    /// 移到废纸篓并清掉该图的调整记录；失败时弹窗。返回是否成功。
+    @discardableResult
+    private func moveToTrash(_ item: ImageItem, failureTitle: String) -> Bool {
+        do {
+            try FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
+            adjustmentStore.remove(for: item)
+            return true
+        } catch {
+            let errorAlert = NSAlert()
+            errorAlert.messageText = failureTitle
+            errorAlert.informativeText = error.localizedDescription
+            errorAlert.alertStyle = .warning
+            errorAlert.runModal()
+            return false
+        }
+    }
+
+    #if DEBUG
+    /// 调试用：把当前图移到废纸篓（跳过确认弹窗），走与右键菜单相同的删除流程。
+    func debugTrashCurrentImage() {
+        guard let item = currentImage else { return }
+        guard moveToTrash(
+            item,
+            failureTitle: L10n.t("无法删除文件", "Could not delete file")
+        ) else { return }
+        showTransientStatus(L10n.t("已移到废纸篓", "Moved to Trash"))
+        refresh()
+    }
+    #endif
 
     /// 保存当前正在显示的图片，包括调整和 SDR→HDR gain map。
     /// `deleteOriginal` 在成功保存副本后询问是否把原图移到废纸篓。
@@ -2451,18 +2511,12 @@ final class MainViewController: NSViewController {
 
         let delete = { [weak self] in
             guard let self else { return }
-            do {
-                try FileManager.default.trashItem(at: item.url, resultingItemURL: nil)
-                self.adjustmentStore.remove(for: item)
-                self.showTransientStatus(L10n.t("已删除原图", "Original deleted"))
-                self.refresh()
-            } catch {
-                let errorAlert = NSAlert()
-                errorAlert.messageText = L10n.t("无法删除原图", "Could Not Delete Original")
-                errorAlert.informativeText = error.localizedDescription
-                errorAlert.alertStyle = .warning
-                errorAlert.runModal()
-            }
+            guard self.moveToTrash(
+                item,
+                failureTitle: L10n.t("无法删除原图", "Could Not Delete Original")
+            ) else { return }
+            self.showTransientStatus(L10n.t("已删除原图", "Original deleted"))
+            self.refresh()
         }
 
         if let window = view.window {

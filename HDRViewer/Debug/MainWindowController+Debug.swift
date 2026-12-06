@@ -32,6 +32,11 @@ extension MainWindowController {
         mainViewController.debugClickFolder(titled: title)
     }
 
+    /// 调试用：把当前图移到废纸篓，跳过确认弹窗（走真实删除 + 重扫流程）。
+    func trashCurrentImage() {
+        mainViewController.debugTrashCurrentImage()
+    }
+
     /// 调试用：向应用队列注入一次方向键，走和真实按键相同的路由。
     func sendArrowKey(forward: Bool) {
         debugSendKey(forward ? "right" : "left")
