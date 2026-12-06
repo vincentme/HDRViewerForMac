@@ -19,6 +19,9 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
     private var sortAscending = ViewPreferences.gridSortAscending
 
     private var isCollapsed = false
+    /// 隐藏 / 折叠期间收到数据变化，等重新可见后再配置。
+    var onRefreshWhileHidden: (() -> Void)?
+    private var isDataStale = false
     /// 视图隐藏 / 折叠时收到选中变化，等重新可见后再滚动。
     private var pendingRevealIndex: Int?
 
@@ -178,6 +181,7 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
         updateLayoutMetrics()
         updateCollectionFrame()
         revealPendingSelectionIfPossible()
+        refreshStaleDataIfVisible()
     }
 
     // MARK: - 数据入口
@@ -190,6 +194,7 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
         selected: ImageItem?,
         emptyHint: String = L10n.t("当前目录没有直接图片", "No direct images in this folder")
     ) {
+        isDataStale = false
         subtitleLabel.stringValue = folderName.map { "\($0) · \(L10n.photos(images.count))" } ?? ""
         setImages(images)
         setHint(images.isEmpty ? emptyHint : nil)
@@ -201,10 +206,22 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
     func clear() {
         subtitleLabel.stringValue = ""
         pendingRevealIndex = nil
+        isDataStale = false
         clearImages()
         setHint(nil)
         setSortControlsEnabled(false)
         updateCollectionFrame()
+    }
+
+    /// 隐藏/折叠时数据变化只做标记，避免不可见的 reloadData。
+    func markDataStale() {
+        isDataStale = true
+    }
+
+    private func refreshStaleDataIfVisible() {
+        guard isDataStale, !view.isHidden, !isCollapsed else { return }
+        isDataStale = false
+        onRefreshWhileHidden?()
     }
 
     /// 与网格共用排序状态：单张模式下直接在这里切换。
@@ -271,7 +288,10 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
         scrollView.isHidden = collapsed
         updateHintVisibility()
         updateCollapseButton(collapsed: collapsed)
-        if !collapsed { revealCurrentSelection() }
+        if !collapsed {
+            revealCurrentSelection()
+            refreshStaleDataIfVisible()
+        }
     }
 
     private func revealPendingSelectionIfPossible() {

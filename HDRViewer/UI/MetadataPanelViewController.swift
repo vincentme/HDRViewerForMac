@@ -57,6 +57,9 @@ final class MetadataPanelViewController: NSViewController {
     private var lastFileName: String?
     private var lastMetadata: ImageMetadata?
     private var lastFileURL: URL?
+    /// 来自 `ImageItem` 的文件信息；有值时信息面板不再额外 stat 每个文件。
+    private var lastFileSize: Int64?
+    private var lastModificationDate: Date?
 
     override func loadView() {
         view = NSView()
@@ -232,10 +235,18 @@ final class MetadataPanelViewController: NSViewController {
 
     // MARK: - 数据入口
 
-    func update(fileName: String?, metadata: ImageMetadata?, fileURL: URL? = nil) {
+    func update(
+        fileName: String?,
+        metadata: ImageMetadata?,
+        fileURL: URL? = nil,
+        fileSize: Int64? = nil,
+        modificationDate: Date? = nil
+    ) {
         lastFileName = fileName
         lastMetadata = metadata
         lastFileURL = fileURL
+        lastFileSize = fileSize
+        lastModificationDate = modificationDate
         rebuild()
     }
 
@@ -252,6 +263,8 @@ final class MetadataPanelViewController: NSViewController {
         lastFileName = nil
         lastMetadata = nil
         lastFileURL = nil
+        lastFileSize = nil
+        lastModificationDate = nil
         rebuild()
     }
 
@@ -348,7 +361,9 @@ final class MetadataPanelViewController: NSViewController {
         let sections = MetadataSummary.sections(
             fileName: lastFileName,
             metadata: lastMetadata,
-            fileURL: lastFileURL
+            fileURL: lastFileURL,
+            fileSize: lastFileSize,
+            modificationDate: lastModificationDate
         )
         guard !sections.isEmpty else { return }
         var lines: [String] = []
@@ -373,7 +388,9 @@ final class MetadataPanelViewController: NSViewController {
         let sections = MetadataSummary.sections(
             fileName: lastFileName,
             metadata: lastMetadata,
-            fileURL: lastFileURL
+            fileURL: lastFileURL,
+            fileSize: lastFileSize,
+            modificationDate: lastModificationDate
         )
         let hasContent = !sections.isEmpty
         scrollView.isHidden = !hasContent

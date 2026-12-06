@@ -260,6 +260,8 @@ targets:
       - path: HDRViewer/Services/ImageLoader.swift
       - path: HDRViewer/Services/ThumbnailProvider.swift
       - path: HDRViewer/Services/ThumbnailDiskCache.swift
+      - path: HDRViewer/Services/FolderScanner.swift
+      - path: HDRViewer/Services/ScanIndexStore.swift
       - path: HDRViewer/Services/FrameProvider.swift
       - path: HDRViewer/Model/FrameAnimation.swift
       - path: HDRViewer/Model/AnimationPlayer.swift

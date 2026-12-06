@@ -136,22 +136,79 @@ final class ImageLoader {
     }
 
     /// 只对静态 ImageIO 大图做两阶段；“大”按像素数而不是文件大小判断。
-    static func shouldUseProxy(for item: ImageItem) -> Bool {
-        let ext = item.url.pathExtension.lowercased()
-        guard ext != "jxl", !RawImageDecoder.supportedExtensions.contains(ext) else {
-            return false
-        }
-
-        guard let source = CGImageSourceCreateWithURL(item.url as CFURL, nil),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
-              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
-              CGImageSourceGetCount(source) == 1
+    func shouldUseProxy(for item: ImageItem) -> Bool {
+        let probe = probe(for: item)
+        guard !probe.isJXL, !probe.isRAW,
+              let width = probe.pixelWidth,
+              let height = probe.pixelHeight,
+              probe.frameCount == 1
         else { return false }
 
         let pixels = width * height
         return pixels > DecodePreferences.proxyPixelThreshold
             && max(width, height) > DecodePreferences.previewMaxDimension
+    }
+
+    /// 同一张图的头部探测结果（宽高 / 帧数 / 格式）只读一次，候选预取与代理判定共用。
+    private struct ImageProbe {
+        let pixelWidth: Int?
+        let pixelHeight: Int?
+        let frameCount: Int
+        let isJXL: Bool
+        let isRAW: Bool
+    }
+
+    /// 只在主线程访问。
+    private var probes: [String: ImageProbe] = [:]
+
+    private func probe(for item: ImageItem) -> ImageProbe {
+        assertMainThread()
+        if let cached = probes[item.cacheKey] {
+            return cached
+        }
+        let probe = Self.makeProbe(for: item)
+        if probes.count >= 2048 {
+            probes.removeAll(keepingCapacity: true)
+        }
+        probes[item.cacheKey] = probe
+        return probe
+    }
+
+    private static func makeProbe(for item: ImageItem) -> ImageProbe {
+        let ext = item.url.pathExtension.lowercased()
+        let isJXL = ext == "jxl"
+        let isRAW = RawImageDecoder.supportedExtensions.contains(ext)
+
+        if isJXL {
+            let size = JXLImageDecoder.imageSize(url: item.url)
+            return ImageProbe(
+                pixelWidth: size?.width,
+                pixelHeight: size?.height,
+                frameCount: 1,
+                isJXL: true,
+                isRAW: false
+            )
+        }
+
+        guard let source = CGImageSourceCreateWithURL(item.url as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        else {
+            return ImageProbe(
+                pixelWidth: nil,
+                pixelHeight: nil,
+                frameCount: 0,
+                isJXL: false,
+                isRAW: isRAW
+            )
+        }
+
+        return ImageProbe(
+            pixelWidth: (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+            pixelHeight: (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+            frameCount: CGImageSourceGetCount(source),
+            isJXL: false,
+            isRAW: isRAW
+        )
     }
 
     // MARK: - 预取
@@ -168,7 +225,7 @@ final class ImageLoader {
         var requests: [DecodeScheduler.PrefetchRequest] = []
 
         for item in items {
-            let maxDimension = Self.shouldUseProxy(for: item)
+            let maxDimension = shouldUseProxy(for: item)
                 ? DecodePreferences.previewMaxDimension
                 : DecodePreferences.maxDecodeDimension
             let key = maxDimension == DecodePreferences.previewMaxDimension
@@ -183,8 +240,8 @@ final class ImageLoader {
             }
 
             // 预取大图时只预取低分辨率代理，避免把整张 48MP 图提前压进缓存。
-            let estimatedBytes = Self.estimatedDecodedBytes(
-                for: item.url,
+            let estimatedBytes = estimatedDecodedBytes(
+                for: item,
                 maxDimension: maxDimension
             ) ?? Int.max
             guard estimatedBytes <= cache.maxLargeItemCost else { continue }
@@ -230,30 +287,27 @@ final class ImageLoader {
     }
 
     private static func cacheKey(for item: ImageItem) -> String {
-        item.identity.cacheKey
+        item.cacheKey
     }
 
     private static func previewCacheKey(for item: ImageItem) -> String {
-        "\(item.identity.cacheKey)|preview\(DecodePreferences.previewMaxDimension)"
+        "\(item.cacheKey)|preview\(DecodePreferences.previewMaxDimension)"
     }
 
-    /// 只读文件头估算解码后的字节数，避免预取超大图。
-    private static func estimatedDecodedBytes(for url: URL, maxDimension: Int) -> Int? {
-        if url.pathExtension.lowercased() == "jxl" {
-            guard let size = JXLImageDecoder.imageSize(url: url) else { return nil }
+    /// 只读文件头估算解码后的字节数，避免预取超大图；探测结果与代理判定共用。
+    private func estimatedDecodedBytes(for item: ImageItem, maxDimension: Int) -> Int? {
+        let probe = probe(for: item)
+        guard let width = probe.pixelWidth, let height = probe.pixelHeight else { return nil }
+
+        if probe.isJXL {
             let factor = JXLImageDecoder.proxyFactor(
-                width: size.width,
-                height: size.height,
+                width: width,
+                height: height,
                 maxDimension: maxDimension
             )
-            return (size.width / factor) * (size.height / factor) * 8
+            return (width / factor) * (height / factor) * 8
         }
 
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
-              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue
-        else { return nil }
         let factor: Int
         if maxDimension > 0 {
             let longest = max(width, height)

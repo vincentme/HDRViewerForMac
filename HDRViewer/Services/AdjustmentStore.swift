@@ -61,14 +61,14 @@ final class AdjustmentStore {
     }
 
     func adjustments(for item: ImageItem) -> ImageAdjustments {
-        let key = item.identity.cacheKey
+        let key = item.cacheKey
         stateLock.lock()
         defer { stateLock.unlock() }
         return entries[key]?.adjustments ?? .identity
     }
 
     func rotation(for item: ImageItem) -> Int {
-        let key = item.identity.cacheKey
+        let key = item.cacheKey
         stateLock.lock()
         defer { stateLock.unlock() }
         return entries[key]?.rotationQuarterTurns ?? 0
@@ -91,7 +91,7 @@ final class AdjustmentStore {
         adjustments: ImageAdjustments?,
         rotation: Int?
     ) {
-        let key = item.identity.cacheKey
+        let key = item.cacheKey
         var changed = false
 
         stateLock.lock()

@@ -128,6 +128,7 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
 
     private(set) var images: [ImageItem] = []
     private(set) var sections: [ThumbnailSection] = []
+    private var sectionsSignature: UInt64?
     private var cellIdentifier = NSUserInterfaceItemIdentifier("")
     private var suppressSelectionCallback = false
 
@@ -167,7 +168,14 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
     }
 
     /// 分组网格使用；`images` 始终是各 section 的扁平化结果。
+    /// 内容完全一致时跳过 reloadData：排序/日期回填后重复配置不会重建可见 cell。
     func setSections(_ sections: [ThumbnailSection]) {
+        let signature = Self.signature(of: sections)
+        if signature == sectionsSignature, sections.count == self.sections.count {
+            self.sections = sections
+            return
+        }
+        sectionsSignature = signature
         self.sections = sections
         images = sections.flatMap(\.images)
         suppressSelectionCallback = true
@@ -188,10 +196,34 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
     func clearImages() {
         images = []
         sections = []
+        sectionsSignature = nil
         suppressSelectionCallback = true
         collectionView.reloadData()
         collectionView.deselectAll(nil)
         suppressSelectionCallback = false
+    }
+
+    /// 廉价的 section 指纹：标题、数量、折叠态和每张图的 cacheKey。
+    private static func signature(of sections: [ThumbnailSection]) -> UInt64 {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for section in sections {
+            for byte in section.title.utf8 {
+                hash = (hash ^ UInt64(byte)) &* 0x1000_0000_01b3
+            }
+            hash = (hash ^ UInt64(section.images.count)) &* 0x1000_0000_01b3
+            hash = (hash ^ UInt64(section.totalCount)) &* 0x1000_0000_01b3
+            hash = (hash ^ (section.isCollapsed ? 1 : 0)) &* 0x1000_0000_01b3
+            for image in section.images {
+                for byte in image.cacheKey.utf8 {
+                    hash = (hash ^ UInt64(byte)) &* 0x1000_0000_01b3
+                }
+                // cacheKey 只看文件身份，改名后不变；路径一并计入，改名要刷新 cell。
+                for byte in image.url.path.utf8 {
+                    hash = (hash ^ UInt64(byte)) &* 0x1000_0000_01b3
+                }
+            }
+        }
+        return hash
     }
 
     var currentItem: ImageItem? {

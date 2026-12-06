@@ -42,13 +42,21 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
     private var rootNode: BrowserNode?
     private var rootURL: URL?
     private(set) var allItems: [ImageItem] = []
-    private var expandedPaths: Set<String> = []
+    private var expandedPaths: [String] = []
+    /// 相对路径 → 节点，用于展开/选中恢复。
     private var nodeByPath: [String: BrowserNode] = [:]
+    /// 标准化后的目录路径 → 节点；菜单校验等热路径按 URL 查找走这里。
+    private var nodeByStandardizedPath: [String: BrowserNode] = [:]
+    /// 符号链接规范化结果缓存，仅在标准化路径查不到时按需填充。
+    private var canonicalPathCache: [String: String] = [:]
     private var selectedFolderPath: String?
     /// 目录树唯一的列；宽度在 `viewDidLayout` 里跟随可视宽度。
     private var nodeColumn: NSTableColumn?
     /// 数量文本的叠加层，按可见行复用。
     private var countOverlayLabels: [NSTextField] = []
+    /// 叠加层标签上次显示的文本与宽度，避免滚动时重复排版。
+    private var countOverlayText: [String] = []
+    private var countOverlayWidth: [CGFloat] = []
 
     override func viewDidLayout() {
         super.viewDidLayout()
@@ -273,11 +281,21 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
     }
 
     /// 增量更新：只有目录结构变化时才重建；单纯改 mtime 由胶片条刷新缩略图。
-    func applyDiff(_ newItems: [ImageItem], changedURLs: Set<URL>, root: URL) {
-        let structureChanged = newItems.map(\.url) != allItems.map(\.url) || root != rootURL
-        guard structureChanged else { return }
-
+    /// 返回是否真正应用了新的列表。
+    @discardableResult
+    func applyDiff(_ newItems: [ImageItem], changedURLs: Set<URL>, root: URL) -> Bool {
+        guard hasDifferentStructure(newItems) || root != rootURL else { return false }
         setItems(newItems, root: root)
+        return true
+    }
+
+    /// 结构比较：数量 + 逐项 URL，一次线性扫描，不额外分配两个 URL 数组。
+    private func hasDifferentStructure(_ items: [ImageItem]) -> Bool {
+        guard items.count == allItems.count else { return true }
+        for index in items.indices where items[index].url != allItems[index].url {
+            return true
+        }
+        return false
     }
 
     func beginScanning() {
@@ -292,6 +310,8 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         rootNode = nil
         rootURL = nil
         nodeByPath.removeAll()
+        nodeByStandardizedPath.removeAll()
+        canonicalPathCache.removeAll()
         expandedPaths.removeAll()
         selectedFolderPath = nil
         pathLabel.stringValue = ""
@@ -341,11 +361,7 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
     /// 幻灯片「包含子文件夹」：按目录树深度优先收集该目录及其所有后代的直接图片。
     /// 每个目录内部保持 FolderTree 的文件名顺序。
     func imagesInSubtree(of folderURL: URL) -> [ImageItem] {
-        guard let tree = folderTree else { return [] }
-        let target = folderURL.standardizedFileURL.resolvingSymlinksInPath().path
-        guard let node = nodeByPath.values.first(where: {
-            $0.folderURL.standardizedFileURL.resolvingSymlinksInPath().path == target
-        }) else { return [] }
+        guard let tree = folderTree, let node = node(matching: folderURL) else { return [] }
 
         var result: [ImageItem] = []
         func collect(_ node: BrowserNode) {
@@ -356,6 +372,11 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         }
         collect(node)
         return result
+    }
+
+    /// 该目录子树里是否有图片；菜单校验只需要布尔值，不构造整个列表。
+    func hasImagesInSubtree(of folderURL: URL) -> Bool {
+        (node(matching: folderURL)?.descendantCount ?? 0) > 0
     }
 
     func focus() {
@@ -382,11 +403,26 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
 
     /// 选中指定目录（用于菜单或外部恢复）。
     func selectFolder(at url: URL) {
-        let target = url.standardizedFileURL.resolvingSymlinksInPath().path
-        guard let node = nodeByPath.values.first(where: {
-            $0.folderURL.standardizedFileURL.resolvingSymlinksInPath().path == target
-        }) else { return }
+        guard let node = node(matching: url) else { return }
         select(node: node, notify: true)
+    }
+
+    /// 按 URL 找节点：标准化路径直接命中；外部传入带符号链接的路径时才走
+    /// 规范化兜底，避免菜单/工具栏校验每次都遍历整棵树并逐个解析路径。
+    private func node(matching url: URL) -> BrowserNode? {
+        if let node = nodeByStandardizedPath[url.standardizedFileURL.path] {
+            return node
+        }
+        guard let canonical = canonicalPath(for: url) else { return nil }
+        return nodeByStandardizedPath.values.first { canonicalPath(for: $0.folderURL) == canonical }
+    }
+
+    private func canonicalPath(for url: URL) -> String? {
+        if let cached = canonicalPathCache[url.path] { return cached }
+        guard let canonical = (try? url.resourceValues(forKeys: [.canonicalPathKey]))?.canonicalPath
+        else { return nil }
+        canonicalPathCache[url.path] = canonical
+        return canonical
     }
 
     #if DEBUG
@@ -462,18 +498,19 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         let tree = BrowserTreeBuilder.build(items: allItems, root: root)
         folderTree = tree
         rootNode = tree.rootNode
+        nodeByStandardizedPath.removeAll(keepingCapacity: true)
+        canonicalPathCache.removeAll(keepingCapacity: true)
         indexNodes(tree.rootNode)
 
         suppressSelectionCallback = true
         outlineView.reloadData()
 
-        // 根目录始终展开，子目录沿用上次的展开状态
+        // 根目录始终展开，子目录沿用上次的展开状态；数组本身是父先子后的
+        // 先序顺序，直接按序展开即可，不需要每次重建再排序。
         outlineView.expandItem(tree.rootNode)
-        if !savedExpanded.isEmpty {
-            for path in savedExpanded.sorted(by: { $0.count < $1.count }) {
-                if let target = nodeByPath[path] {
-                    outlineView.expandItem(target)
-                }
+        for path in savedExpanded {
+            if let target = nodeByPath[path] {
+                outlineView.expandItem(target)
             }
         }
         suppressSelectionCallback = false
@@ -488,15 +525,18 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
     }
 
     /// 记录当前真实的展开状态（用户可能在两次重建之间展开/折叠过）。
+    /// 用先序数组保存：父节点一定排在子节点之前，重建时按序展开即可。
     private func captureExpansionState() {
         guard let rootNode else {
             expandedPaths.removeAll()
             return
         }
-        var expanded = Set<String>()
+        var expanded: [String] = []
+        var seen = Set<String>()
         func walk(_ node: BrowserNode) {
-            if node !== rootNode, !node.children.isEmpty, outlineView.isItemExpanded(node) {
-                expanded.insert(node.relativePath)
+            if node !== rootNode, !node.children.isEmpty, outlineView.isItemExpanded(node),
+               seen.insert(node.relativePath).inserted {
+                expanded.append(node.relativePath)
             }
             for child in node.children {
                 walk(child)
@@ -508,6 +548,7 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
 
     private func indexNodes(_ node: BrowserNode) {
         nodeByPath[node.relativePath] = node
+        nodeByStandardizedPath[node.folderURL.standardizedFileURL.path] = node
         for child in node.children {
             indexNodes(child)
         }
@@ -601,7 +642,12 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         let rightInset = FolderCellView.defaultCountTrailingInset
         var used = 0
 
-        for row in 0..<outlineView.numberOfRows {
+        // 只处理可视行：滚动时耗时与树的总行数无关。
+        let rows = outlineView.numberOfRows > 0
+            ? outlineView.rows(in: visibleRect)
+            : NSRange(location: 0, length: 0)
+        for row in rows.location..<(rows.location + rows.length) {
+            guard row >= 0, row < outlineView.numberOfRows else { continue }
             let rowRect = outlineView.rect(ofRow: row)
             guard rowRect.intersects(visibleRect) else { continue }
             guard let node = outlineView.item(atRow: row) as? BrowserNode,
@@ -615,11 +661,18 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
                 label = Self.makeCountOverlayLabel()
                 outlineView.addSubview(label)
                 countOverlayLabels.append(label)
+                countOverlayText.append("")
+                countOverlayWidth.append(0)
+            }
+            let text = "\(node.imageCount)"
+            if countOverlayText[used] != text {
+                label.stringValue = text
+                label.sizeToFit()
+                countOverlayText[used] = text
+                countOverlayWidth[used] = max(label.frame.width, 4)
             }
             used += 1
-            label.stringValue = "\(node.imageCount)"
-            label.sizeToFit()
-            let width = max(label.frame.width, 4)
+            let width = countOverlayWidth[used - 1]
             // 行坐标是 outline 坐标系；可视区在 outline 里的水平范围就是
             // [contentView.bounds.minX, +visibleWidth]。
             let rightEdge = visibleRect.minX + visibleWidth
@@ -677,10 +730,8 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         let scrollerWidth: CGFloat = scrollView.scrollerStyle == .legacy && needsVerticalScroller
             ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
             : 0
-        var maxLevel = 0
-        for row in 0..<outlineView.numberOfRows {
-            maxLevel = max(maxLevel, outlineView.level(forRow: row))
-        }
+        // 建树时已记录最大层级，不必逐行读 level(forRow:)。
+        let maxLevel = folderTree?.maxDepth ?? 0
         let compensation = CGFloat(maxLevel) * outlineView.indentationPerLevel
         let columnWidth = max(visibleWidth - scrollerWidth + compensation, 80)
         guard abs((nodeColumn?.width ?? 0) - columnWidth) > 0.5 else { return }

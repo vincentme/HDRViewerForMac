@@ -46,14 +46,18 @@ final class GridViewController: ThumbnailBrowserViewController {
     private(set) var orderedImages: [ImageItem] = []
     private var currentFolderKey = ""
     private struct CachedGrouping {
-        let images: [ImageItem]
-        let captureDates: [String: Date]
+        let version: Int
         let sections: [ThumbnailSection]
     }
     private var groupingCache: [String: CachedGrouping] = [:]
     private var groupingCacheOrder: [String] = []
     private let groupingCacheLimit = 4
+    /// 图片列表 / 筛选词 / 日期表变化时递增，用来做廉价的缓存校验。
+    private var imagesVersion = 0
+    private var groupingVersion = 0
+    private var filteredCache: (query: String, imagesVersion: Int, items: [ImageItem])?
     private var filterQuery = ""
+    private var filterWorkItem: DispatchWorkItem?
     private var folderEmptyHint = ""
     private var lastSelectedItem: ImageItem?
     private var groupingToken: UInt64 = 0
@@ -278,6 +282,8 @@ final class GridViewController: ThumbnailBrowserViewController {
 
         let hasImages = !images.isEmpty
         folderEmptyHint = emptyHint
+        filterWorkItem?.cancel()
+        filterWorkItem = nil
         filterQuery = ""
         filterField.stringValue = ""
         filterField.isEnabled = hasImages
@@ -288,6 +294,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         directionButton.isEnabled = hasImages
 
         latestImages = images
+        noteImagesChanged()
         updateGroupDateControlAvailability()
         lastSelectedItem = selected
         updateSubtitle()
@@ -310,8 +317,8 @@ final class GridViewController: ThumbnailBrowserViewController {
         latestDates = provisionalDates(for: images)
         datesResolved = false
         mergeCachedDates()
+        noteGroupingInputsChanged()
         applyOrderedImages(filteredImages, captureDates: latestDates, selected: selected)
-        publishOrderedImages()
         startDateResolutionIfNeeded()
     }
 
@@ -334,8 +341,12 @@ final class GridViewController: ThumbnailBrowserViewController {
         dateResolutionInFlight = false
         latestImages = []
         latestDates = [:]
+        noteImagesChanged()
+        noteGroupingInputsChanged()
         updateGroupDateControlAvailability()
         orderedImages = []
+        filterWorkItem?.cancel()
+        filterWorkItem = nil
         filterQuery = ""
         filterField.stringValue = ""
         collapsedGroupKeys = []
@@ -347,9 +358,20 @@ final class GridViewController: ThumbnailBrowserViewController {
     @objc private func filterChanged() {
         filterQuery = filterField.stringValue
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        noteGroupingInputsChanged()
+        // 连续键入只算最后一次，避免每个字符都重排 + reload 整个网格。
+        filterWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.applyFilter()
+        }
+        filterWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+        updateSubtitle()
+    }
+
+    private func applyFilter() {
         let selected = currentItem ?? lastSelectedItem
         lastSelectedItem = selected
-        updateSubtitle()
         applyOrderedImages(
             filteredImages,
             captureDates: latestDates,
@@ -358,12 +380,33 @@ final class GridViewController: ThumbnailBrowserViewController {
         startDateResolutionIfNeeded()
     }
 
+    /// 筛选结果按 (筛选词, 图片列表版本) 记忆化：一次变更只过滤一遍。
     private var filteredImages: [ImageItem] {
-        guard !filterQuery.isEmpty else { return latestImages }
-        return latestImages.filter {
-            $0.displayPath.localizedCaseInsensitiveContains(filterQuery)
-                || $0.url.lastPathComponent.localizedCaseInsensitiveContains(filterQuery)
+        if let cached = filteredCache,
+           cached.query == filterQuery,
+           cached.imagesVersion == imagesVersion {
+            return cached.items
         }
+        let items: [ImageItem]
+        if filterQuery.isEmpty {
+            items = latestImages
+        } else {
+            items = latestImages.filter {
+                $0.displayPath.localizedCaseInsensitiveContains(filterQuery)
+                    || $0.url.lastPathComponent.localizedCaseInsensitiveContains(filterQuery)
+            }
+        }
+        filteredCache = (filterQuery, imagesVersion, items)
+        return items
+    }
+
+    private func noteImagesChanged() {
+        imagesVersion &+= 1
+        groupingVersion &+= 1
+    }
+
+    private func noteGroupingInputsChanged() {
+        groupingVersion &+= 1
     }
 
     private func updateSubtitle() {
@@ -433,7 +476,6 @@ final class GridViewController: ThumbnailBrowserViewController {
             captureDates: latestDates,
             selected: currentItem ?? lastSelectedItem
         )
-        publishOrderedImages()
         startDateResolutionIfNeeded()
         if changed {
             onSortChange?(key, ascending)
@@ -457,13 +499,19 @@ final class GridViewController: ThumbnailBrowserViewController {
     }
 
     /// 发布未筛选的排序结果；胶片条和单张模式的前后导航共用这份顺序。
-    private func publishOrderedImages() {
-        let ordered = GridSorting.sorted(
-            latestImages,
-            dates: latestDates,
-            key: sortKey,
-            ascending: sortAscending
-        )
+    /// 无筛选时直接复用已排好的顺序，不再对同一批图片排第二遍。
+    private func publishOrderedImages(_ filteredOrdered: [ImageItem]) {
+        let ordered: [ImageItem]
+        if filterQuery.isEmpty {
+            ordered = filteredOrdered
+        } else {
+            ordered = GridSorting.sorted(
+                latestImages,
+                dates: latestDates,
+                key: sortKey,
+                ascending: sortAscending
+            )
+        }
         guard ordered != orderedImages else { return }
         orderedImages = ordered
         onOrderedImagesChange?(ordered)
@@ -555,12 +603,12 @@ final class GridViewController: ThumbnailBrowserViewController {
             self.dateResolutionInFlight = false
             self.datesResolved = true
             self.latestDates = dates
+            self.noteGroupingInputsChanged()
             self.applyOrderedImages(
                 self.filteredImages,
                 captureDates: dates,
                 selected: self.currentItem ?? self.lastSelectedItem
             )
-            self.publishOrderedImages()
         }
     }
 
@@ -570,6 +618,10 @@ final class GridViewController: ThumbnailBrowserViewController {
         selected: ImageItem?
     ) {
         if images.isEmpty {
+            if filterQuery.isEmpty, !orderedImages.isEmpty {
+                orderedImages = []
+                onOrderedImagesChange?([])
+            }
             setSections([])
             updateEmptyState()
             updateLayoutMetrics()
@@ -578,31 +630,31 @@ final class GridViewController: ThumbnailBrowserViewController {
             return
         }
 
+        // 排序只做一次：筛选后的列表排好序后同时用于分组和发布。
+        let ordered = GridSorting.sorted(
+            images,
+            dates: captureDates,
+            key: sortKey,
+            ascending: sortAscending
+        )
+        publishOrderedImages(ordered)
+
         let groupDates = groupingDates(from: images, captureDates: captureDates)
-        let cacheKey = "\(currentFolderKey)|\(groupGranularity.rawValue)|\(effectiveGroupDateSource.rawValue)|\(sortKey.rawValue)|\(sortAscending)"
+        let cacheKey = "\(currentFolderKey)|\(groupGranularity.rawValue)|\(effectiveGroupDateSource.rawValue)|\(sortKey.rawValue)|\(sortAscending)|\(filterQuery)"
         let fullSections: [ThumbnailSection]
 
         if let cached = groupingCache[cacheKey],
-           cached.images == images,
-           cached.captureDates == captureDates {
+           cached.version == groupingVersion {
             fullSections = cached.sections
             touchGroupingCache(cacheKey)
         } else {
             if groupGranularity == .all {
-                let sorted = GridSorting.sorted(
-                    images,
-                    dates: captureDates,
-                    key: sortKey,
-                    ascending: sortAscending
-                )
-                fullSections = [ThumbnailSection(title: "", images: sorted)]
+                fullSections = [ThumbnailSection(title: "", images: ordered)]
             } else {
                 let groups = GridGrouping.groups(
-                    items: images,
+                    sortedItems: ordered,
                     groupDates: groupDates,
-                    sortDates: captureDates,
                     granularity: groupGranularity,
-                    sortKey: sortKey,
                     sortAscending: sortAscending
                 )
                 fullSections = groups.map { group in
@@ -616,8 +668,7 @@ final class GridViewController: ThumbnailBrowserViewController {
                 }
             }
             groupingCache[cacheKey] = CachedGrouping(
-                images: images,
-                captureDates: captureDates,
+                version: groupingVersion,
                 sections: fullSections
             )
             touchGroupingCache(cacheKey)
@@ -721,6 +772,7 @@ final class GridViewController: ThumbnailBrowserViewController {
         let cached = PhotoDateResolver.shared.cachedDates(for: latestImages)
         guard !cached.isEmpty else { return }
         latestDates.merge(cached) { _, cachedDate in cachedDate }
+        noteGroupingInputsChanged()
         datesResolved = latestImages.allSatisfy {
             cached[$0.cacheKey] != nil
         }

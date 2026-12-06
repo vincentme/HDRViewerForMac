@@ -11,7 +11,7 @@ final class PreviewProvider {
     }
 
     func preview(for item: ImageItem, maxPixelSize: CGFloat, completion: @escaping (NSImage?) -> Void) {
-        let key = "\(item.identity.cacheKey)|\(Int(maxPixelSize))" as NSString
+        let key = "\(item.cacheKey)|\(Int(maxPixelSize))" as NSString
 
         if let cached = cache.object(forKey: key) {
             completion(cached)

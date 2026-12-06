@@ -22,6 +22,8 @@ final class ThumbnailProvider {
     private var generation: UInt64 = 0
     /// 同一 key 正在生成时，后来者只挂回调，不重复解码。
     private var inFlight: [String: [(NSImage?) -> Void]] = [:]
+    /// (内容身份, 尺寸, scale) → 磁盘 key；cell 复用时不再重复做 SHA-256。
+    private var keyCache: [String: String] = [:]
 
     init() {
         cache.countLimit = 600
@@ -38,13 +40,7 @@ final class ThumbnailProvider {
         }
 
         let scale = NSScreen.main?.backingScaleFactor ?? 2
-        let key = diskCache.key(
-            fileID: item.fileID,
-            path: item.url.path,
-            modified: item.modificationDate,
-            pixelSize: maxPixelSize,
-            scale: scale
-        )
+        let key = thumbnailKey(for: item, maxPixelSize: maxPixelSize, scale: scale)
         let cacheKey = key as NSString
 
         if let cached = cache.object(forKey: cacheKey) {
@@ -91,13 +87,19 @@ final class ThumbnailProvider {
         workQueue.addOperation(operation)
     }
 
-    /// 只清内存缓存；磁盘缓存按文件 ID/mtime 作废，可继续复用。
-    func removeAll() {
+    /// 换目录时丢弃上一目录在途的生成任务，保留已解码的内存缓存：
+    /// 来回切目录时可见缩略图能直接命中，不必重新读磁盘或解码。
+    func cancelPendingRequests() {
         dispatchPrecondition(condition: .onQueue(.main))
         generation &+= 1
-        cache.removeAllObjects()
         inFlight.removeAll()
         workQueue.cancelAllOperations()
+    }
+
+    /// 系统内存压力下只裁内存缓存，不动磁盘与在途任务。
+    func trimMemoryCache() {
+        dispatchPrecondition(condition: .onQueue(.main))
+        cache.removeAllObjects()
     }
 
     func diskCacheSize(completion: @escaping (Int64) -> Void) {
@@ -107,14 +109,28 @@ final class ThumbnailProvider {
     /// 清空内存和磁盘缓存，回调返回释放的磁盘字节数。
     func clearDiskCache(completion: @escaping (Int64) -> Void) {
         dispatchPrecondition(condition: .onQueue(.main))
-        generation &+= 1
+        cancelPendingRequests()
         cache.removeAllObjects()
-        inFlight.removeAll()
-        workQueue.cancelAllOperations()
         diskCache.removeAll(completion: completion)
     }
 
     // MARK: - 内部
+
+    /// 缩略图 key 只取决于内容身份和尺寸档位，按这三元组记忆化。
+    private func thumbnailKey(for item: ImageItem, maxPixelSize: CGFloat, scale: CGFloat) -> String {
+        let pixelSize = Int(maxPixelSize.rounded())
+        let scaleValue = Int(scale.rounded())
+        let memo = "\(item.cacheKey)|\(pixelSize)|\(scaleValue)"
+        if let cached = keyCache[memo] {
+            return cached
+        }
+        let key = diskCache.key(identity: item.cacheKey, pixelSize: pixelSize, scale: scaleValue)
+        if keyCache.count >= 4096 {
+            keyCache.removeAll(keepingCapacity: true)
+        }
+        keyCache[memo] = key
+        return key
+    }
 
     private func finish(key: String, cgImage: CGImage?, generation: UInt64) {
         DispatchQueue.main.async { [weak self] in

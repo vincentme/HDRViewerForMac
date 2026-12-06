@@ -14,6 +14,7 @@ final class MainViewController: NSViewController {
         thumbnailProvider: thumbnailProvider
     )
     private let scanner = FolderScanner()
+    private let scanIndexStore = ScanIndexStore()
     private let decode = DecodeCoordinator()
     private let sdrToHDR = SDRToHDRController()
     private let adjustmentStore = AdjustmentStore.shared
@@ -81,7 +82,13 @@ final class MainViewController: NSViewController {
     private var rawEDRReloadWorkItem: DispatchWorkItem?
     var isSlideshowActive: Bool { slideshowPlaylist != nil }
     var isSlideshowPaused: Bool { slideshowPaused }
-    var canStartSlideshow: Bool { isSlideshowActive || !slideshowItems().isEmpty }
+    /// 菜单/工具栏校验热路径：只查计数，不构造整个子树的图片列表。
+    var canStartSlideshow: Bool {
+        if isSlideshowActive { return true }
+        guard SlideshowPreferences.includeSubfolders else { return !currentFolderItems.isEmpty }
+        guard let folder = currentFolderURL else { return false }
+        return browserViewController.hasImagesInSubtree(of: folder)
+    }
     var canRotateImage: Bool { currentImage != nil }
     var onSlideshowStateChange: (() -> Void)?
     /// 幻灯片设置要求进入沉浸模式时由窗口层负责全屏 + 禅模式。
@@ -127,6 +134,9 @@ final class MainViewController: NSViewController {
     private let cachedScanTTL: TimeInterval = 30
     private var pendingRescan = false
     private var lastSkippedCount = 0
+    /// 上次真正应用到 UI 的扫描结果指纹；一致时跳过整树与网格重建。
+    private var appliedScanFingerprint: UInt64?
+    private var appliedScanRoot: URL?
     private var statusResetWorkItem: DispatchWorkItem?
     private var rootURL: URL?
     /// 当前缩放百分比（renderer draw 时回传）；未加载图像时不上屏。
@@ -283,6 +293,9 @@ final class MainViewController: NSViewController {
                 self?.focusNavigationView()
             }
         }
+        filmstripViewController.onRefreshWhileHidden = { [weak self] in
+            self?.configureFilmstripFromCurrentState()
+        }
         gridViewController.onSelectImage = { [weak self] item in
             self?.showImage(item)
         }
@@ -421,6 +434,10 @@ final class MainViewController: NSViewController {
 
             // 缓存裁剪不依赖“自动暂停预取”开关；先保护当前图，再处理预取策略。
             self.decode.trimMemoryCache(level: level, keeping: self.currentImage)
+            // 缩略图内存缓存按需重建，压力下先整体释放；磁盘缓存保留。
+            if level != .normal {
+                self.thumbnailProvider.trimMemoryCache()
+            }
             if level == .critical {
                 self.sdrToHDR.cancelPrefetch(trimCache: true)
             }
@@ -473,7 +490,9 @@ final class MainViewController: NSViewController {
             self.metadataPanel.update(
                 fileName: item.displayPath,
                 metadata: loaded.metadata,
-                fileURL: item.url
+                fileURL: item.url,
+                fileSize: item.fileSize,
+                modificationDate: item.modificationDate
             )
             self.metadataPanel.updateAdjustments(self.imageViewController.adjustments)
             self.updateRawEDRControl(loaded: loaded, item: item)
@@ -610,10 +629,14 @@ final class MainViewController: NSViewController {
             return
         }
 
-        rootURL = url
+        // 统一用真实路径作为根：扫描结果、FSEvents 事件和持久化索引都以
+        // canonical 路径为准，避免 /tmp 这类系统链接导致两套 URL 混在一起。
+        rootURL = FolderScanner.canonicalRoot(url)
         pendingOpenImageURL = pendingImage
         recentFolders.add(url)
-        thumbnailProvider.removeAll()
+        // 缩略图 key 是内容寻址的，换目录后旧条目依然有效；这里只清掉
+        // 上一个目录的在途请求，内存缓存留给回访同目录时直接命中。
+        thumbnailProvider.cancelPendingRequests()
         folderWatcher.start(url: url)
         startScan(preserveSelection: false)
     }
@@ -1718,6 +1741,8 @@ final class MainViewController: NSViewController {
             currentFolderItems = []
             currentFolderDisplayName = nil
             currentFolderEmptyHint = ""
+            appliedScanRoot = nil
+            appliedScanFingerprint = nil
         }
         browserViewController.beginScanning()
         statusLabel.stringValue = L10n.t("扫描中…", "Scanning…")
@@ -1729,8 +1754,22 @@ final class MainViewController: NSViewController {
             return
         }
 
+        // 跨会话索引：先用上次的列表填充 UI，随后仍跑一次全量扫描校正。
+        if !preserveSelection, let snapshot = scanIndexStore.snapshot(for: rootURL) {
+            NSLog("[HDRViewer] scan index hit \(rootURL.path) items=\(snapshot.items.count)")
+            applyScanResult(
+                ScanResult(
+                    items: snapshot.items,
+                    skippedCount: 0,
+                    directories: snapshot.directories
+                ),
+                root: snapshot.root
+            )
+        }
+
         NSLog("[HDRViewer] scan \(rootURL.path)")
         isScanning = true
+        statusLabel.stringValue = L10n.t("扫描中…", "Scanning…")
         scanTask = scanner.scan(root: rootURL) { [weak self] result in
             guard let self, self.scanGeneration == generation else { return }
             self.finishScan(result, root: rootURL, generation: generation)
@@ -1746,7 +1785,12 @@ final class MainViewController: NSViewController {
         rememberScan(result, for: root.standardizedFileURL.path)
         lastSkippedCount = result.skippedCount
         NSLog("[HDRViewer] scan done items=\(result.items.count) skipped=\(result.skippedCount)")
-        browserViewController.setItems(result.items, root: root)
+        applyScanResult(result, root: root)
+        scanIndexStore.scheduleSave(
+            root: root,
+            items: result.items,
+            directories: result.directories
+        )
         updateStatus()
         // 网格模式下扫描会把焦点临时交给目录树，结束后归还给网格；
         // 用户若正在搜索框输入则保持现状。
@@ -1762,6 +1806,18 @@ final class MainViewController: NSViewController {
             pendingRescan = false
             startScan()
         }
+    }
+
+    /// 应用一次扫描结果；内容指纹与上次一致时跳过目录树、网格、胶片条的重建。
+    private func applyScanResult(_ result: ScanResult, root: URL) {
+        let rootKey = root.standardizedFileURL
+        if appliedScanRoot == rootKey, appliedScanFingerprint == result.fingerprint {
+            NSLog("[HDRViewer] scan unchanged items=\(result.items.count)")
+            return
+        }
+        appliedScanRoot = rootKey
+        appliedScanFingerprint = result.fingerprint
+        browserViewController.setItems(result.items, root: root)
     }
 
     private func cachedScan(for key: String) -> CachedScan? {
@@ -1854,11 +1910,16 @@ final class MainViewController: NSViewController {
         stopSlideshow()
         NSLog("[HDRViewer] diff applied items=\(result.items.count) removals=\(diff.removals.count) prefixes=\(diff.removedDirectoryPrefixes.count) moves=\(diff.moves.count) upserts=\(diff.upserts.count)")
 
-        browserViewController.applyDiff(result.items, changedURLs: result.changedURLs, root: rootURL)
-        rememberScan(
-            ScanResult(items: result.items, skippedCount: lastSkippedCount),
-            for: rootURL.standardizedFileURL.path
+        let applied = browserViewController.applyDiff(
+            result.items,
+            changedURLs: result.changedURLs,
+            root: rootURL
         )
+        let scan = ScanResult(items: result.items, skippedCount: lastSkippedCount)
+        rememberScan(scan, for: rootURL.standardizedFileURL.path)
+        appliedScanRoot = rootURL.standardizedFileURL
+        // 只有目录树确实吃下了新列表，指纹才可信；否则让下次全量扫描重建。
+        appliedScanFingerprint = applied ? scan.fingerprint : nil
         updateStatus()
     }
 
@@ -1946,18 +2007,21 @@ final class MainViewController: NSViewController {
               ordered != currentFolderItems
         else { return }
 
-        let itemSetChanged = Set(currentFolderItems.map(\.url.path))
-            != Set(ordered.map(\.url.path))
-        if itemSetChanged {
+        if !Self.sameImageSet(currentFolderItems, ordered) {
             stopSlideshow()
         }
         currentFolderItems = ordered
-        filmstripViewController.configure(
-            folderName: currentFolderDisplayName,
-            images: ordered,
-            selected: currentImage ?? filmstripViewController.currentItem,
-            emptyHint: currentFolderEmptyHint
-        )
+        // 胶片条被隐藏/折叠时先记账，等它重新可见再一次性配置，省掉不可见的重载。
+        if contentContainer.isFilmstripHidden || contentContainer.isFilmstripCollapsed {
+            filmstripViewController.markDataStale()
+        } else {
+            filmstripViewController.configure(
+                folderName: currentFolderDisplayName,
+                images: ordered,
+                selected: currentImage ?? filmstripViewController.currentItem,
+                emptyHint: currentFolderEmptyHint
+            )
+        }
         if let currentImage {
             // 幻灯片进行中保持播放列表的预取顺序，避免排序日期回填后打乱预热。
             decode.updateCurrentItem(
@@ -1965,6 +2029,23 @@ final class MainViewController: NSViewController {
                 images: slideshowPlaylist?.items ?? ordered
             )
         }
+    }
+
+    /// 两批图片是否同一组文件（与顺序无关）：只建一个 Set，避免每次排序变化都建两个。
+    private static func sameImageSet(_ lhs: [ImageItem], _ rhs: [ImageItem]) -> Bool {
+        guard lhs.count == rhs.count else { return false }
+        let paths = Set(lhs.map(\.url.path))
+        return rhs.allSatisfy { paths.contains($0.url.path) }
+    }
+
+    /// 胶片条重新可见时补齐隐藏期间的数据变化。
+    private func configureFilmstripFromCurrentState() {
+        filmstripViewController.configure(
+            folderName: currentFolderDisplayName,
+            images: currentFolderItems,
+            selected: currentImage ?? filmstripViewController.currentItem,
+            emptyHint: currentFolderEmptyHint
+        )
     }
 
     /// 显示一张图：同一张不重复解码，改名只更新路径，其余交给解码编排器。

@@ -133,7 +133,7 @@ final class DecodeCoordinator {
             return
         }
 
-        let usesProxy = ImageLoader.shouldUseProxy(for: item)
+        let usesProxy = loader.shouldUseProxy(for: item)
         if usesProxy, let preview = loader.takePreview(item: item) {
             let isProxy = preview.metadata.proxyFactor > 1
             currentIsPreview = isProxy

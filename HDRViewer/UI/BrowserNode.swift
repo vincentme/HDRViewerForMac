@@ -10,23 +10,23 @@ final class BrowserNode {
     private(set) var descendantCount: Int = 0
     private(set) var children: [BrowserNode] = []
     weak var parent: BrowserNode?
+    /// 相对根目录的路径，用于记住展开与选中；根节点为空串。
+    /// 挂到父节点时一次算好，避免每次访问都递归拼接字符串。
+    private(set) var relativePath: String
 
     var isRoot: Bool { parent == nil }
 
-    /// 相对根目录的路径，用于记住展开与选中；根节点为空串。
-    var relativePath: String {
-        guard let parent else { return "" }
-        let prefix = parent.relativePath
-        return prefix.isEmpty ? title : prefix + "/" + title
-    }
-
-    init(folderURL: URL, title: String) {
+    init(folderURL: URL, title: String, relativePath: String = "") {
         self.folderURL = folderURL
         self.title = title
+        self.relativePath = relativePath
     }
 
     func addChild(_ node: BrowserNode) {
         node.parent = self
+        if node.relativePath.isEmpty {
+            node.relativePath = relativePath.isEmpty ? node.title : relativePath + "/" + node.title
+        }
         children.append(node)
     }
 
@@ -56,6 +56,8 @@ struct FolderTree {
     let rootNode: BrowserNode
     /// key 是目录 URL，value 是该目录自己的图片（不含子目录），按文件名排序。
     let directImages: [URL: [ImageItem]]
+    /// 树的最大层级（根为 0），侧栏按它算列宽补偿，不必逐行读 level。
+    let maxDepth: Int
 }
 
 enum BrowserTreeBuilder {
@@ -66,6 +68,7 @@ enum BrowserTreeBuilder {
         let rootNode = BrowserNode(folderURL: root, title: rootTitle)
         var nodes: [String: BrowserNode] = ["": rootNode]
         var direct: [URL: [ImageItem]] = [root: []]
+        var maxDepth = 0
 
         for item in items {
             let components = item.displayPath.split(separator: "/").map(String.init)
@@ -73,14 +76,17 @@ enum BrowserTreeBuilder {
 
             var parent = rootNode
             var prefix = ""
+            var depth = 0
             for component in components.dropLast() {
                 prefix = prefix.isEmpty ? component : prefix + "/" + component
+                depth += 1
                 if let existing = nodes[prefix] {
                     parent = existing
                     continue
                 }
+                maxDepth = max(maxDepth, depth)
                 let url = root.appendingPathComponent(prefix, isDirectory: true)
-                let node = BrowserNode(folderURL: url, title: component)
+                let node = BrowserNode(folderURL: url, title: component, relativePath: prefix)
                 nodes[prefix] = node
                 parent.addChild(node)
                 parent = node
@@ -90,15 +96,23 @@ enum BrowserTreeBuilder {
             direct[parent.folderURL, default: []].append(item)
         }
 
-        for (url, images) in direct {
-            direct[url] = images.sorted {
-                $0.displayPath.localizedStandardCompare($1.displayPath) == .orderedAscending
-            }
+        // 扫描结果已按同一比较器全局排序，各目录的子序列通常天然有序；
+        // 只在确实乱序时才排序，省掉大目录的分组重排。
+        for (url, images) in direct where !isSorted(images) {
+            direct[url] = images.sorted(by: ImageItem.isOrderedBefore)
         }
 
         sortRecursively(rootNode)
         countImages(rootNode, direct: direct)
-        return FolderTree(rootNode: rootNode, directImages: direct)
+        return FolderTree(rootNode: rootNode, directImages: direct, maxDepth: maxDepth)
+    }
+
+    private static func isSorted(_ items: [ImageItem]) -> Bool {
+        guard items.count > 1 else { return true }
+        for index in 1..<items.count where ImageItem.isOrderedBefore(items[index], items[index - 1]) {
+            return false
+        }
+        return true
     }
 
     private static func sortRecursively(_ node: BrowserNode) {

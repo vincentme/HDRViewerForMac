@@ -17,9 +17,33 @@ final class ScanTask {
     }
 }
 
+/// 目录的轻量身份：`fileID` 用于识别改名，`modificationDate` 用于判断
+/// 子项是否可能变化（目录 mtime 只在增删改名时才更新）。
+struct DirectoryStamp: Equatable {
+    let fileID: Data?
+    let modificationDate: Date?
+}
+
 struct ScanResult {
     let items: [ImageItem]
     let skippedCount: Int
+    /// 列表内容指纹：文件数 + 逐项 (displayPath, mtime, size, fileID) 的滚动哈希。
+    /// 全量重扫结果与当前列表指纹一致时，调用方可以跳过整棵树与网格的重建。
+    let fingerprint: UInt64
+    /// 各目录的 fileID / mtime，用于持久化扫描索引与增量过滤。
+    let directories: [String: DirectoryStamp]
+
+    init(
+        items: [ImageItem],
+        skippedCount: Int,
+        fingerprint: UInt64? = nil,
+        directories: [String: DirectoryStamp] = [:]
+    ) {
+        self.items = items
+        self.skippedCount = skippedCount
+        self.fingerprint = fingerprint ?? FolderScanner.fingerprint(of: items)
+        self.directories = directories
+    }
 }
 
 final class FolderScanner {
@@ -34,8 +58,8 @@ final class FolderScanner {
         .fileResourceIdentifierKey
     ]
 
-    /// 当前列表里各目录的文件系统标识，用来识别目录改名；只在 queue 上访问。
-    private var directoryIDs: [String: Data] = [:]
+    /// 当前列表里各目录的文件系统标识与 mtime；只在 queue 上访问。
+    private var directoryStamps: [String: DirectoryStamp] = [:]
     private var directoryRootPath: String?
 
     func scan(root: URL, completion: @escaping (ScanResult) -> Void) -> ScanTask {
@@ -46,15 +70,16 @@ final class FolderScanner {
             let rootPath = rootURL.path
             let keys = self.resourceKeys
             var items: [ImageItem] = []
-            var directories: [String: Data] = [:]
+            var stamps: [String: DirectoryStamp] = [:]
             var skipped = 0
 
             let fileManager = FileManager.default
 
-            if let rootID = (try? rootURL.resourceValues(forKeys: [.fileResourceIdentifierKey]))?
-                .fileResourceIdentifier as? Data {
-                directories[rootPath] = rootID
-            }
+            let rootValues = try? rootURL.resourceValues(forKeys: keys)
+            stamps[rootPath] = DirectoryStamp(
+                fileID: rootValues?.fileResourceIdentifier as? Data,
+                modificationDate: rootValues?.contentModificationDate
+            )
 
             let enumerator = fileManager.enumerator(
                 at: rootURL,
@@ -77,9 +102,10 @@ final class FolderScanner {
                 }
 
                 if values.isDirectory == true {
-                    if let fileID = values.fileResourceIdentifier as? Data {
-                        directories[url.path] = fileID
-                    }
+                    stamps[url.path] = DirectoryStamp(
+                        fileID: values.fileResourceIdentifier as? Data,
+                        modificationDate: values.contentModificationDate
+                    )
                     continue
                 }
 
@@ -92,11 +118,17 @@ final class FolderScanner {
 
             guard !task.isCancelled else { return }
 
-            self.directoryIDs = directories
+            self.directoryStamps = stamps
             self.directoryRootPath = rootPath
 
+            let result = ScanResult(
+                items: items,
+                skippedCount: skipped,
+                fingerprint: Self.fingerprint(of: items),
+                directories: stamps
+            )
             DispatchQueue.main.async {
-                completion(ScanResult(items: items, skippedCount: skipped))
+                completion(result)
             }
         }
 
@@ -112,8 +144,8 @@ final class FolderScanner {
             let keys = self.resourceKeys
             var result = FolderDiff()
             var gonePaths: [String] = []
-            var addedDirectories: [(url: URL, fileID: Data?)] = []
-            var directoryIDs = self.directoryIDs
+            var addedDirectories: [(url: URL, stamp: DirectoryStamp)] = []
+            var stamps = self.directoryStamps
 
             // FSEvents 通常已返回真实路径；若沿用监听时传入的写法（例如 /tmp），换成真实路径再比对。
             func canonicalPath(_ path: String) -> String {
@@ -137,7 +169,14 @@ final class FolderScanner {
                 if values.isDirectory == true {
                     // 递归扫描：补扫新目录或识别目录改名。
                     guard values.isSymbolicLink != true else { continue }
-                    addedDirectories.append((url, values.fileResourceIdentifier as? Data))
+                    let stamp = DirectoryStamp(
+                        fileID: values.fileResourceIdentifier as? Data,
+                        modificationDate: values.contentModificationDate
+                    )
+                    // 目录事件不代表子项有变化：fileID 与 mtime 都没变时，
+                    // 子项增删改名必然已经更新过 mtime，可跳过整棵子树。
+                    if stamps[urlPath] == stamp { continue }
+                    addedDirectories.append((url, stamp))
                     continue
                 }
 
@@ -156,11 +195,13 @@ final class FolderScanner {
 
                 for added in addedDirectories {
                     let match = gonePaths.first { path in
-                        guard !consumedGone.contains(path), let knownID = directoryIDs[path] else { return false }
-                        return knownID == added.fileID
+                        guard !consumedGone.contains(path),
+                              let knownID = stamps[path]?.fileID
+                        else { return false }
+                        return knownID == added.stamp.fileID
                     }
 
-                    guard let match, let fileID = added.fileID else {
+                    guard let match, let fileID = added.stamp.fileID else {
                         remainingDirectories.append(added)
                         continue
                     }
@@ -175,15 +216,18 @@ final class FolderScanner {
                     // 目录表按前缀迁移，后续再改名仍能识别。
                     let fromPrefix = match + "/"
                     let toPrefix = added.url.path + "/"
-                    let descendants = directoryIDs.keys.filter { $0.hasPrefix(fromPrefix) }
+                    let descendants = stamps.keys.filter { $0.hasPrefix(fromPrefix) }
                     for path in descendants {
-                        if let value = directoryIDs[path] {
-                            directoryIDs[toPrefix + path.dropFirst(fromPrefix.count)] = value
+                        if let value = stamps[path] {
+                            stamps[toPrefix + path.dropFirst(fromPrefix.count)] = value
                         }
-                        directoryIDs.removeValue(forKey: path)
+                        stamps.removeValue(forKey: path)
                     }
-                    directoryIDs.removeValue(forKey: match)
-                    directoryIDs[added.url.path] = fileID
+                    stamps.removeValue(forKey: match)
+                    stamps[added.url.path] = DirectoryStamp(
+                        fileID: fileID,
+                        modificationDate: added.stamp.modificationDate
+                    )
                 }
 
                 gonePaths.removeAll { consumedGone.contains($0) }
@@ -193,7 +237,7 @@ final class FolderScanner {
                 result.upserts.append(contentsOf: self.scanSubtree(
                     added.url,
                     rootPath: rootPath,
-                    directoryIDs: &directoryIDs
+                    stamps: &stamps
                 ))
             }
 
@@ -202,12 +246,12 @@ final class FolderScanner {
                 result.removedDirectoryPrefixes.append(path)
 
                 let prefix = path + "/"
-                for key in directoryIDs.keys.filter({ $0 == path || $0.hasPrefix(prefix) }) {
-                    directoryIDs.removeValue(forKey: key)
+                for key in stamps.keys.filter({ $0 == path || $0.hasPrefix(prefix) }) {
+                    stamps.removeValue(forKey: key)
                 }
             }
 
-            self.directoryIDs = directoryIDs
+            self.directoryStamps = stamps
 
             DispatchQueue.main.async {
                 completion(result)
@@ -219,9 +263,35 @@ final class FolderScanner {
         ImageItem.isOrderedBefore(lhs, rhs)
     }
 
+    /// 内容指纹：逐项哈希后异或，与列表顺序无关（扫描与增量合并的排序
+    /// 在比较器相等时可能不同，不应因此判定内容变化）。
+    static func fingerprint(of items: [ImageItem]) -> UInt64 {
+        var accumulator: UInt64 = 0
+        for item in items {
+            accumulator ^= itemFingerprint(item)
+        }
+        return (accumulator ^ UInt64(items.count)) &* 0x1000_0000_01b3
+    }
+
+    private static func itemFingerprint(_ item: ImageItem) -> UInt64 {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in item.displayPath.utf8 {
+            hash = (hash ^ UInt64(byte)) &* 0x1000_0000_01b3
+        }
+        let stamp = item.modificationDate?.timeIntervalSince1970.bitPattern ?? 0
+        hash = (hash ^ stamp) &* 0x1000_0000_01b3
+        hash = (hash ^ UInt64(bitPattern: item.fileSize)) &* 0x1000_0000_01b3
+        if let fileID = item.fileID {
+            for byte in fileID {
+                hash = (hash ^ UInt64(byte)) &* 0x1000_0000_01b3
+            }
+        }
+        return hash
+    }
+
     /// 统一成真实路径，保证与 FSEvents 事件路径、目录枚举结果可比。
     /// 注意 `resolvingSymlinksInPath` 不会展开 `/tmp`、`/var` 这类系统链接，必须用 canonicalPathKey。
-    private static func canonicalRoot(_ url: URL) -> URL {
+    static func canonicalRoot(_ url: URL) -> URL {
         let standardized = url.standardizedFileURL
         if let canonical = (try? standardized.resourceValues(forKeys: [.canonicalPathKey]))?.canonicalPath {
             return URL(fileURLWithPath: canonical, isDirectory: true)
@@ -260,14 +330,16 @@ final class FolderScanner {
     private func scanSubtree(
         _ directory: URL,
         rootPath: String,
-        directoryIDs: inout [String: Data]
+        stamps: inout [String: DirectoryStamp]
     ) -> [ImageItem] {
         let fileManager = FileManager.default
         var items: [ImageItem] = []
 
-        if let fileID = (try? directory.resourceValues(forKeys: [.fileResourceIdentifierKey]))?
-            .fileResourceIdentifier as? Data {
-            directoryIDs[directory.path] = fileID
+        if let values = try? directory.resourceValues(forKeys: resourceKeys) {
+            stamps[directory.path] = DirectoryStamp(
+                fileID: values.fileResourceIdentifier as? Data,
+                modificationDate: values.contentModificationDate
+            )
         }
 
         guard let enumerator = fileManager.enumerator(
@@ -287,9 +359,10 @@ final class FolderScanner {
             }
 
             if values.isDirectory == true {
-                if let fileID = values.fileResourceIdentifier as? Data {
-                    directoryIDs[url.path] = fileID
-                }
+                stamps[url.path] = DirectoryStamp(
+                    fileID: values.fileResourceIdentifier as? Data,
+                    modificationDate: values.contentModificationDate
+                )
                 continue
             }
 

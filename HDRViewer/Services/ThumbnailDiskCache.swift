@@ -14,7 +14,8 @@ final class ThumbnailDiskCache {
     private let totalLimit: Int64 = 512 * 1024 * 1024
     private let trimTarget: Int64 = 256 * 1024 * 1024
     private let maxAge: TimeInterval = 60 * 24 * 60 * 60
-    private var writeCount = 0
+    /// 累计字节数：写盘时累加，超过上限才做整目录扫描，去掉每 64 次写入的 stat 风暴。
+    private var approximateBytes: Int64 = 0
 
     init() {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
@@ -27,15 +28,16 @@ final class ThumbnailDiskCache {
         NSLog("[HDRViewer] thumbnail cache \(directory.path)")
 
         ioQueue.async { [weak self] in
-            self?.removeLegacyEntries()
-            self?.trimIfNeeded()
+            guard let self else { return }
+            self.removeLegacyEntries()
+            self.approximateBytes = self.trimIfNeeded()
         }
     }
 
-    /// key 优先用文件系统标识，文件改名/移动后仍能命中；拿不到标识时退回路径。
-    func key(fileID: Data?, path: String, modified: Date?, pixelSize: CGFloat, scale: CGFloat) -> String {
-        let identity = ImageIdentity(fileID: fileID, path: path, modificationDate: modified)
-        let raw = "\(identity.storageIdentity)|\(modified?.timeIntervalSince1970 ?? 0)|\(Int(pixelSize.rounded()))|\(Int(scale.rounded()))"
+    /// key 由内容身份（文件 ID + 修改时间）与像素尺寸组成，改名/移动后仍能命中。
+    /// `identity` 直接传 `ImageItem.cacheKey`，避免每个 cell 重复构造身份字符串。
+    func key(identity: String, pixelSize: Int, scale: Int) -> String {
+        let raw = "\(identity)|\(pixelSize)|\(scale)"
         return SHA256.hash(data: Data(raw.utf8))
             .map { String(format: "%02x", $0) }
             .joined()
@@ -70,9 +72,11 @@ final class ThumbnailDiskCache {
             CGImageDestinationAddImage(destination, image, options as CFDictionary)
             guard CGImageDestinationFinalize(destination) else { return }
 
-            self.writeCount += 1
-            if self.writeCount % 64 == 0 {
-                self.trimIfNeeded()
+            self.approximateBytes += Int64(
+                (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            )
+            if self.approximateBytes > self.totalLimit {
+                self.approximateBytes = self.trimIfNeeded()
             }
         }
     }
@@ -107,7 +111,7 @@ final class ThumbnailDiskCache {
                 }
             }
 
-            self.writeCount = 0
+            self.approximateBytes = 0
             NSLog("[HDRViewer] thumbnail cache cleared \(released / 1024 / 1024) MB")
             DispatchQueue.main.async {
                 completion?(released)
@@ -152,14 +156,16 @@ final class ThumbnailDiskCache {
         }
     }
 
-    private func trimIfNeeded() {
+    /// 清理过期条目并按容量裁剪；返回剩余总字节数，供写入路径缓存。
+    @discardableResult
+    private func trimIfNeeded() -> Int64 {
         let fileManager = FileManager.default
         guard let enumerator = fileManager.enumerator(
             at: directory,
             includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey],
             options: [.skipsHiddenFiles]
         ) else {
-            return
+            return approximateBytes
         }
 
         var entries: [(url: URL, size: Int64, date: Date)] = []
@@ -181,7 +187,7 @@ final class ThumbnailDiskCache {
             total += Int64(size)
         }
 
-        guard total > totalLimit else { return }
+        guard total > totalLimit else { return total }
 
         for entry in entries.sorted(by: { $0.date < $1.date }) {
             guard total > trimTarget else { break }
@@ -190,6 +196,7 @@ final class ThumbnailDiskCache {
         }
 
         NSLog("[HDRViewer] thumbnail cache trimmed to \(total / 1024 / 1024) MB")
+        return total
     }
 
     private static func directorySize(_ directory: URL) -> Int64 {

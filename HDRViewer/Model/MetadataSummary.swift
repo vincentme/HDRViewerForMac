@@ -20,7 +20,9 @@ enum MetadataSummary {
     static func sections(
         fileName: String?,
         metadata: ImageMetadata?,
-        fileURL: URL? = nil
+        fileURL: URL? = nil,
+        fileSize: Int64? = nil,
+        modificationDate: Date? = nil
     ) -> [MetadataSection] {
         guard let metadata else { return [] }
 
@@ -63,14 +65,24 @@ enum MetadataSummary {
         }
 
         // 文件放最后：名称、目录、大小、修改时间、格式。
-        if let fileSection = fileSection(fileName: fileName, fileURL: fileURL) {
+        if let fileSection = fileSection(
+            fileName: fileName,
+            fileURL: fileURL,
+            fileSize: fileSize,
+            modificationDate: modificationDate
+        ) {
             sections.append(fileSection)
         }
 
         return sections
     }
 
-    private static func fileSection(fileName: String?, fileURL: URL?) -> MetadataSection? {
+    private static func fileSection(
+        fileName: String?,
+        fileURL: URL?,
+        fileSize: Int64?,
+        modificationDate: Date?
+    ) -> MetadataSection? {
         let name = fileURL?.lastPathComponent ?? fileName
         guard let name, !name.isEmpty else { return nil }
 
@@ -82,21 +94,34 @@ enum MetadataSummary {
                 rows.append(MetadataRow(label: L10n.t("所在目录", "Folder"), value: parent))
             }
 
-            if let values = try? fileURL.resourceValues(
-                forKeys: [.fileSizeKey, .contentModificationDateKey]
-            ) {
-                if let size = values.fileSize {
-                    rows.append(MetadataRow(
-                        label: L10n.t("大小", "Size"),
-                        value: ByteCountFormatter.string(
-                            fromByteCount: Int64(size),
-                            countStyle: .file
-                        )
-                    ))
+            // 列表里的 ImageItem 已经带文件大小与修改时间，优先直接使用；
+            // 只有调用方没提供时才 stat 一次。
+            var size = fileSize
+            var modified = modificationDate
+            if size == nil || modified == nil {
+                if let values = try? fileURL.resourceValues(
+                    forKeys: [.fileSizeKey, .contentModificationDateKey]
+                ) {
+                    if size == nil {
+                        size = values.fileSize.map(Int64.init)
+                    }
+                    if modified == nil {
+                        modified = values.contentModificationDate
+                    }
                 }
-                if let date = values.contentModificationDate {
-                    rows.append(MetadataRow(label: L10n.t("修改时间", "Modified"), value: dateFormatter.string(from: date)))
-                }
+            }
+
+            if let size {
+                rows.append(MetadataRow(
+                    label: L10n.t("大小", "Size"),
+                    value: ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+                ))
+            }
+            if let modified {
+                rows.append(MetadataRow(
+                    label: L10n.t("修改时间", "Modified"),
+                    value: dateFormatter.string(from: modified)
+                ))
             }
 
             let format = fileURL.pathExtension.uppercased()

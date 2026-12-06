@@ -295,6 +295,6 @@ final class SDRToHDRController {
         let scale = min(1.0, cap / max(extent.width, extent.height))
         let width = Int((extent.width * scale).rounded())
         let height = Int((extent.height * scale).rounded())
-        return "\(item.identity.cacheKey)|\(modelVersion)|\(width)x\(height)" as NSString
+        return "\(item.cacheKey)|\(modelVersion)|\(width)x\(height)" as NSString
     }
 }

@@ -65,6 +65,35 @@ enum GridGrouping {
             )]
         }
 
+        // 先按排序键全局排序，再顺序分桶；各桶内部因此天然有序，
+        // 不必对每个分组重复排序（调用方已经排过一次时可直接走 sortedItems 入口）。
+        let sorted = GridSorting.sorted(
+            items,
+            dates: sortDates,
+            key: sortKey,
+            ascending: sortAscending
+        )
+        return groups(
+            sortedItems: sorted,
+            groupDates: groupDates,
+            granularity: granularity,
+            sortAscending: sortAscending,
+            calendar: calendar
+        )
+    }
+
+    /// `sortedItems` 必须已按当前排序键全局有序；分桶保持相对顺序。
+    static func groups(
+        sortedItems: [ImageItem],
+        groupDates: [String: Date],
+        granularity: GridGroupGranularity,
+        sortAscending: Bool = false,
+        calendar: Calendar = .current
+    ) -> [GridGroup] {
+        guard granularity != .all else {
+            return [GridGroup(key: "all", title: "", date: nil, images: sortedItems)]
+        }
+
         // 用引用类型桶；元组值里的数组每 append 一次都会复制整个数组，
         // 八千张同月图片会退化成 O(n²) 的主线程卡顿。
         final class Bucket {
@@ -79,7 +108,7 @@ enum GridGrouping {
         }
 
         var buckets: [String: Bucket] = [:]
-        for item in items {
+        for item in sortedItems {
             let date = groupDates[item.cacheKey]
             let key: String
             let components: DateComponents?
@@ -122,12 +151,7 @@ enum GridGrouping {
                     key: key,
                     title: bucket.title,
                     date: bucket.date,
-                    images: GridSorting.sorted(
-                        bucket.images,
-                        dates: sortDates,
-                        key: sortKey,
-                        ascending: sortAscending
-                    )
+                    images: bucket.images
                 )
             }
             .sorted { lhs, rhs in
@@ -153,14 +177,19 @@ enum GridGrouping {
         if L10n.isChinese {
             return "\(year) 年 \(month) 月"
         }
-        let formatter = DateFormatter()
-        formatter.locale = .current
-        formatter.setLocalizedDateFormatFromTemplate("yMMMM")
         var components = DateComponents()
         components.year = year
         components.month = month
         components.day = 1
         let date = Calendar.current.date(from: components) ?? Date()
-        return formatter.string(from: date)
+        return monthFormatter.string(from: date)
     }
+
+    /// 每个分组都新建 DateFormatter 很贵；模板固定，复用一个实例。
+    private static let monthFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = .current
+        formatter.setLocalizedDateFormatFromTemplate("yMMMM")
+        return formatter
+    }()
 }
