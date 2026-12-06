@@ -3,6 +3,8 @@ import QuartzCore
 
 /// 右侧容器：预览铺满，胶片条以悬浮胶囊叠在底部。
 ///
+/// 单张模式下缩略图与画面由渲染器 inset 让开，胶片条保持悬浮观感；
+/// 网格模式下胶片条改为占位的底栏，缩略图不会从玻璃后面经过。
 /// 胶片条可折叠、可隐藏；折叠与隐藏状态写入 UserDefaults。
 final class ContentContainerViewController: NSViewController {
     static let defaultFilmstripHeight: CGFloat = 112
@@ -18,6 +20,9 @@ final class ContentContainerViewController: NSViewController {
     private let gridViewController: GridViewController
 
     private var filmstripHeightConstraint: NSLayoutConstraint!
+    /// 网格底边：单张模式下与容器底边重合；网格模式下上抬到胶片条上方，
+    /// 让缩略图不再从悬浮玻璃后面经过。
+    private var gridBottomConstraint: NSLayoutConstraint!
     private var imageViewConstraints: [NSLayoutConstraint] = []
     private var imageTopConstraint: NSLayoutConstraint!
     private var topInsetLink: CADisplayLink?
@@ -100,11 +105,13 @@ final class ContentContainerViewController: NSViewController {
         // 工具栏是悬浮的：预览默认从安全区下方开始，侧栏/检查器仍保持全高。
         imageViewConstraints = makeImageViewConstraints()
 
+        gridBottomConstraint = gridView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+
         NSLayoutConstraint.activate(imageViewConstraints + [
             gridView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             gridView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             gridView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            gridView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            gridBottomConstraint,
 
             // 悬浮胶片条：图像从玻璃后面透出。
             filmstripView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: Self.sideInset),
@@ -250,9 +257,18 @@ final class ContentContainerViewController: NSViewController {
         return effectiveHeight() + Self.bottomInset + Self.overlayGap
     }
 
+    /// 网格模式把胶片条当普通底栏：缩略图不再从玻璃后面滑过。
+    /// 单张模式仍保留悬浮观感，由渲染器的 bottom inset 让开画面。
+    private var shouldDockGrid: Bool {
+        viewMode == .grid && isFilmstripAvailable && !isFilmstripHidden
+    }
+
     private func updateOverlayInset(animated: Bool = false, duration: TimeInterval = 0.2) {
         let target = overlayInset
-        gridViewController.setBottomOverlayInset(target)
+        let docked = shouldDockGrid
+        gridBottomConstraint.constant = docked ? -target : 0
+        // 网格已经整体抬到胶片条上方，滚动内容不再需要额外的底部空档。
+        gridViewController.setBottomOverlayInset(docked ? 0 : target)
         bottomInsetLink?.invalidate()
         bottomInsetLink = nil
         bottomInsetAnimation = nil
@@ -297,8 +313,8 @@ final class ContentContainerViewController: NSViewController {
         }
     }
 
-    /// 切换中间画布的浏览模式：网格时隐藏 Metal 预览，网格的滚动内容
-    /// 仍然为底部悬浮胶片条留出空间。
+    /// 切换中间画布的浏览模式：网格时隐藏 Metal 预览；网格模式下胶片条
+    /// 作为底栏占位（缩略图不会被遮挡），单张模式仍保持悬浮。
     func setViewMode(_ mode: ViewPreferences.ViewMode) {
         guard viewMode != mode else { return }
         viewMode = mode
@@ -315,10 +331,9 @@ final class ContentContainerViewController: NSViewController {
             bottomInsetLink = nil
             bottomInsetAnimation = nil
             imageViewController.setTopOverlayInset(0)
-            imageViewController.setBottomOverlayInset(overlayInset)
             NSLayoutConstraint.deactivate(imageViewConstraints)
             imageViewController.view.removeFromSuperview()
-            gridViewController.setBottomOverlayInset(overlayInset)
+            updateOverlayInset(animated: false)
             gridViewController.refreshDisplay()
             view.layoutSubtreeIfNeeded()
             gridViewController.view.displayIfNeeded()
@@ -332,7 +347,7 @@ final class ContentContainerViewController: NSViewController {
             }
             // 隐藏期间被取消的 inset 动画回到稳定态。
             imageViewController.setTopOverlayInset(0)
-            imageViewController.setBottomOverlayInset(overlayInset)
+            updateOverlayInset(animated: false)
             imageViewController.refreshDisplay()
         }
     }
