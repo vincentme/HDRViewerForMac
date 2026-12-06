@@ -154,6 +154,11 @@ extension MainWindowController {
         case "escape":
             keyCode = KeyCode.escape
             characters = "\u{1b}"
+        case "cmd-delete":
+            // 真实的 ⌫ 键：keyCode 51、字符 NSDeleteCharacter，⌘ 修饰。
+            keyCode = KeyCode.delete
+            characters = String(UnicodeScalar(UInt32(NSDeleteCharacter))!)
+            modifiers = [.command]
         default:
             keyCode = 0
             characters = key

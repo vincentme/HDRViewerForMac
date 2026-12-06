@@ -90,6 +90,8 @@ final class MainViewController: NSViewController {
         return browserViewController.hasImagesInSubtree(of: folder)
     }
     var canRotateImage: Bool { currentImage != nil }
+    /// 菜单项可用性：没有当前图时不能删除。
+    var canDeleteCurrentImage: Bool { currentImage != nil }
     var onSlideshowStateChange: (() -> Void)?
     /// 幻灯片设置要求进入沉浸模式时由窗口层负责全屏 + 禅模式。
     var onRequestImmersiveMode: (() -> Void)?
@@ -2356,6 +2358,17 @@ final class MainViewController: NSViewController {
 
     @objc private func deleteImage(_ sender: NSMenuItem) {
         guard let item = item(from: sender) else { return }
+        confirmTrash(item)
+    }
+
+    /// 菜单 / 快捷键入口：把当前显示的图片移到废纸篓。
+    func deleteCurrentImage() {
+        guard let item = currentImage else { return }
+        confirmTrash(item)
+    }
+
+    /// 删除确认与执行；右键菜单和菜单栏 / ⌘⌫ 共用。
+    private func confirmTrash(_ item: ImageItem) {
         let alert = NSAlert()
         alert.messageText = L10n.t("移到废纸篓？", "Move to Trash?")
         alert.informativeText = L10n.t(

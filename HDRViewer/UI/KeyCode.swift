@@ -14,6 +14,7 @@ enum KeyCode {
     static let space: UInt16 = 49
     static let comma: UInt16 = 43
     static let period: UInt16 = 47
+    static let delete: UInt16 = 51
 
     static func boundarySelection(for event: NSEvent) -> Bool? {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])

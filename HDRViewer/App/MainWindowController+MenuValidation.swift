@@ -60,6 +60,8 @@ extension MainWindowController: NSMenuItemValidation {
             menuItem.state = SlideshowPreferences.immersive ? .on : .off
         case #selector(rotateImageLeft(_:)), #selector(rotateImageRight(_:)):
             return mainViewController.canRotateImage
+        case #selector(deleteCurrentImage(_:)):
+            return mainViewController.canDeleteCurrentImage
         case #selector(setSlideshowInterval(_:)):
             let value = (menuItem.representedObject as? NSNumber)?.doubleValue ?? -1
             menuItem.state = abs(value - SlideshowPreferences.interval) < 0.01 ? .on : .off

@@ -48,10 +48,32 @@ final class ViewCommandRouter {
         case .notHandled:
             break
         }
+        if handleDeleteShortcut(event) {
+            return nil
+        }
         if handleSlideshowSpace(event) {
             return nil
         }
         return handleCharacterShortcut(event)
+    }
+
+    /// ⌘⌫：把当前图移到废纸篓。菜单项也声明了同样的快捷键，这里再兜一层，
+    /// 保证焦点在目录树 / 网格 / 胶片条时都能稳定命中；文本输入框保持原生的
+    /// 「删除到行首」行为。
+    private func handleDeleteShortcut(_ event: NSEvent) -> Bool {
+        guard let window,
+              event.windowNumber == window.windowNumber,
+              window.attachedSheet == nil,
+              event.keyCode == KeyCode.delete,
+              event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
+              mainViewController.canDeleteCurrentImage
+        else { return false }
+
+        let responder = window.firstResponder
+        guard !(responder is NSText || responder is NSTextField) else { return false }
+
+        mainViewController.deleteCurrentImage()
+        return true
     }
 
     /// 幻灯片播放中，空格作为播放 / 暂停；其他情况下空格仍交给动画帧播放。

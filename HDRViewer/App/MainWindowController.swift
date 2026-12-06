@@ -148,6 +148,11 @@ final class MainWindowController: NSWindowController {
         mainViewController.saveCurrentImageAndDeleteOriginal()
     }
 
+    /// 文件 → 移到废纸篓（⌘⌫）。
+    @objc func deleteCurrentImage(_ sender: Any?) {
+        mainViewController.deleteCurrentImage()
+    }
+
     @objc func focusSearch(_ sender: Any?) {
         mainViewController.focusSearch()
     }

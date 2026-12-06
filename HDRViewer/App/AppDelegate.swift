@@ -383,6 +383,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         saveAndDeleteItem.target = openFolderTarget
         fileMenu.addItem(saveAndDeleteItem)
+        fileMenu.addItem(.separator())
+
+        // 标准 macOS 删除快捷键：⌘⌫（key equivalent 用退格字符）。
+        let trashItem = NSMenuItem(
+            title: L10n.t("移到废纸篓…", "Move to Trash…"),
+            action: #selector(MainWindowController.deleteCurrentImage(_:)),
+            keyEquivalent: String(UnicodeScalar(UInt32(NSBackspaceCharacter))!)
+        )
+        trashItem.keyEquivalentModifierMask = [.command]
+        trashItem.target = openFolderTarget
+        fileMenu.addItem(trashItem)
         fileMenuItem.submenu = fileMenu
 
         // 编辑：搜索框、可选中的元数据值都依赖标准 Edit 菜单提供 Cmd+A/C/V。
