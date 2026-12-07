@@ -90,6 +90,8 @@ final class ThumbnailBrowserCollectionView: NSCollectionView {
     var onKeyDown: ((NSEvent) -> Bool)?
     var onMouseDown: ((NSEvent) -> Bool)?
     var onMagnify: ((CGFloat) -> Void)?
+    /// 返回 true 表示全选已由子类处理（网格多选）；nil 保持单选语义。
+    var onSelectAll: (() -> Bool)?
 
     override var acceptsFirstResponder: Bool { true }
 
@@ -109,6 +111,7 @@ final class ThumbnailBrowserCollectionView: NSCollectionView {
     }
 
     override func selectAll(_ sender: Any?) {
+        if onSelectAll?() == true { return }
         guard let current = selectionIndexPaths.first else { return }
         selectItems(at: [current], scrollPosition: [])
     }
@@ -131,6 +134,12 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
     private var sectionsSignature: UInt64?
     private var cellIdentifier = NSUserInterfaceItemIdentifier("")
     private var suppressSelectionCallback = false
+    /// 多选时的“主项”：最近一次点击 / 键盘选中的项；单选时与选中项一致。
+    /// 换图、滚动定位和右键菜单都以它为准，而不是依赖 Set 的遍历顺序。
+    private(set) var anchorIndex: Int?
+    /// 鼠标按下命中的扁平索引；`didSelectItemsAt` 用它确定主项。
+    /// 由子类在 `super.mouseDown` 之前写入。
+    var pendingClickIndex: Int?
 
     init(thumbnailProvider: ThumbnailProvider) {
         self.thumbnailProvider = thumbnailProvider
@@ -146,14 +155,15 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
     func installCollectionView(
         layout: NSCollectionViewLayout,
         cellType: NSCollectionViewItem.Type,
-        identifier: NSUserInterfaceItemIdentifier
+        identifier: NSUserInterfaceItemIdentifier,
+        allowsMultipleSelection: Bool = false
     ) {
         cellIdentifier = identifier
         collectionView.collectionViewLayout = layout
         collectionView.dataSource = self
         collectionView.delegate = self
         collectionView.isSelectable = true
-        collectionView.allowsMultipleSelection = false
+        collectionView.allowsMultipleSelection = allowsMultipleSelection
         collectionView.allowsEmptySelection = true
         collectionView.backgroundColors = [.clear]
         collectionView.register(cellType, forItemWithIdentifier: identifier)
@@ -188,6 +198,7 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
             suppressSelectionCallback = true
             collectionView.deselectAll(nil)
             suppressSelectionCallback = false
+            anchorIndex = nil
             return
         }
         select(index: index, notify: false)
@@ -197,6 +208,8 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
         images = []
         sections = []
         sectionsSignature = nil
+        anchorIndex = nil
+        pendingClickIndex = nil
         suppressSelectionCallback = true
         collectionView.reloadData()
         collectionView.deselectAll(nil)
@@ -227,16 +240,34 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
     }
 
     var currentItem: ImageItem? {
-        guard let indexPath = collectionView.selectionIndexPaths.first,
-              let index = flatIndex(for: indexPath),
-              images.indices.contains(index)
-        else { return nil }
+        guard let index = currentFlatIndex, images.indices.contains(index) else { return nil }
         return images[index]
     }
 
+    /// 主项：多选时是最近一次点击的那张；单选时就是选中的那张。
     var currentFlatIndex: Int? {
+        if let anchorIndex,
+           images.indices.contains(anchorIndex),
+           let path = indexPath(forFlatIndex: anchorIndex),
+           collectionView.selectionIndexPaths.contains(path) {
+            return anchorIndex
+        }
         guard let indexPath = collectionView.selectionIndexPaths.first else { return nil }
         return flatIndex(for: indexPath)
+    }
+
+    /// 当前选中的全部图片，按列表顺序（不是 Set 的遍历顺序）。
+    var selectedItems: [ImageItem] {
+        collectionView.selectionIndexPaths
+            .compactMap { flatIndex(for: $0) }
+            .sorted()
+            .compactMap { images.indices.contains($0) ? images[$0] : nil }
+    }
+
+    func selectionContains(_ item: ImageItem) -> Bool {
+        collectionView.selectionIndexPaths.contains { path in
+            image(at: path).map { $0.isSameFile(as: item) } ?? false
+        }
     }
 
     func flatIndex(for indexPath: IndexPath) -> Int? {
@@ -276,6 +307,20 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
         select(index: index, notify: notify)
     }
 
+    /// 确保某张图处于选中态并成为主项，但不折叠已有的多选。
+    /// `showImage` 会把画面同步回浏览器，若在这里清空多选，
+    /// 用户每次 ⇧ / ⌘ 点选都会被自己的同步逻辑立刻打回单选。
+    func ensureSelected(_ item: ImageItem) {
+        guard let index = index(of: item),
+              let path = indexPath(forFlatIndex: index)
+        else { return }
+        if collectionView.selectionIndexPaths.contains(path) {
+            anchorIndex = index
+            return
+        }
+        select(index: index, notify: false)
+    }
+
     /// 幻灯片播放到当前目录之外的子文件夹图片时，清掉列表里的旧选中，
     /// 避免胶片条 / 网格显示一张与画面不符的高亮。
     func clearSelection() {
@@ -283,6 +328,7 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
         suppressSelectionCallback = true
         collectionView.deselectAll(nil)
         suppressSelectionCallback = false
+        anchorIndex = nil
     }
 
     func selectRelative(offset: Int) {
@@ -318,6 +364,7 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
         collectionView.deselectAll(nil)
         collectionView.selectItems(at: [indexPath], scrollPosition: scrollPositionForSelection)
         suppressSelectionCallback = false
+        anchorIndex = index
         revealSelection(index)
 
         if notify { onSelectImage?(images[index]) }
@@ -328,25 +375,34 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
               let indexPath = indexPath(forFlatIndex: index)
         else { return }
         let selected = currentFlatIndex
+        let selectedSet = collectionView.selectionIndexPaths
         collectionView.reloadItems(at: [indexPath])
-        restoreSelectionAfterReload(selected)
+        restoreSelectionAfterReload(selected, previouslySelected: selectedSet)
     }
 
     func reloadThumbnails() {
         let selected = currentFlatIndex
+        let selectedSet = collectionView.selectionIndexPaths
         collectionView.reloadData()
-        restoreSelectionAfterReload(selected)
+        restoreSelectionAfterReload(selected, previouslySelected: selectedSet)
     }
 
     /// `reloadData` / `reloadItems` 会清掉当前选中（AppKit 不保留该状态）。
     /// 按扁平索引恢复，否则下一次方向键会从「无选中」重新开始，直接跳回目录第一张。
-    func restoreSelectionAfterReload(_ index: Int?) {
-        guard let index,
-              currentFlatIndex == nil,
-              let path = indexPath(forFlatIndex: index)
-        else { return }
+    /// 多选时其余选中项也按索引一并恢复。
+    func restoreSelectionAfterReload(
+        _ index: Int?,
+        previouslySelected: Set<IndexPath> = []
+    ) {
+        guard collectionView.selectionIndexPaths.isEmpty else { return }
+        var paths = Set(previouslySelected.compactMap { flatIndex(for: $0) }
+            .compactMap { indexPath(forFlatIndex: $0) })
+        if let index, let path = indexPath(forFlatIndex: index) {
+            paths.insert(path)
+        }
+        guard !paths.isEmpty else { return }
         suppressSelectionCallback = true
-        collectionView.selectItems(at: [path], scrollPosition: [])
+        collectionView.selectItems(at: paths, scrollPosition: [])
         suppressSelectionCallback = false
     }
 
@@ -354,6 +410,42 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
         guard !images.isEmpty else { return }
         prepareForFocus()
         view.window?.makeFirstResponder(collectionView)
+    }
+
+    /// 全选当前列表；单选视图也保持单选语义（只选主项）。
+    func selectAllItems() {
+        guard !images.isEmpty else { return }
+        let paths: Set<IndexPath>
+        if collectionView.allowsMultipleSelection {
+            paths = Set(images.indices.compactMap { indexPath(forFlatIndex: $0) })
+            anchorIndex = currentFlatIndex ?? paths.first.flatMap { flatIndex(for: $0) }
+        } else if let current = collectionView.selectionIndexPaths.first {
+            paths = [current]
+        } else {
+            paths = Set([indexPath(forFlatIndex: 0)].compactMap { $0 })
+        }
+        guard !paths.isEmpty else { return }
+        suppressSelectionCallback = true
+        collectionView.selectItems(at: paths, scrollPosition: [])
+        suppressSelectionCallback = false
+    }
+
+    /// 普通单击（无 ⌘ / ⇧）：和访达一致，只留被点的那张。
+    /// `NSCollectionView` 在 `allowsMultipleSelection` 下不会自动折叠多选，
+    /// 且点击已选项不会触发 `didSelect`，所以要在 `mouseDown` 里先处理。
+    /// 返回是否真的折叠过（调用方据此决定要不要主动同步画面）。
+    @discardableResult
+    func collapseSelection(to index: Int) -> Bool {
+        guard collectionView.allowsMultipleSelection,
+              collectionView.selectionIndexPaths.count > 1,
+              let path = indexPath(forFlatIndex: index)
+        else { return false }
+        suppressSelectionCallback = true
+        collectionView.deselectAll(nil)
+        collectionView.selectItems(at: [path], scrollPosition: [])
+        suppressSelectionCallback = false
+        anchorIndex = index
+        return true
     }
 
     // MARK: - 子类钩子
@@ -403,12 +495,30 @@ class ThumbnailBrowserViewController: NSViewController, NSCollectionViewDataSour
         _ collectionView: NSCollectionView,
         didSelectItemsAt indexPaths: Set<IndexPath>
     ) {
-        guard !suppressSelectionCallback,
-              let indexPath = indexPaths.first,
-              let index = flatIndex(for: indexPath),
-              images.indices.contains(index)
-        else { return }
+        guard !suppressSelectionCallback else { return }
+        // 多选时灰掉的主项：点击命中的那张优先，否则取本次新增的选中。
+        // ⇧ 连选一次会带回整个范围，主项与画面都必须落在被点的那张上。
+        let clicked = pendingClickIndex
+        pendingClickIndex = nil
+        if let clicked, images.indices.contains(clicked) {
+            anchorIndex = clicked
+        } else if let index = indexPaths.first.flatMap({ flatIndex(for: $0) }) {
+            anchorIndex = index
+        }
+        guard let index = currentFlatIndex, images.indices.contains(index) else { return }
         onSelectImage?(images[index])
+    }
+
+    final func collectionView(
+        _ collectionView: NSCollectionView,
+        didDeselectItemsAt indexPaths: Set<IndexPath>
+    ) {
+        guard !suppressSelectionCallback, !indexPaths.isEmpty else { return }
+        // 只有被取消的那一项就是主项时，主项才需要让位。
+        guard let anchorIndex,
+              indexPaths.contains(where: { flatIndex(for: $0) == anchorIndex })
+        else { return }
+        self.anchorIndex = collectionView.selectionIndexPaths.first.flatMap { flatIndex(for: $0) }
     }
 }
 

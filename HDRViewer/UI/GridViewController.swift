@@ -179,7 +179,9 @@ final class GridViewController: ThumbnailBrowserViewController {
         installCollectionView(
             layout: flowLayout,
             cellType: GridItem.self,
-            identifier: GridItem.identifier
+            identifier: GridItem.identifier,
+            // 网格支持 ⌘ 点击切换、⇧ 点击连选，用于批量移到废纸篓。
+            allowsMultipleSelection: true
         )
         collectionView.register(
             GridSectionHeaderView.self,
@@ -210,13 +212,33 @@ final class GridViewController: ThumbnailBrowserViewController {
             return true
         }
         collectionView.onMouseDown = { [weak self] event in
-            guard let self, event.clickCount == 2 else { return false }
+            guard let self else { return false }
+            // 记录按下命中的项：多选时 `didSelectItemsAt` 拿不到“哪一张被点中”，
+            // 由这里告诉基类哪张是主项（画面同步与右键菜单都用它）。
             let point = self.collectionView.convert(event.locationInWindow, from: nil)
-            guard let indexPath = self.collectionView.indexPathForItem(at: point),
-                  let index = self.flatIndex(for: indexPath)
-            else { return false }
+            let hitIndex = self.collectionView.indexPathForItem(at: point)
+                .flatMap { self.flatIndex(for: $0) }
+            self.pendingClickIndex = hitIndex
+
+            let extend = event.modifierFlags.contains(.command)
+                || event.modifierFlags.contains(.shift)
+            if !extend, let hitIndex {
+                // 普通单击：和访达一致，先折叠成单选再交给 AppKit。
+                // 点击已选项不会触发 didSelect，所以只能在按下时处理；
+                // 折叠后画面也要跟着切，否则主项与显示会分叉。
+                let collapsed = self.collapseSelection(to: hitIndex)
+                self.pendingClickIndex = hitIndex
+                if collapsed {
+                    self.onSelectImage?(self.images[hitIndex])
+                }
+            }
+
+            guard event.clickCount == 2, let index = hitIndex else { return false }
             self.open(index: index)
             return true
+        }
+        collectionView.onSelectAll = { [weak self] in
+            self?.selectAllImages() ?? false
         }
 
         scrollView.hasVerticalScroller = true
@@ -911,6 +933,13 @@ final class GridViewController: ThumbnailBrowserViewController {
         guard index >= 0, index < images.count else { return }
         select(index: index, notify: false)
         onOpenImage?(images[index])
+    }
+
+    /// ⌘A：全选当前网格里可见的图片（分组时只含展开的组）。
+    private func selectAllImages() -> Bool {
+        guard !images.isEmpty else { return false }
+        selectAllItems()
+        return true
     }
 
     // MARK: - 布局

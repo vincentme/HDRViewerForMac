@@ -99,6 +99,7 @@ The archive includes `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` and the `Lice
 | First / last image | `Home` / `End`, or `Cmd+←` / `Cmd+→` |
 | Toggle single-image / grid | `E` / `G` |
 | Grid navigation | Arrow keys (each section moves independently in grouped mode); Return / Esc returns to single image; double-click opens |
+| Grid multi-select | ⌘-click to add or remove, ⇧-click to select a range, ⌘A to select all; ⌘⌫ or the “Move to Trash” context menu deletes them together |
 | Find / filter | `Cmd+F`: filename filtering in the grid, folder search in single-image mode |
 | Folder navigation | `⌥↑` / `⌥↓`, or click the directory tree |
 | Rescan | `Cmd+R` |

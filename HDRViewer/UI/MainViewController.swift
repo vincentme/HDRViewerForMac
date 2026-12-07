@@ -90,8 +90,12 @@ final class MainViewController: NSViewController {
         return browserViewController.hasImagesInSubtree(of: folder)
     }
     var canRotateImage: Bool { currentImage != nil }
-    /// 菜单项可用性：没有当前图时不能删除。
-    var canDeleteCurrentImage: Bool { currentImage != nil }
+    /// 网格里当前选中的图片（单选时就是那一张；多选时含全部）。
+    var gridSelectedItems: [ImageItem] { gridViewController.selectedItems }
+    /// 菜单项可用性：网格多选时按选中张数判断，否则看当前图。
+    var canDeleteCurrentImage: Bool {
+        viewMode == .grid ? !gridSelectedItems.isEmpty : currentImage != nil
+    }
     var onSlideshowStateChange: (() -> Void)?
     /// 幻灯片设置要求进入沉浸模式时由窗口层负责全屏 + 禅模式。
     var onRequestImmersiveMode: (() -> Void)?
@@ -2130,9 +2134,11 @@ final class MainViewController: NSViewController {
     }
 
     /// 同步胶片条与网格的选中；两者共用同一份图片列表和选中语义。
+    /// 网格多选时，若目标图已在选中集里就只更新主项，不折叠其余选中，
+    /// 否则每次点选都会被这次同步打回单选。
     private func selectInBrowsers(_ item: ImageItem, notify: Bool = false) {
         filmstripViewController.select(item: item, notify: notify)
-        gridViewController.select(item: item, notify: notify)
+        gridViewController.ensureSelected(item)
     }
 
     /// 换图时刷新窗口底图；先到的主线程回调用 token 丢掉过期结果。
@@ -2245,8 +2251,11 @@ final class MainViewController: NSViewController {
         )
         replaceItem.isEnabled = currentImage?.isSameFile(as: item) == true
         menu.addItem(replaceItem)
+        let targets = items(for: item)
         menu.addItem(contextItem(
-            title: L10n.t("移到废纸篓…", "Move to Trash…"),
+            title: targets.count > 1
+                ? L10n.t("将 \(targets.count) 张移到废纸篓…", "Move \(targets.count) Images to Trash…")
+                : L10n.t("移到废纸篓…", "Move to Trash…"),
             action: #selector(deleteImage(_:)),
             item: item
         ))
@@ -2358,34 +2367,62 @@ final class MainViewController: NSViewController {
 
     @objc private func deleteImage(_ sender: NSMenuItem) {
         guard let item = item(from: sender) else { return }
-        confirmTrash(item)
+        confirmTrash(items(for: item))
     }
 
     /// 菜单 / 快捷键入口：把当前显示的图片移到废纸篓。
+    /// 网格里有多选时，整组一起删。
     func deleteCurrentImage() {
+        if viewMode == .grid {
+            let selected = gridSelectedItems
+            guard !selected.isEmpty else { return }
+            confirmTrash(selected)
+            return
+        }
         guard let item = currentImage else { return }
-        confirmTrash(item)
+        confirmTrash([item])
     }
 
-    /// 删除确认与执行；右键菜单和菜单栏 / ⌘⌫ 共用。
-    private func confirmTrash(_ item: ImageItem) {
+    /// 右键菜单作用对象：点在已选中的项上时操作整组选中，否则只操作这一张。
+    private func items(for item: ImageItem) -> [ImageItem] {
+        guard viewMode == .grid, gridViewController.selectionContains(item) else {
+            return [item]
+        }
+        let selected = gridSelectedItems
+        return selected.isEmpty ? [item] : selected
+    }
+
+    /// 删除确认与执行；右键菜单、菜单栏和 ⌘⌫ 共用，支持一次删除多张。
+    private func confirmTrash(_ items: [ImageItem]) {
+        guard !items.isEmpty else { return }
         let alert = NSAlert()
-        alert.messageText = L10n.t("移到废纸篓？", "Move to Trash?")
-        alert.informativeText = L10n.t(
-            "将「\(item.url.lastPathComponent)」移到废纸篓。",
-            "Move “\(item.url.lastPathComponent)” to the Trash."
-        )
+        if items.count == 1, let item = items.first {
+            alert.messageText = L10n.t("移到废纸篓？", "Move to Trash?")
+            alert.informativeText = L10n.t(
+                "将「\(item.url.lastPathComponent)」移到废纸篓。",
+                "Move “\(item.url.lastPathComponent)” to the Trash."
+            )
+        } else {
+            alert.messageText = L10n.t(
+                "将 \(items.count) 张图片移到废纸篓？",
+                "Move \(items.count) Images to the Trash?"
+            )
+            alert.informativeText = L10n.t(
+                "选中的 \(items.count) 张图片都会被移到废纸篓，可从废纸篓恢复。",
+                "All \(items.count) selected images will be moved to the Trash and can be recovered from it."
+            )
+        }
         alert.alertStyle = .warning
         alert.addButton(withTitle: L10n.t("移到废纸篓", "Move to Trash"))
         alert.addButton(withTitle: L10n.t("取消", "Cancel"))
 
         let performDelete = { [weak self] in
             guard let self else { return }
-            guard self.moveToTrash(
-                item,
-                failureTitle: L10n.t("无法删除文件", "Could not delete file")
-            ) else { return }
-            self.showTransientStatus(L10n.t("已移到废纸篓", "Moved to Trash"))
+            let deleted = self.trash(items)
+            guard deleted > 0 else { return }
+            self.showTransientStatus(items.count == 1
+                ? L10n.t("已移到废纸篓", "Moved to Trash")
+                : L10n.t("已将 \(deleted) 张移到废纸篓", "Moved \(deleted) images to Trash"))
             self.refresh()
         }
 
@@ -2396,6 +2433,17 @@ final class MainViewController: NSViewController {
         } else if alert.runModal() == .alertFirstButtonReturn {
             performDelete()
         }
+    }
+
+    /// 批量移到废纸篓；单张失败不打断其余项，返回成功数量。
+    private func trash(_ items: [ImageItem]) -> Int {
+        var deleted = 0
+        for item in items {
+            if moveToTrash(item, failureTitle: L10n.t("无法删除文件", "Could not delete file")) {
+                deleted += 1
+            }
+        }
+        return deleted
     }
 
     /// 移到废纸篓并清掉该图的调整记录；失败时弹窗。返回是否成功。
