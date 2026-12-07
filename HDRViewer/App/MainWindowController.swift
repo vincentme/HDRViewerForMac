@@ -5,6 +5,8 @@ final class MainWindowController: NSWindowController {
     let mainViewController = MainViewController()
     let recentMenu = NSMenu()
     private var keyRouter: ViewCommandRouter?
+    /// 标题栏双击缩放；工具栏铺满标题栏条带，系统原生行为收不到事件。
+    private var titlebarDoubleClickZoom: TitlebarDoubleClickZoom?
 
     /// 胶片条开关按钮；状态变化时换图标与提示文字。
     weak var filmstripToolbarItem: NSToolbarItem?
@@ -105,6 +107,7 @@ final class MainWindowController: NSWindowController {
             self?.restoreSlideshowPresentation()
         }
         installKeyRouterIfNeeded()
+        installTitlebarDoubleClickZoomIfNeeded()
         window.contentViewController = mainViewController
         window.appearance = AppearancePreferences.mode.appearance
         window.toolbar = makeToolbar()
@@ -134,6 +137,13 @@ final class MainWindowController: NSWindowController {
         router.toggleZenMode = { [weak self] in self?.toggleZenMode(nil) }
         router.install()
         keyRouter = router
+    }
+
+    private func installTitlebarDoubleClickZoomIfNeeded() {
+        guard titlebarDoubleClickZoom == nil, let window else { return }
+        let handler = TitlebarDoubleClickZoom(window: window)
+        handler.install()
+        titlebarDoubleClickZoom = handler
     }
 
     @objc func openFolder(_ sender: Any?) {
