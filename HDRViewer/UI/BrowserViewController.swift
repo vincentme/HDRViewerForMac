@@ -280,11 +280,13 @@ final class BrowserViewController: NSViewController, NSOutlineViewDataSource, NS
         rebuildTree(preservingSelection: true)
     }
 
-    /// 增量更新：只有目录结构变化时才重建；单纯改 mtime 由胶片条刷新缩略图。
+    /// 增量更新：目录结构变化或文件内容变化（mtime/大小）都要重建，
+    /// 因为缩略图与查看器缓存都以文件身份为 key，不更新会继续显示旧内容。
     /// 返回是否真正应用了新的列表。
     @discardableResult
     func applyDiff(_ newItems: [ImageItem], changedURLs: Set<URL>, root: URL) -> Bool {
-        guard hasDifferentStructure(newItems) || root != rootURL else { return false }
+        let structureChanged = root != rootURL || hasDifferentStructure(newItems)
+        guard structureChanged || !changedURLs.isEmpty else { return false }
         setItems(newItems, root: root)
         return true
     }

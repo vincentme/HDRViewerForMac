@@ -139,3 +139,55 @@ final class BrowserFolderSelectionTests: XCTestCase {
         XCTAssertEqual(outline.selectedRowIndexes.count, 1, "Cmd+A 不能多选")
     }
 }
+
+/// 增量应用：文件内容变化（同路径、新 mtime）也必须替换列表项，
+/// 否则缩略图和查看器会一直命中旧缓存。
+final class BrowserApplyDiffTests: XCTestCase {
+    private let root = URL(fileURLWithPath: "/tmp/apply-diff-root")
+
+    private func item(_ displayPath: String, modified: TimeInterval) -> ImageItem {
+        ImageItem(
+            url: root.appendingPathComponent(displayPath),
+            displayPath: displayPath,
+            modificationDate: Date(timeIntervalSince1970: modified),
+            fileID: nil
+        )
+    }
+
+    private func makeController() -> BrowserViewController {
+        _ = AppKitBootstrap.application
+        let controller = BrowserViewController()
+        _ = controller.view
+        return controller
+    }
+
+    func testContentOnlyChangeReplacesItems() {
+        let controller = makeController()
+        let a = item("a.jpg", modified: 100)
+        let b = item("b.jpg", modified: 100)
+        controller.setItems([a, b], root: root)
+
+        let updated = item("a.jpg", modified: 200)
+        XCTAssertTrue(controller.applyDiff([updated, b], changedURLs: [a.url], root: root))
+        XCTAssertEqual(controller.allItems, [updated, b])
+        XCTAssertEqual(controller.allItems.first?.modificationDate, updated.modificationDate)
+    }
+
+    func testUnchangedDiffIsIgnored() {
+        let controller = makeController()
+        let a = item("a.jpg", modified: 100)
+        controller.setItems([a], root: root)
+
+        XCTAssertFalse(controller.applyDiff([a], changedURLs: [], root: root))
+    }
+
+    func testStructureChangeAppliesWithoutChangedURLs() {
+        let controller = makeController()
+        let a = item("a.jpg", modified: 100)
+        controller.setItems([a], root: root)
+
+        let added = item("b.jpg", modified: 100)
+        XCTAssertTrue(controller.applyDiff([a, added], changedURLs: [], root: root))
+        XCTAssertEqual(controller.allItems, [a, added])
+    }
+}
