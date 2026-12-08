@@ -26,8 +26,8 @@ settings:
     INFOPLIST_KEY_NSPrincipalClass: NSApplication
     INFOPLIST_KEY_CFBundleDisplayName: HDRViewer for Mac
     INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.graphics-design
-    MARKETING_VERSION: "0.2.1"
-    CURRENT_PROJECT_VERSION: "5"
+    MARKETING_VERSION: "0.2.2"
+    CURRENT_PROJECT_VERSION: "6"
 
 targets:
   HDRViewer:
