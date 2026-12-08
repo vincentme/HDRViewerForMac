@@ -103,6 +103,7 @@ final class DecodeCoordinator {
 
     func applyMemoryBudget() {
         loader.applyMemoryBudget()
+        previewProvider.applyMemoryBudget()
     }
 
     func trimMemoryCache(level: MemoryPressureLevel, keeping item: ImageItem?) {

@@ -94,10 +94,18 @@ final class FrameCache {
     /// 末尾是最近使用的帧。
     private var order: [Int] = []
     private var totalCost = 0
-    private let budget: Int
+    private var budget: Int
 
     init(budgetBytes: Int = 256 * 1024 * 1024) {
         self.budget = max(budgetBytes, 16 * 1024 * 1024)
+    }
+
+    /// 内存缓存上限变化时立即生效，超出新预算的旧帧按 LRU 淘汰。
+    func applyBudget(_ bytes: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        budget = max(bytes, 16 * 1024 * 1024)
+        evictIfNeeded()
     }
 
     var count: Int {

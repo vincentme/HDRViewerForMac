@@ -114,4 +114,46 @@ final class DecodedImageCacheTests: XCTestCase {
         XCTAssertFalse(cache.contains(key: "a"))
         XCTAssertNil(cache.immediateImage(for: "a"))
     }
+
+    func testDerivedBudgetsFollowConfiguredLimit() {
+        let mb = 1024 * 1024
+        let twoGB = 2 * 1024 * mb
+        let eightGB = 8 * 1024 * mb
+
+        // 2GB 时各项取下限，剩余全部给已解码图像。
+        XCTAssertEqual(DerivedMemoryBudget.thumbnailBytes(twoGB), 128 * mb)
+        XCTAssertEqual(DerivedMemoryBudget.previewBytes(twoGB), 64 * mb)
+        XCTAssertEqual(DerivedMemoryBudget.gainMapBytes(twoGB), 256 * mb)
+        XCTAssertEqual(DerivedMemoryBudget.frameBytes(twoGB), 128 * mb)
+        XCTAssertEqual(
+            DerivedMemoryBudget.decodedImageBytes(twoGB),
+            twoGB - (128 + 64 + 256 + 128) * mb
+        )
+
+        // 调大上限后按比例分配，总和仍然等于总预算。
+        XCTAssertEqual(DerivedMemoryBudget.thumbnailBytes(eightGB), eightGB * 5 / 100)
+        XCTAssertEqual(DerivedMemoryBudget.previewBytes(eightGB), eightGB * 2 / 100)
+        XCTAssertEqual(DerivedMemoryBudget.gainMapBytes(eightGB), eightGB * 8 / 100)
+        XCTAssertEqual(DerivedMemoryBudget.frameBytes(eightGB), eightGB * 5 / 100)
+        XCTAssertEqual(
+            DerivedMemoryBudget.decodedImageBytes(eightGB),
+            eightGB - (
+                DerivedMemoryBudget.thumbnailBytes(eightGB)
+                    + DerivedMemoryBudget.previewBytes(eightGB)
+                    + DerivedMemoryBudget.gainMapBytes(eightGB)
+                    + DerivedMemoryBudget.frameBytes(eightGB)
+            )
+        )
+
+        // 超大预算时各项封顶。
+        let huge = 64 * 1024 * mb
+        XCTAssertEqual(DerivedMemoryBudget.thumbnailBytes(huge), 512 * mb)
+        XCTAssertEqual(DerivedMemoryBudget.previewBytes(huge), 256 * mb)
+        XCTAssertEqual(DerivedMemoryBudget.gainMapBytes(huge), 1024 * mb)
+        XCTAssertEqual(DerivedMemoryBudget.frameBytes(huge), 512 * mb)
+
+        // 小预算时保留下限，缓存不会缩到没有意义。
+        XCTAssertEqual(DerivedMemoryBudget.thumbnailBytes(256 * mb), 128 * mb)
+        XCTAssertEqual(DerivedMemoryBudget.previewBytes(256 * mb), 64 * mb)
+    }
 }

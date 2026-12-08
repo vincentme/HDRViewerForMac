@@ -64,7 +64,13 @@ final class SDRToHDRController {
         // gain map 很小（2048×1280 Float16 约 5MB），但用户前后翻图时需要
         // 保留足够多的结果；不能按图片解码缓存的容量来配置。
         cache.countLimit = 32
-        cache.totalCostLimit = 512 * 1024 * 1024
+        cache.totalCostLimit = DerivedMemoryBudget.gainMapBytes()
+    }
+
+    /// 内存缓存上限变化时立即生效。
+    func applyMemoryBudget() {
+        cache.totalCostLimit = DerivedMemoryBudget.gainMapBytes()
+        cache.removeAllObjects()
     }
 
     var isAvailable: Bool { inference.isAvailable }

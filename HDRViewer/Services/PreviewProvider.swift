@@ -9,7 +9,13 @@ final class PreviewProvider {
 
     init() {
         cache.countLimit = 24
-        cache.totalCostLimit = 96 * 1024 * 1024
+        cache.totalCostLimit = DerivedMemoryBudget.previewBytes()
+    }
+
+    /// 内存缓存上限变化时立即生效。
+    func applyMemoryBudget() {
+        cache.totalCostLimit = DerivedMemoryBudget.previewBytes()
+        cache.removeAllObjects()
     }
 
     /// 只在主线程调用；完成回调也在主线程。

@@ -18,6 +18,11 @@ enum MemoryCachePreferences {
         storedValue > 0 ? storedValue : recommendedBytes
     }
 
+    /// 已解码图像缓存可用的部分：总预算减去缩略图/预览/gain map/帧缓存。
+    static var decodedImageBytes: Int {
+        DerivedMemoryBudget.decodedImageBytes(configuredBytes)
+    }
+
     static func set(_ bytes: Int) {
         if bytes > 0 {
             UserDefaults.standard.set(bytes, forKey: key)
@@ -44,6 +49,49 @@ struct MemoryCacheBudget {
         largeLimit = total - smallLimit
         maxLargeItemCost = min(2 * 1024 * 1024 * 1024, max(768 * 1024 * 1024, total / 8))
         maxLargeEntries = max(3, min(32, largeLimit / (256 * 1024 * 1024)))
+    }
+}
+
+/// 从总预算中按比例分配其它内存缓存；剩余部分留给已解码图像缓存，
+/// 保证各缓存上限之和与设置值一致，而不是在设置值之外额外叠加。
+enum DerivedMemoryBudget {
+    private static let mb = 1024 * 1024
+
+    static func thumbnailBytes(
+        _ total: Int = MemoryCachePreferences.configuredBytes
+    ) -> Int {
+        clamped(total * 5 / 100, lower: 128 * mb, upper: 512 * mb)
+    }
+
+    static func previewBytes(
+        _ total: Int = MemoryCachePreferences.configuredBytes
+    ) -> Int {
+        clamped(total * 2 / 100, lower: 64 * mb, upper: 256 * mb)
+    }
+
+    static func gainMapBytes(
+        _ total: Int = MemoryCachePreferences.configuredBytes
+    ) -> Int {
+        clamped(total * 8 / 100, lower: 256 * mb, upper: 1024 * mb)
+    }
+
+    static func frameBytes(
+        _ total: Int = MemoryCachePreferences.configuredBytes
+    ) -> Int {
+        clamped(total * 5 / 100, lower: 128 * mb, upper: 512 * mb)
+    }
+
+    /// 已解码图像缓存使用剩余预算，至少保留 1GB。
+    static func decodedImageBytes(
+        _ total: Int = MemoryCachePreferences.configuredBytes
+    ) -> Int {
+        let others = thumbnailBytes(total) + previewBytes(total)
+            + gainMapBytes(total) + frameBytes(total)
+        return max(total - others, 1024 * mb)
+    }
+
+    private static func clamped(_ value: Int, lower: Int, upper: Int) -> Int {
+        min(max(value, lower), upper)
     }
 }
 
@@ -82,7 +130,7 @@ final class DecodedImageCache {
     private var largeEntries: [LargeEntry] = []
     private var currentLargeKey: String?
 
-    init(totalBytes: Int = MemoryCachePreferences.configuredBytes) {
+    init(totalBytes: Int = MemoryCachePreferences.decodedImageBytes) {
         applyBudget(totalBytes: totalBytes)
     }
 
@@ -95,7 +143,7 @@ final class DecodedImageCache {
 
         cache.totalCostLimit = smallCacheLimit
         removeAll()
-        NSLog("[HDRViewer] memory cache total=\(MemoryCachePreferences.formatted(budget.smallLimit + budget.largeLimit)) small=\(MemoryCachePreferences.formatted(budget.smallLimit)) large=\(MemoryCachePreferences.formatted(budget.largeLimit))")
+        NSLog("[HDRViewer] decoded image cache total=\(MemoryCachePreferences.formatted(budget.smallLimit + budget.largeLimit)) small=\(MemoryCachePreferences.formatted(budget.smallLimit)) large=\(MemoryCachePreferences.formatted(budget.largeLimit))")
     }
 
     func removeAll() {

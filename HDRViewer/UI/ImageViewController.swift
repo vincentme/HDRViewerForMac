@@ -134,7 +134,7 @@ final class ImageViewController: NSViewController {
     // 动画/多帧
     private var player: AnimationPlayer?
     private var frameProvider: FrameProvider?
-    private let frameCache = FrameCache()
+    private let frameCache = FrameCache(budgetBytes: DerivedMemoryBudget.frameBytes())
     /// 单帧解码串行队列：`FrameProvider` 不保证线程安全，同时避免阻塞主线程。
     private let frameQueue = DispatchQueue(label: "com.yunlu.HDRViewer.frames", qos: .userInitiated)
     /// 递增令牌，用来丢弃已经过期的帧解码结果。
@@ -801,6 +801,11 @@ final class ImageViewController: NSViewController {
         scheduleCurrentHistogram()
         notifyStats()
         metalView.setNeedsDisplay(metalView.bounds)
+    }
+
+    /// 内存缓存上限变化时同步动画帧缓存预算。
+    func applyMemoryBudget() {
+        frameCache.applyBudget(DerivedMemoryBudget.frameBytes())
     }
 
     /// SDR→HDR 推理期间在图像上方显示不确定进度提示。

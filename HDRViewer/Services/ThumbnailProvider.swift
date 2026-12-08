@@ -30,7 +30,14 @@ final class ThumbnailProvider {
 
     init() {
         cache.countLimit = 600
-        cache.totalCostLimit = 256 * 1024 * 1024
+        cache.totalCostLimit = DerivedMemoryBudget.thumbnailBytes()
+    }
+
+    /// 内存缓存上限变化时立即生效；缩略图可按需重建，先整体释放。
+    func applyMemoryBudget() {
+        dispatchPrecondition(condition: .onQueue(.main))
+        cache.totalCostLimit = DerivedMemoryBudget.thumbnailBytes()
+        cache.removeAllObjects()
     }
 
     /// 任意线程可调用；内部会切回主线程维护请求表。

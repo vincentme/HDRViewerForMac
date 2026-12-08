@@ -1045,10 +1045,13 @@ final class MainViewController: NSViewController {
         )
     }
 
-    /// 菜单入口：调整已解码图像的内存缓存上限。
+    /// 菜单入口：调整所有内存缓存的上限（查看器解码、缩略图、预览、gain map、动画帧）。
     func setMemoryCacheLimit(bytes: Int) {
         MemoryCachePreferences.set(bytes)
         decode.applyMemoryBudget()
+        thumbnailProvider.applyMemoryBudget()
+        sdrToHDR.applyMemoryBudget()
+        imageViewController.applyMemoryBudget()
 
         let effective = MemoryCachePreferences.configuredBytes
         let text = bytes == 0

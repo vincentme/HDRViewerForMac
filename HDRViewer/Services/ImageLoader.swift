@@ -44,7 +44,7 @@ final class ImageLoader {
     /// 应用设置里的内存上限；改设置后立即生效并裁掉多余缓存。
     func applyMemoryBudget() {
         assertMainThread()
-        cache.applyBudget(totalBytes: MemoryCachePreferences.configuredBytes)
+        cache.applyBudget(totalBytes: MemoryCachePreferences.decodedImageBytes)
     }
 
     // MARK: - 同步命中
