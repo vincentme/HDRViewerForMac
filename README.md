@@ -37,7 +37,7 @@
 ### 浏览与幻灯片
 
 - 递归目录树、单张预览、悬浮胶片条与右侧 inspector 同步选中。
-- 网格支持平铺 / 年 / 月分组、逐组折叠、触控板捏合切换颗粒、文件名即时筛选、五种排序与正反序。
+- 网格支持平铺 / 年 / 月分组、逐组折叠、触控板捏合切换颗粒、文件名即时筛选、五种排序与正反序、多选与批量删除。
 - 每个目录记住上次查看的图片，跨会话有效；文件改名后按文件身份跟随。
 - **幻灯片**：顺序 / 随机、含子文件夹、自定义间隔与过渡，可开沉浸模式（全屏 + 禅模式）；`P` 按上次设置直接开始 / 继续 / 停止；播放条 3 秒无操作自动隐藏；下一张或 AI HDR 未就绪时自动短暂等待，不会硬切闪烁。
 - 动画播放、目录搜索、Finder 扩展右键打开、拖拽打开；中英文与深浅色跟随系统，`F` 进入禅模式。
@@ -168,7 +168,7 @@ open HDRViewer.xcodeproj
 # Debug 构建
 xcodebuild -project HDRViewer.xcodeproj -scheme HDRViewer -configuration Debug build
 
-# 测试（151 个）
+# 测试（191 个）
 xcodebuild test -project HDRViewer.xcodeproj -scheme HDRViewer -derivedDataPath build
 
 # Release 包
@@ -195,7 +195,7 @@ python3 scripts/gmnet_export.py \
 - 长边超过 8192 的 JXL 默认整数倍代理解码；ImageIO 单帧超过 16MP 时先出 4096 代理，适应窗口可能略软。
 - Ultra HDR JPEG、RAW、动画没有两阶段代理，仍由各自解码器全尺寸输出。
 - SDR→HDR 只支持 SDR 静态图；保存暂不写 ISO 21496-1 / AVIF / Ultra HDR gain map 容器。
-- 解码与 gain map 缓存只在内存，重启后重算；网格只支持单选与文件名筛选，不支持多选。
+- 解码与 gain map 缓存只在内存，重启后重算；网格支持多选（⌘/⇧ 点击、⌘A）与批量删除，并支持文件名筛选。
 - EXIF 仅 ImageIO 路径可读，JXL / RAW / Ultra HDR 暂无拍摄参数。
 
 ## 文档

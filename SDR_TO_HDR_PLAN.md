@@ -13,7 +13,7 @@
 - strength 11 档（0–100%，10% 一档，默认 50%）；slider 只更新 shader uniform、headroom 和直方图，不重新推理。
 - gain map 在 Metal 中按 `2^(gain · Qmax · strength)` 与线性 SDR 相乘；strength=0 严格回到 SDR。
 - 全局开关开启后，已解码/预取的邻图在低优先级队列后台生成 gain map；只写缓存，不切换画面。
-- gain map 缓存 32 张 / 512MB；关闭开关不清缓存，严重内存压力或手动「清理 SDR→HDR 缓存」时释放。
+- gain map 缓存 32 张，容量为内存总预算的 8%（256MB–1GB）；关闭开关不清缓存，严重内存压力或手动「清理 SDR→HDR 缓存」时释放。
 - HUD 调试区显示当前推理耗时、缓存命中、强度与状态。
 - 保存：HDR PNG（16-bit BT.2020 PQ）、SDR PNG、SDR JPEG；导出包含当前 gain map、strength 与六项调整。
 
@@ -50,7 +50,7 @@
 | 全局映射 | `L_hdr = L_sdr · 2^(gain · Qmax · strength)` |
 | 强度 | 11 档，默认 50%；0 严格回退 SDR，1 约 5× SDR 白 |
 | 默认状态 | 全局开关默认关闭，跨启动保持 |
-| 缓存 | 内存 NSCache 32 张 / 512MB；不落盘 |
+| 缓存 | 内存 NSCache 32 张，容量为总预算的 8%（256MB–1GB）；不落盘 |
 | 保存 | HDR PQ PNG / SDR PNG / JPEG；不写 gain map 容器 |
 
 ---
@@ -152,7 +152,7 @@ contentHeadroom = exp2(Qmax * strength)
 ### 4.4 缓存与取消
 
 - 缓存键：`fileID/路径 + mtime + modelVersion + Qmax + 输入代理尺寸`；strength 不进入 key。
-- gain map 缓存 32 张 / 512MB；当前图不会被预取淘汰。
+- gain map 缓存 32 张，容量为总预算的 8%（256MB–1GB）；当前图不会被预取淘汰。
 - 缓存只在内存；重启后重算。不做全尺寸 HDR 纹理缓存。
 - 关闭 SDR→HDR 不丢缓存；严重内存压力或手动清理才释放。
 - 预取可被「设置 → 缓存与预取」关闭；内存警告时取消在途任务。

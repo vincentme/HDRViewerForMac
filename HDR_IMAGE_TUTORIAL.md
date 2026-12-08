@@ -738,7 +738,7 @@ RAW 扩展名 ─────→ RawImageDecoder（CIRAWFilter），失败回退
 `DecodeCoordinator` 决定“用户实际怎么等图”：
 
 - 连按方向键时只解码最后选中的一张（80ms 去抖），150ms 后才显示加载态，避免小图切换时闪一下；
-- JXL 较慢，先给 1600px 的 Quick Look 预览；预读移动方向 3 张 + 反方向 1 张，最多 2 路并发；
+- JXL/RAW 较慢，先给 1600px 的 Quick Look 预览；预读移动方向 3 张 + 反方向 1 张，最多 2 路并发；
 - 请求与预取共享在途去重，切换目录/清空时用 generation 取消旧任务。
 
 所以快速翻图不会同时解码整个目录，大图/慢格式偶尔会先看到预览。
@@ -776,7 +776,7 @@ JXL 长边超过 8192 时按整数倍代理解码，避免 77MP 全尺寸缓冲�
 
 ### 9.6 缩略图与直方图
 
-- `ThumbnailProvider`：ImageIO/Quick Look，SDR，NSCache 256MB + 磁盘缓存，4 路并发，同 key 合并，网格与胶片条共用；
+- `ThumbnailProvider`：ImageIO/Quick Look，SDR，固定 2x 生成，NSCache 容量为内存总预算的 5%（128–512MB）+ 磁盘缓存，4 路并发，同 key 合并，网格与胶片条共用；
 - 直方图在 192px 小图上异步计算，256 bins，线性 BT.2020，单位 EV（相对 SDR 白）；
 - 范围 `-8 … max(4, log2(contentHeadroom)+0.5)`，标出 1× 与内容 headroom。
 

@@ -37,7 +37,7 @@ Every image enters a linear BT.2020 (`extendedLinearITUR_2020`) floating-point w
 ### Browsing and slideshow
 
 - A recursive directory tree, single-image preview, floating filmstrip and right-hand inspector stay in sync.
-- The grid offers flat / year / month grouping, per-group collapse, trackpad pinch to change granularity, live filename filtering, five sort keys and both directions.
+- The grid offers flat / year / month grouping, per-group collapse, trackpad pinch to change granularity, live filename filtering, five sort keys, both directions, and multi-select with batch deletion.
 - Each folder remembers its last viewed image across sessions; renames are followed by file identity.
 - **Slideshow**: order / shuffle, include subfolders, custom interval and transition, optional immersive mode (full screen + Zen). `P` starts / resumes / stops with the saved settings; the playback bar auto-hides after 3 seconds; when the next image or its AI HDR data is not ready, the switch waits briefly instead of flashing.
 - Animation playback, folder search, Finder extension context menu, drag-and-drop opening; Chinese/English and light/dark appearance follow the system, `F` enters Zen mode.
@@ -168,7 +168,7 @@ The first run of `build-deps.sh` clones vcpkg and builds the dependencies from s
 # Debug build
 xcodebuild -project HDRViewer.xcodeproj -scheme HDRViewer -configuration Debug build
 
-# Tests (151)
+# Tests (191)
 xcodebuild test -project HDRViewer.xcodeproj -scheme HDRViewer -derivedDataPath build
 
 # Release package
@@ -195,7 +195,7 @@ Test media is generated at runtime; the repository contains 24 baseline fixtures
 - JXL with a long edge above 8192 defaults to integer-scaled proxy decoding; ImageIO images larger than 16 MP start with a 4096 proxy, so Fit to Window may look slightly soft.
 - Ultra HDR JPEG, RAW and animations do not have two-stage proxies; 8K images are still decoded at full size by their respective decoders.
 - SDR→HDR supports SDR still images only; saves do not yet write ISO 21496-1 / AVIF / Ultra HDR gain-map containers.
-- Decoded-image and gain-map caches are memory-only and rebuilt after relaunch; the grid supports single selection and filename filtering, not multi-select.
+- Decoded-image and gain-map caches are memory-only and rebuilt after relaunch; the grid supports multi-select (⌘/⇧-click, ⌘A) with batch deletion, plus filename filtering.
 - EXIF is only available through the ImageIO path, so JXL / RAW / Ultra HDR currently lack capture metadata.
 
 ## Documentation

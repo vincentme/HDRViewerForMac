@@ -30,12 +30,12 @@
 
 - 浏览：单张 EDR 预览、网格、递归目录树、FSEvents 增量、胶片条、动画、HUD、直方图、EXIF。
 - Finder：内置 Finder Sync 扩展，支持从 Finder 文件夹/空白处右键打开目录；主窗口支持拖入文件夹或图片文件。
-- 网格：平铺/年/月分组、组折叠、文件名/拍摄/创建/修改日期/大小排序、正反序、捏合缩放、文件名筛选与 `Cmd+F`、每张图调整参数持久化；分组日期持久化到 `photo-dates.json`，切目录优先同步命中；同会话最近目录的扫描结果和分组结果按目录缓存复用。
+- 网格：平铺/年/月分组、组折叠、文件名/拍摄/创建/修改日期/大小排序、正反序、捏合缩放、文件名筛选与 `Cmd+F`、多选与批量移到废纸篓、每张图调整参数持久化；分组日期持久化到 `photo-dates.json`，切目录优先同步命中；同会话最近目录的扫描结果和分组结果按目录缓存复用；同目录刷新保留筛选词。
 - 编辑：曝光/对比度/高光/阴影/白点/黑点；HDR/PQ PNG 与 SDR PNG/JPEG 导出；支持另存为/另存为后删除原图（二次确认）；右键可复制当前图像或文件 URL；解码失败可重试。
 - 目录记忆：每个目录最后查看的图片跨会话保存（`folder-memory.json`），按文件 ID 跟随改名。
 - SDR→HDR：Core ML GMNet、gain map、11 档强度、邻图预取、HUD 耗时；gain map 只做内存缓存；原生 HDR 图（内容 headroom > 1.01）隐藏强度控件。
 - 稳定性：系统内存压力下裁剪非当前图解码缓存；CI workflow 已加入仓库。
-- 测试：151 个（1 个真实 RAW 跳过），24 个 baseline fixtures。
+- 测试：191 个（1 个真实 RAW 跳过），24 个 baseline fixtures。
 - 当前主要缺口集中在 CI 实跑验证、性能门槛、gain map 容器导出、UltraHDR/RAW 两阶段代理、参考白/绝对亮度模式；详见 15.8。
 
 ---
@@ -236,7 +236,7 @@
 | 工具栏 | 系统统一工具栏 | 侧栏开关、打开 / 最近 / 刷新、居中标题、状态计数、检查器开关 |
 | 目录树 | 220–360pt，默认 220pt，全高 | 只留目录；`NSTableView.style = .sourceList`，内嵌圆角选中；底部显示根路径 |
 | 预览 | 自适应 | 从工具栏下方开始；缩放 / 平移保持不变 |
-| 网格 | 覆盖预览画布 | 当前目录的直接图片，默认平铺并按文件名升序；支持文件名/拍摄/创建/修改日期/文件大小排序与正反序；可切换年/月分组（EXIF → 文件修改时间 → 创建时间），组头可折叠、捏合可切换颗粒；列数随内容宽度与颗粒自适应，单选 + 文件名，底部为悬浮胶片条留白；隐藏 Metal 预览层，避免暗色下残留层盖住网格 |
+| 网格 | 覆盖预览画布 | 当前目录的直接图片，默认平铺并按文件名升序；支持文件名/拍摄/创建/修改日期/文件大小排序与正反序；可切换年/月分组（EXIF → 文件修改时间 → 创建时间），组头可折叠、捏合可切换颗粒；列数随内容宽度与颗粒自适应，支持多选（⌘/⇧ 点击、⌘A）与批量删除，底部为悬浮胶片条留白；隐藏 Metal 预览层，避免暗色下残留层盖住网格 |
 | 胶片条 | 默认 112pt；折叠 28pt；悬浮在预览底部（左右/底部 16pt） | 当前目录的直接图片，横向缩略图；玻璃背景 + 阴影；选中项与预览同步；没有直接图片时整条隐藏 |
 | 信息 inspector | 260–360pt，全高 | 名称、尺寸、位深、帧、色彩空间、方向、代理；headroom 由顶部仪表展示；有 EXIF 时追加「拍摄」分组；支持复制全部与逐行右键复制 |
 
@@ -1227,12 +1227,12 @@ struct BrowserState {
 
 当前实现（`ImageLoader`）：
 
-- **已解码缓存**：总预算可在「设置 → 内存缓存上限」调整，默认「自动」= 物理内存的 1/4（限制在 2–8GB），也可固定 2/4/8/16GB。预算约 1/4 分给 `NSCache`（上限 1GB），其余分给大图 LRU 槽位；单张 ≤256MB 进 `NSCache`，更大的进大图槽位，单张上限随预算为 768MB–2GB，当前显示的图不会被淘汰。改设置立即生效并裁掉超出部分。
+- **已解码缓存**：总预算可在「设置 → 内存缓存上限」调整，默认「自动」= 物理内存的 1/4（限制在 2–8GB），也可固定 2/4/8/16GB。总预算先按比例分给缩略图（5%，128–512MB）、预览（2%，64–256MB）、gain map（8%，256MB–1GB）和动画帧（5%，128–512MB），剩余部分给已解码图像缓存（至少 1GB）。已解码部分约 1/4 分给 `NSCache`（上限 1GB），其余分给大图 LRU 槽位；单张 ≤256MB 进 `NSCache`，更大的进大图槽位，单张上限随预算为 768MB–2GB，当前显示的图不会被淘汰。改设置立即生效并裁掉超出部分。
 - **预取**：用户开始加载当前图时就预读移动方向上的 3 张，再带 1 张反方向，不再等 250ms；预取队列并发，最多 2 张同时解码，用户解码单独占一个槽位。窗口变化时取消已经跳过太远的预取。
 - **JXL 解码**：每个解码器配置 4 个 worker 线程（libjxl 默认单线程），77MP 从约 1.9 秒降到约 1.2 秒；快速浏览主要靠预取覆盖。
 - **同步命中**：命中内存缓存或大图槽位时直接出图，不显示加载态；同一张图正在预取时被用户选中，直接接管在途解码，不再重新排队。
 - **取消**：JXL 分块喂输入，取消能在约 100ms 内退出 `ProcessImage` 循环；用户解码队列串行，配合 80ms 防抖，连按方向键只解最后一张。
-- **预览**：JXL 切换时先显示 Quick Look 预览（1600px），全分辨率解码完成后再替换；小图 150ms 内解完则不闪加载提示。
+- **预览**：JXL/RAW 切换时立即请求 Quick Look 预览（1600px），全分辨率解码完成后再替换；超过 150ms 仍未解完时清掉上一张残留画面并显示解码提示，小图 150ms 内解完则不闪加载提示。
 
 ### 9.3 浏览与扫描
 
@@ -1242,7 +1242,7 @@ struct BrowserState {
 
 - `FolderScanner` 在串行后台队列用 `FileManager.enumerator` + `URLResourceKey` 预取枚举，跳过隐藏文件、系统包与符号链接，结果按相对路径自然排序。
 - `ScanResult` 带内容指纹：逐项 `displayPath`、修改时间、文件大小、`fileID` 做 FNV-1a 哈希后异或，再混入条目数。指纹与顺序无关，避免排序比较器相等时误判；一致时 `MainViewController` 跳过目录树、网格与胶片条的整屏重建。
-- `ScanIndexStore` 把每个根目录的结果持久化到 `Application Support/HDRViewer/ScanIndex`（binary plist，带版本号）。打开目录先按索引构建列表，随后仍跑一次全量扫描校正；索引损坏、版本不符或根路径不匹配时安全回退。单份索引上限 20 万文件 / 5 万目录，最多保留 8 份、按写入时间淘汰。
+- `ScanIndexStore` 把每个根目录的结果持久化到 `Application Support/HDRViewer/ScanIndex`（binary plist，带版本号）。打开目录时在后台队列读取索引构建列表，不阻塞首帧，随后仍跑一次全量扫描校正；扫描已完成时不再应用旧快照。增量更新后同步写回索引；权限撤销、根目录消失或空结果扫描时清理索引，不覆盖有效数据。索引损坏、版本不符或根路径不匹配时安全回退。单份索引上限 20 万文件 / 5 万目录，最多保留 8 份、按写入时间淘汰；「设置 → 缓存与预取 → 清理扫描索引…」可查看占用并清空。
 - 根路径统一走 `canonicalPathKey`（`/tmp`、`/var` 这类系统链接也会展开），保证扫描结果、FSEvents 事件与索引里的路径可比。
 
 **目录树**
@@ -1255,10 +1255,12 @@ struct BrowserState {
 
 - 目录事件先比较 `fileID` 与 mtime：两者都没变说明子项没有增删改名，直接跳过整棵子树；目录改名仍按 `fileID` 迁移路径前缀，不重新枚举。
 - `FolderItemMerger` 改为线性过滤 + 归并插入（$O(n + k \log k)$），不再每批事件都做全量 ICU 排序；只有目录改名（需要重写路径前缀）才回退到全量重排。
+- 同路径文件内容变化（mtime/大小）通过 `changedURLs` 替换对应列表项，新 `cacheKey` 会让缩略图与查看器缓存失效；删除操作直接构造增量 `FolderDiff`，不再触发全量重扫。
 
 **网格与胶片条**
 
 - 排序只做一次：`GridSorting.sorted` 的结果同时用于分组和发布给胶片条/前后导航；分组直接把已排序数组顺序分桶，不再对每个分组重复排序。
+- 大目录（超过 400 张）的排序与分组在后台队列执行，用令牌丢弃过期结果；折叠/展开直接复用分组缓存，小目录保持同步应用，避免异步闪烁。
 - 筛选输入 150ms 去抖，结果按「筛选词 + 列表版本」记忆化；分组缓存用单调递增版本号校验，替代原先对图片数组和日期表的深比较。
 - `setSections` 先比较 section 指纹（标题、数量、折叠态、每张图的 cacheKey 与路径），一致就跳过 `reloadData`；胶片条隐藏或折叠时只标记 dirty，重新可见后再配置。
 - `reloadItems` / `reloadData` 会清掉 collection view 的选中，两处 reload 后都按扁平索引恢复，避免下一次方向键从「无选中」跳回第一张。
@@ -1266,9 +1268,9 @@ struct BrowserState {
 
 **缩略图与预取**
 
-- 缩略图 key 由内容身份（`fileID` + 修改时间，拿不到时退回路径）、像素尺寸与屏幕 scale 组成，改名/移动后仍能命中；`ThumbnailProvider` 按「身份 + 尺寸 + scale」记忆化 key，避免每个 cell 重新做哈希。
-- 内存 `NSCache` 上限 600 张 / 256MB；磁盘上限 512MB、裁剪到 256MB、60 天过期。写入按累计字节判断是否需要裁剪，不再每 64 次写入扫一遍缓存目录。
-- 档位只有两档：胶片条与窗口底图用 160px（底图先高斯模糊再铺满，分辨率需求低），网格用 400px。换目录只取消在途请求、保留内存缓存；系统内存压力时才裁内存缓存。
+- 缩略图固定按 2x 渲染，key 由内容身份（`fileID` + 修改时间，拿不到时退回路径）与目标尺寸组成，不再随屏幕 scale 变化，切换显示器不会重复生成；改名/移动后仍能命中。`ThumbnailProvider` 按同一组字段记忆化 key，避免每个 cell 重新做哈希。
+- 内存 `NSCache` 上限 600 张，容量为内存总预算的 5%（128–512MB）；磁盘上限 512MB、裁剪到 256MB、60 天过期，文件名带 `v3-` 前缀，旧前缀启动时清理。写入按累计字节判断是否需要裁剪，同 key 重写只补差量；生成失败的 key 在 5 分钟内不再重试。
+- 档位只有两档：胶片条与窗口底图请求 160pt（实际生成 320px），网格请求 400pt（实际生成 800px）。换目录只取消在途请求、保留内存缓存；系统内存压力时才裁内存缓存。
 - `ImageLoader` 按 `ImageItem.cacheKey` 记忆化头部探测（宽高、帧数、JXL/RAW 标记），代理判定与解码字节估算共用同一份结果，预取不再对同一文件重复打开。
 
 **暂不实施**
@@ -1611,7 +1613,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | EDR 输出 | 完成 | `CAMetalLayer`、`extendedLinearITUR_2020`、`rgba16Float` |
 | Tone mapping | 完成 | 亮度域 shoulder；SDR 内容直接输出；HDR 内容按显示 headroom 压缩 |
 | 缩略图 | 完成 | 异步生成 + `NSCache`；JXL 走系统 Quick Look，其他走 ImageIO；带 EXIF 方向 |
-| 缩略图缓存 | 完成 | 内存 `NSCache` 上限 600 张 / 256MB（按像素字节计 cost）；磁盘缓存 key 为 `文件 ID + mtime + 尺寸`（拿不到 ID 时退回路径），文件名带 `v2-` 前缀，旧 key 条目启动时清理；上限 512MB，超过后裁到 256MB，60 天过期；菜单「设置 → 缓存与预取 → 清理缩略图缓存…」可手动清空 |
+| 缩略图缓存 | 完成 | 内存 `NSCache` 上限 600 张，容量为内存总预算的 5%（128–512MB，按像素字节计 cost）；磁盘缓存 key 为 `文件 ID + mtime + 尺寸`（拿不到 ID 时退回路径），固定按 2x 生成，文件名带 `v3-` 前缀，旧前缀条目启动时清理；上限 512MB，超过后裁到 256MB，60 天过期；失败 key 5 分钟内不再重试；菜单「设置 → 缓存与预取 → 清理缩略图缓存…」可手动清空 |
 | 文件夹监听 | 完成 | FSEvents 递归监听当前根目录，0.3 秒去抖，按事件路径增量更新列表；目录改名用文件 ID 配对后按前缀迁移，不重新枚举；只在当前图像内容变化时重新解码 |
 | 空状态 | 完成 | 未打开文件夹、扫描中、无匹配图像三种提示 |
 | 最近文件夹 | 完成 | `UserDefaults` 持久化，顶部“最近”下拉 |
@@ -1619,7 +1621,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 缩放/平移 | 完成 | 鼠标滚轮/触控板/拖拽；已放大时双击回适应并复位平移，未放大时双击在适应 ↔ 1:1 间切换 |
 | 增益图自融合 | 完成 | 解析 ISO 21496-1 / `HDRToneMap` 元数据，用 Core Image 内核在 GPU 上融合 `HDR = max(0, (SDR + baseOffset) * recovery - alternateOffset)`；失败回退 ImageIO |
 | 调试面板 | 完成 | 「调试」菜单 / `Cmd+D`：gain map 来源、base/alt headroom、增益范围、gamma、offset；「Gain map 自融合」可切换实现 |
-| 浏览性能 | 完成 | 可配置内存缓存预算（默认自动）、小图 `NSCache` + 大图 LRU 槽位、方向感知 3 张预读（最多 2 路并发）、在途预取接管、可取消解码、JXL 切换先出预览、命中时零加载态 |
+| 浏览性能 | 完成 | 可配置内存缓存总预算（默认自动）并按比例分给解码、缩略图、预览、gain map 与帧缓存；小图 `NSCache` + 大图 LRU 槽位、方向感知 3 张预读（最多 2 路并发）、在途预取接管、可取消解码、JXL/RAW 切换先出 Quick Look 预览、命中时零加载态 |
 | 纹理上传异步化 | 完成 | `ImageRenderer.setImage` 不再在主线程序列化 `CIContext.render` + `waitUntilCompleted`：纹理创建与渲染移到串行上传队列，主线程只提交请求；上传 / 绘制使用不同 `MTLCommandQueue`，旧帧重绘不被上传阻塞；可取消 token 只允许最新一次上传落地，成功后回主线程原子替换 texture / imageSize / headroom 并触发重绘；新增 `ImageRendererUploadTests` |
 | HUD | 完成 | 内容/显示 headroom、色彩空间（色域 · 传递函数）、源位深/解码位深等 |
 | 解码管线 | 完成 | 从 `ImageLoader` 抽出 `DecodePipeline`：URL → `CIImage` + 元数据的纯解码入口，不依赖缓存、队列与 UI；`ImageLoader` 只保留缓存、预取与调度 |
@@ -1627,7 +1629,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | OpenEXR / Radiance / JP2 | 完成 | 三者都走 ImageIO：EXR 保持 32-bit float 与 `extendedLinearSRGB`，Radiance 解为 16-bit half float 线性，JP2 走 `public.jpeg-2000`；扩展名由 ImageIO 的 UTI 自动进入白名单，无需手工维护 |
 | float 容器 headroom | 完成 | EXR / Radiance / float TIFF 的 `CGImageGetContentHeadroom` 恒为 0，新增 `HeadroomEstimator` 用 `CIAreaMaximum` 统计峰值，headroom 从 1.0 修正为实际峰值（实测 EXR 7.66、Radiance 4.24） |
 | 查看菜单与显示模式 | 完成 | 可见性（信息面板/胶片条/调试信息）、视图模式（网格/单张）、缩放适配（适应/1:1/填充）、背景样式（深/浅/跟随系统）、缩略图尺寸（小/中/大），偏好持久化 |
-| 网格视图 | 完成 | `GridViewController` 覆盖预览画布，显示当前目录的直接图片；默认平铺，支持文件名/拍摄/创建/修改日期/文件大小排序与正反序；年/月分组、组折叠和捏合切换颗粒可选，分组日期按 EXIF → 修改 → 创建回退；分组默认关闭以避免打开网格时读取全目录 EXIF，开启后日期解析限制 4 路并发并随目录切换取消；单选、进入网格时自动滚到当前图、方向键按列导航并自动滚动跟随（底部让开悬浮胶片条）、Return 在网格/单张间循环（`⌥Return` 保留目录展开/折叠）、双击进入单张、Esc 返回；胶片条与 inspector 同步；`G`/`E`、工具栏单按钮和「查看 → 视图模式」切换，`ViewPreferences.viewMode` 持久化；网格与胶片条共享 `ThumbnailProvider`（同 key 合并请求、4 路并发上限）；暗色/空目录用 `--grid-snapshot` 验收 |
+| 网格视图 | 完成 | `GridViewController` 覆盖预览画布，显示当前目录的直接图片；默认平铺，支持文件名/拍摄/创建/修改日期/文件大小排序与正反序；年/月分组、组折叠和捏合切换颗粒可选，分组日期按 EXIF → 修改 → 创建回退；分组默认关闭以避免打开网格时读取全目录 EXIF，开启后日期解析限制 4 路并发并随目录切换取消；支持多选（⌘/⇧ 点击、⌘A）与批量删除、进入网格时只在选中项变化后滚动、方向键按列导航并自动滚动跟随（底部让开悬浮胶片条）、Return 在网格/单张间循环（`⌥Return` 保留目录展开/折叠）、双击进入单张、Esc 返回；胶片条与 inspector 同步；`G`/`E`、工具栏单按钮和「查看 → 视图模式」切换，`ViewPreferences.viewMode` 持久化；网格与胶片条共享 `ThumbnailProvider`（同 key 合并请求、4 路并发上限）；暗色/空目录用 `--grid-snapshot` 验收 |
 | 解码 / 帧缓存稳定性 | 完成 | `FrameCache` 所有公开入口加锁，修复主线程展示与 `frameQueue` 解码的并发读写；`ImageLoader.cancelAllRequests()` 在清空预览 / 空目录时取消用户与预取任务并作废在途回调；`MainViewController` 用当前图像身份丢弃过期解码 / 预览结果；新增 LRU、超预算与并发访问测试，Thread Sanitizer 通过 |
 | 浏览层复用 | 完成 | `ImageIdentity` 统一文件身份、`isSameFile`/`hasSameContent` 与缓存 key，供解码、预览、缩略图、FolderMemory 和浏览器共用；`DecodeCoordinator` 接管加载去抖、预览、预取与取消，`MainViewController` 只做视图同步；Filmstrip/Grid 共用 `ThumbnailBrowserViewController`、缩略图 cell、选择 / index / 滚动钩子，`selectInBrowsers` 统一双视图选中；`FolderItemMerger` 以纯函数合并 FSEvents diff（改名前缀迁移、删除前缀、自然排序） |
 | 解码缓存拆分 | 完成 | `MemoryCachePreferences` / `MemoryCacheBudget` 与 `DecodedImageCache` 从 `ImageLoader` 移出；小图 `NSCache` + 大图 LRU/pin 独立测试，覆盖超预算跳过、LRU、pin、小图升级大图和预算切换 |
@@ -1644,7 +1646,7 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 | 大图内存 | 完成 | JXL 超过 8192 长边时改用 `JxlDecoderSetImageOutCallback` 按整数倍格点降采样，不再分配全尺寸输出缓冲；静态 ImageIO 大图（>16MP）先出 ≤4096 代理，1:1 再按设置上限解全尺寸；菜单「设置 → 解码」控制全尺寸上限。3 张 75MP JXL 实测进程占用 2697MB → 1151MB；101MP JPEG 代理约 215MB，全尺寸约 333MB |
 | HDR 显示验证矩阵 | 完成 | 把 tone mapping 抽成 `ToneMapPipeline`（实时渲染与测试共用同一 shader），用离线 Metal 渲染覆盖「内容 headroom × 显示 headroom」矩阵：SDR/HDR 直通、4× 压到 1×/2×/4×、16× 渐近上限、保色相、单调性；实机项（SDR 屏、HDR 屏、换屏）列入 5.5 的人工清单 |
 | 多帧 / 动画 | 完成 | ImageIO 容器（HEICS、动画 AVIF/WebP、GIF、APNG、多页 TIFF）按需逐帧解码；JXL 动画由 libjxl 顺序解出全部帧。播放条支持播放/暂停、拖动进度、上一帧/下一帧（空格、`,`、`.`），HUD 显示「第 k/N 帧 · fps」 |
-| 逐帧缓存 | 完成 | `FrameCache` 按字节预算做 LRU（默认 256MB），播放时提前解下一帧；`ImageIOFrameProvider` 内存里只留缓存中的几帧 |
+| 逐帧缓存 | 完成 | `FrameCache` 按字节预算做 LRU（容量为内存总预算的 5%，128–512MB），播放时提前解下一帧；`ImageIOFrameProvider` 内存里只留缓存中的几帧 |
 | 开源许可 | 完成 | 源码采用 **Apache-2.0**（`LICENSE` 全文 + `NOTICE` 署名）；发布包根目录附 `LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md` 与 `Licenses/`，满足 Apache-2.0 的随分发义务 |
 | README 与 Release 打包 | 完成 | `README.md` 覆盖安装（含 Gatekeeper 放行）、命令行/Finder 打开、格式矩阵、构建与测试；`scripts/package-release.sh` 构建 Release、校验 arm64 与签名、收集第三方许可，产出 `dist/HDRViewer-for-Mac-<版本>-macos15-arm64.zip` |
 | ISO 21496-1 端到端 | 完成 | 用 ImageIO 的 `kCGImageDestinationEncodeToISOGainmap` 生成 HEIC/AVIF（float 图 + `CGImageCreateCopyWithContentHeadroom` 标记 headroom），测试覆盖「解析 `HDRToneMap` 元数据 → 取增益图像素 → GPU 融合」，并与 ImageIO 的 HDR 解码逐带对照 |
@@ -1746,7 +1748,8 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 - 重构后 App 冒烟运行通过：5 张样本扫描、HEIC/PNG/JPEG 解码、`3840x2160` 纹理上传、预取均正常。
 
 - 缓存手动清理：菜单「设置 → 缓存与预取 → 清理缩略图缓存…」弹出确认（显示当前占用），清理后状态栏提示释放大小、4 秒后恢复张数，列表缩略图自动重建。
-- 旧缓存迁移：启动时删除无 `v2-` 前缀的旧条目（实测清掉 1806 个 / 20MB），之后目录里的文件全部由新 key 方案生成。
+- 扫描索引清理：菜单「设置 → 缓存与预取 → 清理扫描索引…」显示索引占用并可清空；索引读取在后台队列，增量更新后写回，权限失效或根目录消失时自动清理。
+- 旧缓存迁移：启动时删除旧前缀（`v1-` / `v2-`）条目；此前 v1→v2 迁移实测清掉 1806 个 / 20MB，v3 会再次清理旧前缀。
 - ISO 21496-1 自融合：HEIC 样本解析出 `base 0.00 EV / alt +2.77 EV / gain -1.23~+2.77 EV / γ 1.00 / offset 0.0296`，融合后 headroom 6.82×，与 ImageIO 解出的 6.82× 一致。
 - 自融合与 ImageIO 的数值对比：同一样本裁 256×192 区域在线性域比较，平均绝对差 0.0045，肉眼与 ImageIO 结果一致。
 - 自融合失败（无增益图、元数据不完整、内核不可用）会静默回退 ImageIO，JXL/RAW/JPEG 回归正常。
@@ -1755,10 +1758,10 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 - 预取窗口：首屏后立即预读后 3 张，约 1.2 秒内完成两张、1.4 秒内完成第三张；连按 → 或 ← 时窗口按方向切换。
 - 连续快速切换（0.35 秒/张）：前进 6 张、后退 6 张全部 `memory hit`，没有重新解码；8GB 预算下可保留 10 张以上 77MP 图。
 - 在途预取被用户选中时日志为 `promote prefetch`，直接接管原解码任务，不再重复解码同一张图。
-- 内存缓存上限：默认「自动」在本机（32GB+ 物理内存）取 8GB，日志为 `memory cache total=8 GB small=1 GB large=7 GB`；切到 4GB 后立即重算为 `total=4 GB small=1 GB large=3 GB`，菜单勾选状态正确，选择写入 `UserDefaults`。
+- 内存缓存上限：默认「自动」在本机（32GB+ 物理内存）取 8GB，扣除缩略图、预览、gain map、帧缓存后，日志为 `decoded image cache total=6.4 GB small=1 GB large=5.4 GB`；切到 4GB 后按比例重算，菜单勾选状态正确，选择写入 `UserDefaults`。
 - 小图（HEIC / JPEG）二次访问命中 `NSCache`，日志为 `memory hit`，不重新解码，也不显示加载提示。
 - 连按 ←/→：过期的 JXL 解码约 100ms 内退出，冷启动的最终图像约 1.2 秒显示；命中预取时直接出图。
-- JXL 切换时 Quick Look 预览在 0.4 秒内铺满画面，同时显示「正在解码」提示；命中缓存或槽位时不显示该提示。
+- JXL/RAW 切换时 Quick Look 预览在 0.4 秒内铺满画面，同时显示「正在解码」提示；命中缓存或槽位时不显示该提示。
 - 空状态：启动未选目录显示“打开一个文件夹开始”，空目录显示“没有找到可显示的图像”，扫描期间显示“正在扫描…”。
 - 源码依赖构建通过：vcpkg `arm64-osx-min15` 编译的 libjxl / brotli / highway / lcms / libjpeg-turbo 以及 libultrahdr 全部为 `minos 15.0`。
 - App 二进制只引用 `@rpath/libjxl*`、`@rpath/libuhdr*`；运行时从 `HDRViewer.app/Contents/Frameworks` 加载，不再依赖 `/opt/homebrew`。
@@ -1820,8 +1823,8 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 
 - **格式覆盖**：JXL、RAW（`CIRAWFilter`）、Ultra HDR JPEG、EXR、Radiance、JPEG 2000 已接入；DPX/Cineon、PFM、DICOM、FITS 等未接入。Ultra HDR 的 HEIF/AVIF 容器仍走 ImageIO。
 - **预览构图**：fit 模式把图像完整放进胶片条上方可见区域（底部 inset 自动归零）；fill 与 1:1 保持整窗构图，图像可经过胶片条下方。
-- **浏览与焦点**：支持右键复制图像/文件、另存为、另存为并删除原图、目录搜索、网格文件名筛选和 `Cmd+F`；Finder Sync 扩展需用户在「设置 → Finder 扩展…」中启用；支持窗口拖放；仍不做多选。目录记忆持久化到 Application Support，跨会话有效；键盘焦点仍需要点击在目录树/网格/胶片条之间切换。
-- **网格**：仅单选；当前目录的直接图片；支持文件名筛选和排序/分组。分组日期解析需要遍历目录元数据，超大目录最好使用平铺模式；分组默认关闭，解析最多 4 路并发、切目录取消，但仍不是磁盘级索引。
+- **浏览与焦点**：支持右键复制图像/文件、另存为、另存为并删除原图、目录搜索、网格文件名筛选和 `Cmd+F`；Finder Sync 扩展需用户在「设置 → Finder 扩展…」中启用；支持窗口拖放；网格支持 ⌘/⇧ 多选、⌘A 与批量移到废纸篓。目录记忆持久化到 Application Support，跨会话有效；键盘焦点仍需要点击在目录树/网格/胶片条之间切换。
+- **网格**：支持多选（⌘/⇧ 点击、⌘A）与批量删除；当前目录的直接图片；支持文件名筛选和排序/分组，同目录刷新保留筛选词。分组日期解析需要遍历目录元数据，超大目录最好使用平铺模式；分组默认关闭，解析最多 4 路并发、切目录取消，但仍不是磁盘级索引。
 - **EXIF**：仅 ImageIO 路径（JPEG/HEIC/TIFF/WebP/AVIF 等）可读；JXL、RAW、Ultra HDR 暂无拍摄参数。快门时间按 `1/N s` 取整，长曝光显示小数。
 - **大图代理**：JXL 按 8192 长边一次性代理解码；静态 ImageIO 大图（单帧 >16MP）两阶段：≤4096 代理，1:1/100% 再按设置解全尺寸。Ultra HDR JPEG、RAW、动画仍由各自解码器决定尺寸，未走两阶段。
 - **显示验证**：tone mapping 数值已由离线 Metal 测试覆盖；SDR/HDR 实机、EDR 开关和换屏仍需要按 5.5 人工清单验证（测试进程无法伪造 `NSScreen` headroom）。
@@ -1830,11 +1833,11 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 - **RAW**：高光余量由 `extendedDynamicRangeAmount` 控制（Inspector 滑杆，改动需重解码）。解码器把高光上限标定在固定常数（EDR 0/1/2 → 约 1.0×/2.96×/6.40×），默认渲染通常不会用满，差值显示在 Inspector 上。已评估 LibRaw（0.22.3）并否决：解码慢 2.6–6×、画质依赖自建 profile、且样本高光多在传感器阶段已饱和，详见 6.8。`CIRAWFilter` 质量和速度依赖系统版本。
 - **增益图**：JPEG Ultra HDR 用 libultrahdr；HEIC/AVIF 的 ISO 21496-1 自融合已覆盖；拿不到元数据或内核时回退 ImageIO。gain map 自融合目前以单通道为主，多通道元数据仍可完善。
 - **依赖与分发**：libjxl / libultrahdr 以 `minos 15.0` 动态链接并嵌入 `Contents/Frameworks`；当前只编 arm64、ad-hoc 签名、不启用 App Sandbox。缩略图磁盘缓存只有全量清理，没有按文件夹清理。
-- **浏览性能**：内存缓存默认物理内存 1/4（2–8GB），按 `宽×高×8` 估算而非硬上限；预取前进 3 + 后退 1，最多 2 路并发；连续快速切换仍可能落到 Quick Look 预览。
+- **浏览性能**：内存缓存默认物理内存 1/4（2–8GB），在解码、缩略图、预览、gain map 与帧缓存之间按比例分配；按 `宽×高×8` 估算而非硬上限；预取前进 3 + 后退 1，最多 2 路并发；连续快速切换仍可能落到 Quick Look 预览。
 - **扫描**：首次打开和手动刷新仍是一次性全量扫描；`ScanTask` 可取消，但没有进度 UI。FSEvents 是日常增量路径。
-- **测试**：现有 151 个测试（1 个 RAW 跳过）覆盖解码、色彩、gain map、网格排序/分组、目录记忆、缓存裁剪和导出等；未覆盖 DPX/PFM、自动 4K/8K 内存峰值门槛和完整 UI 截图回归。
+- **测试**：现有 191 个测试（1 个 RAW 跳过）覆盖解码、色彩、gain map、网格排序/分组、目录记忆、缓存裁剪和导出等；未覆盖 DPX/PFM、自动 4K/8K 内存峰值门槛和完整 UI 截图回归。
 - **float TIFF**：ImageIO 解出 32-bit 浮点但 `CGImage` 不带色彩空间；当前按线性直通，严格色彩管理需要按 `ProfileName` 补 profile。
-- **SDR→HDR**：仅 SDR 单帧；gain map 只做内存缓存（32 张 / 512MB），不跨启动持久化；保存是 PQ PNG/SDR PNG/JPEG，暂不写 ISO 21496-1/AVIF/Ultra HDR 容器。
+- **SDR→HDR**：仅 SDR 单帧；gain map 只做内存缓存（32 张，容量为总预算的 8%，256MB–1GB），不跨启动持久化；保存是 PQ PNG/SDR PNG/JPEG，暂不写 ISO 21496-1/AVIF/Ultra HDR 容器。
 - **调整参数**：持久化在 Application Support，按文件身份 + 修改时间区分；解码缓存和 gain map 不持久化。
 
 ### 15.5 历史里程碑
@@ -1872,7 +1875,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 | P0 | 大图内存与首帧 | **部分完成**：静态 ImageIO 大图两阶段、内存压力裁剪已完成；UltraHDR/RAW 仍全尺寸，8K 自动基准待补 | 9.2、15.4 |
 | P0 | CI 与性能/UI 回归 | GitHub Actions workflow 已加入，尚未在远端实跑建立性能门槛/自动 UI 截图 | 11、15.4 |
 | P1 | HDR 参考能力 | display-relative EDR；没有参考白/绝对 nits 模式 | 4.6、5.1 |
-| P1 | 浏览功能 | 已支持幻灯片播放（顺序/随机、可选子文件夹、间隔、过渡）；无对比/历史/书签；网格明确只做单选 | 3.2、3.3 |
+| P1 | 浏览功能 | 已支持幻灯片播放（顺序/随机、可选子文件夹、间隔、过渡）；无对比/历史/书签；网格已支持多选与批量删除 | 3.2、3.3 |
 | P1 | SDR→HDR（GMNet） | 查看、基础调整与 HDR PQ PNG 保存已接入；gain map 容器导出/性能验收未做 | 15.9 |
 | P1 | 错误与可发现性 | 错误提示偏少；快捷键无速查；可访问性未系统补齐 | 10、3.3 |
 | P2 | Swift 6 并发 | 大量 GCD + token + dispatchPrecondition | 9.1 |
@@ -1899,7 +1902,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 
 **2. CI 与性能/UI 回归**
 
-- 现状：本地有 151 个测试和 24 个 baseline fixtures；`.github/workflows/ci.yml` 已在仓库中，但还没有远端运行结果、性能门槛和自动 UI 截图。
+- 现状：本地有 191 个测试和 24 个 baseline fixtures；`.github/workflows/ci.yml` 已在仓库中，但还没有远端运行结果、性能门槛和自动 UI 截图。
 - 下一步：
   - 先让 GitHub Actions 在 macOS 15 跑通测试和 Release，再扩到 macOS 26、TSan/ASan、baseline 解码；
   - 截图回归覆盖工具栏溢出、网格、侧栏宽度、胶片条死区等关键布局；
@@ -1922,7 +1925,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 
 - 对比模式：A/B、同场景不同格式（正好可用 baseline fixtures）、before/after tone mapping。
 - 幻灯片播放已支持顺序/随机、可选包含子文件夹、间隔与四种过渡；前进/后退历史和目录书签仍未做。
-- 网格目前明确不做多选和递归图片列表；已支持文件名筛选、平铺/年/月分组、组折叠、文件名/日期/大小排序与正反序。
+- 网格已支持多选（⌘/⇧ 点击、⌘A）与批量删除，仍不做递归图片列表；已支持文件名筛选、平铺/年/月分组、组折叠、文件名/日期/大小排序与正反序。
 - HDR 视频是另一个产品方向，不建议顺手塞进图片浏览器。
 
 **3. 错误与可发现性**
@@ -1966,7 +1969,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 
 - 运行时：Core ML float32 + 固定 2048×2048；`G_realworld`，只增强亮度，不改色相。
 - 渲染：半分辨率单通道 gain map，Metal 中 `rgb *= 2^(gain · Qmax · strength)`；strength 0 严格回退 SDR，1 约 5×。
-- UI/缓存：全局开关默认关闭、跨启动保持；强度 11 档、默认 50%；邻图预取；gain map 内存缓存 32 张 / 512MB；推理等待期间图像顶部显示玻璃胶囊 + 不确定进度环，不依赖 inspector / 工具栏，禅模式与全屏可见。HUD 拆分执行 / 排队 / 渲染 / 填数 / 推理 / 后处理耗时；缓存命中时显示首次耗时。输入展开与 gain map 后处理走 Accelerate/vImage，避免逐像素 Swift 循环。
+- UI/缓存：全局开关默认关闭、跨启动保持；强度 11 档、默认 50%；邻图预取；gain map 内存缓存 32 张，容量为总预算的 8%（256MB–1GB）；推理等待期间图像顶部显示玻璃胶囊 + 不确定进度环，不依赖 inspector / 工具栏，禅模式与全屏可见。HUD 拆分执行 / 排队 / 渲染 / 填数 / 推理 / 后处理耗时；缓存命中时显示首次耗时。输入展开与 gain map 后处理走 Accelerate/vImage，避免逐像素 Swift 循环。
 - 保存：HDR 16-bit BT.2020 PQ PNG、SDR PNG/JPEG；暂不写 gain map 容器。
 - 未完成：gain map 容器导出、4K/8K 实机性能/色彩验收、小图 1024 模型评估。
 
