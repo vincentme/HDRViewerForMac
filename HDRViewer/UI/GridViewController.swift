@@ -984,7 +984,9 @@ final class GridViewController: ThumbnailBrowserViewController {
     }
 
     override func prepareForFocus() {
-        revealCurrentSelection()
+        // 选中项变化时 select(index:) 会登记 revealAfterLayout；这里只消费待处理的定位，
+        // 用户自己滚动过的网格位置在进出单图后保持不变。
+        revealPendingSelectionIfPossible()
     }
 
     /// zen / 切换视图会改变列数和滚动范围，等布局落定后再把选中格滚回视野。
