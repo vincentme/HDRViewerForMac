@@ -826,6 +826,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         clearThumbnailCacheItem.target = openFolderTarget
         prefetchMenu.addItem(clearThumbnailCacheItem)
 
+        let clearScanIndexItem = NSMenuItem(
+            title: L10n.t("清理扫描索引…", "Clear Scan Index…"),
+            action: #selector(MainWindowController.clearScanIndex(_:)),
+            keyEquivalent: ""
+        )
+        clearScanIndexItem.target = openFolderTarget
+        prefetchMenu.addItem(clearScanIndexItem)
+
         prefetchItem.submenu = prefetchMenu
         settingsMenu.addItem(prefetchItem)
         settingsMenu.addItem(.separator())

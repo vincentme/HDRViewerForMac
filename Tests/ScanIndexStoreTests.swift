@@ -105,4 +105,44 @@ final class ScanIndexStoreTests: XCTestCase {
             FolderScanner.fingerprint(of: [first, second])
         )
     }
+
+    func testLoadSnapshotReturnsOnMainThread() {
+        let store = ScanIndexStore(directory: indexDirectory)
+        store.save(root: root, items: [item("a.jpg")], directories: [:])
+
+        let loaded = expectation(description: "snapshot")
+        store.loadSnapshot(for: root) { snapshot in
+            XCTAssertTrue(Thread.isMainThread)
+            XCTAssertEqual(snapshot?.items.map(\.displayPath), ["a.jpg"])
+            loaded.fulfill()
+        }
+        wait(for: [loaded], timeout: 5)
+    }
+
+    func testRemoveDeletesIndex() {
+        let store = ScanIndexStore(directory: indexDirectory)
+        store.save(root: root, items: [item("a.jpg")], directories: [:])
+        store.remove(for: root)
+
+        // remove 与 size 都在同一串行队列上执行，size 回调可作为完成屏障。
+        let barrier = expectation(description: "removed")
+        store.size { _ in barrier.fulfill() }
+        wait(for: [barrier], timeout: 5)
+
+        XCTAssertNil(store.snapshot(for: root))
+    }
+
+    func testRemoveAllClearsIndexesAndReportsBytes() {
+        let store = ScanIndexStore(directory: indexDirectory)
+        store.save(root: root, items: [item("a.jpg")], directories: [:])
+
+        let cleared = expectation(description: "cleared")
+        store.removeAll { released in
+            XCTAssertGreaterThan(released, 0)
+            cleared.fulfill()
+        }
+        wait(for: [cleared], timeout: 5)
+
+        XCTAssertNil(store.snapshot(for: root))
+    }
 }

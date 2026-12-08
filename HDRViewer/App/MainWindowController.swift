@@ -545,6 +545,10 @@ final class MainWindowController: NSWindowController {
         mainViewController.clearThumbnailCache()
     }
 
+    @objc func clearScanIndex(_ sender: Any?) {
+        mainViewController.clearScanIndex()
+    }
+
     @objc func toggleDebugInfo(_ sender: Any?) {
         mainViewController.toggleDebugInfo()
     }

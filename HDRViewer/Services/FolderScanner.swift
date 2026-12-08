@@ -135,6 +135,16 @@ final class FolderScanner {
         return task
     }
 
+    /// 取一份目录 stamp 快照（在扫描队列读取，主线程回调），增量更新后写索引用。
+    func currentDirectoryStamps(completion: @escaping ([String: DirectoryStamp]) -> Void) {
+        queue.async {
+            let stamps = self.directoryStamps
+            DispatchQueue.main.async {
+                completion(stamps)
+            }
+        }
+    }
+
     /// 只处理事件涉及到的路径，不再遍历整个目录。
     func diff(paths: [String], root: URL, completion: @escaping (FolderDiff) -> Void) {
         queue.async {

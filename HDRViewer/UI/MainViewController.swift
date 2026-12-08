@@ -637,6 +637,7 @@ final class MainViewController: NSViewController {
         else {
             NSLog("[HDRViewer] not a directory: \(url.path)")
             recentFolders.remove(url)
+            scanIndexStore.remove(for: url)
             return
         }
 
@@ -1100,6 +1101,34 @@ final class MainViewController: NSViewController {
                     let freedText = ByteCountFormatter.string(fromByteCount: released, countStyle: .file)
                     self.showTransientStatus(L10n.t("已清理缩略图缓存 \(freedText)", "Thumbnail cache cleared, freed \(freedText)"))
                     NSLog("[HDRViewer] thumbnail cache cleared by user: \(released) bytes")
+                }
+            }
+        }
+    }
+
+    /// 菜单入口：清空跨会话扫描索引。
+    func clearScanIndex() {
+        guard let window = view.window else { return }
+
+        scanIndexStore.size { [weak self] bytes in
+            guard let self else { return }
+            let sizeText = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+
+            let alert = NSAlert()
+            alert.messageText = L10n.t("清理扫描索引？", "Clear scan index?")
+            alert.informativeText = L10n.t(
+                "当前占用 \(sizeText)。清理后下次打开文件夹会重新扫描，原图与缩略图不受影响。",
+                "Currently using \(sizeText). Folders will be rescanned next time; originals and thumbnails are not affected."
+            )
+            alert.addButton(withTitle: L10n.t("清理", "Clear"))
+            alert.addButton(withTitle: L10n.t("取消", "Cancel"))
+
+            alert.beginSheetModal(for: window) { [weak self] response in
+                guard response == .alertFirstButtonReturn, let self else { return }
+                self.scanIndexStore.removeAll { released in
+                    let freedText = ByteCountFormatter.string(fromByteCount: released, countStyle: .file)
+                    self.showTransientStatus(L10n.t("已清理扫描索引 \(freedText)", "Scan index cleared, freed \(freedText)"))
+                    NSLog("[HDRViewer] scan index cleared by user: \(released) bytes")
                 }
             }
         }
@@ -1768,17 +1797,25 @@ final class MainViewController: NSViewController {
             return
         }
 
-        // 跨会话索引：先用上次的列表填充 UI，随后仍跑一次全量扫描校正。
-        if !preserveSelection, let snapshot = scanIndexStore.snapshot(for: rootURL) {
-            NSLog("[HDRViewer] scan index hit \(rootURL.path) items=\(snapshot.items.count)")
-            applyScanResult(
-                ScanResult(
-                    items: snapshot.items,
-                    skippedCount: 0,
-                    directories: snapshot.directories
-                ),
-                root: snapshot.root
-            )
+        // 跨会话索引：后台读取，先到先显示；随后仍跑一次全量扫描校正。
+        // 扫描若已完成则不再应用索引，避免用旧列表覆盖刚扫出的结果。
+        if !preserveSelection {
+            scanIndexStore.loadSnapshot(for: rootURL) { [weak self] snapshot in
+                guard let self,
+                      let snapshot,
+                      self.isScanning,
+                      self.scanGeneration == generation
+                else { return }
+                NSLog("[HDRViewer] scan index hit \(rootURL.path) items=\(snapshot.items.count)")
+                self.applyScanResult(
+                    ScanResult(
+                        items: snapshot.items,
+                        skippedCount: 0,
+                        directories: snapshot.directories
+                    ),
+                    root: snapshot.root
+                )
+            }
         }
 
         NSLog("[HDRViewer] scan \(rootURL.path)")
@@ -1800,11 +1837,16 @@ final class MainViewController: NSViewController {
         lastSkippedCount = result.skippedCount
         NSLog("[HDRViewer] scan done items=\(result.items.count) skipped=\(result.skippedCount)")
         applyScanResult(result, root: root)
-        scanIndexStore.scheduleSave(
-            root: root,
-            items: result.items,
-            directories: result.directories
-        )
+        if result.items.isEmpty, result.skippedCount > 0 {
+            // 权限撤销等瞬时错误会产生空结果，不能覆盖已有的有效索引。
+            scanIndexStore.remove(for: root)
+        } else {
+            scanIndexStore.scheduleSave(
+                root: root,
+                items: result.items,
+                directories: result.directories
+            )
+        }
         updateStatus()
         // 网格模式下扫描会把焦点临时交给目录树，结束后归还给网格；
         // 用户若正在搜索框输入则保持现状。
@@ -1934,6 +1976,16 @@ final class MainViewController: NSViewController {
         appliedScanRoot = rootURL.standardizedFileURL
         // 只有目录树确实吃下了新列表，指纹才可信；否则让下次全量扫描重建。
         appliedScanFingerprint = applied ? scan.fingerprint : nil
+        if applied {
+            // 增量更新后同步写回索引，避免长会话里索引一直停留在上次全量扫描。
+            scanner.currentDirectoryStamps { [weak self] stamps in
+                self?.scanIndexStore.scheduleSave(
+                    root: rootURL,
+                    items: result.items,
+                    directories: stamps
+                )
+            }
+        }
         updateStatus()
     }
 

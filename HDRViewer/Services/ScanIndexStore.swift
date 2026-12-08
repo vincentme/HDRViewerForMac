@@ -53,6 +53,20 @@ final class ScanIndexStore {
 
     /// 同步读取指定根目录的索引；不可用时返回 nil。
     func snapshot(for root: URL) -> Snapshot? {
+        readSnapshot(for: root)
+    }
+
+    /// 后台读取指定根目录的索引，主线程回调；避免大索引阻塞首帧。
+    func loadSnapshot(for root: URL, completion: @escaping (Snapshot?) -> Void) {
+        queue.async {
+            let snapshot = self.readSnapshot(for: root)
+            DispatchQueue.main.async {
+                completion(snapshot)
+            }
+        }
+    }
+
+    private func readSnapshot(for root: URL) -> Snapshot? {
         let canonicalRoot = FolderScanner.canonicalRoot(root)
         let keyPath = root.standardizedFileURL.path
         guard let data = try? Data(contentsOf: fileURL(forKeyPath: keyPath)),
@@ -85,6 +99,63 @@ final class ScanIndexStore {
         }
 
         return Snapshot(root: canonicalRoot, items: items, directories: directories)
+    }
+
+    /// 根目录被删除或权限失效时清掉对应索引，避免下次继续用陈旧列表。
+    func remove(for root: URL) {
+        let url = fileURL(forKeyPath: root.standardizedFileURL.path)
+        queue.async {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    /// 索引目录当前占用，主线程回调。
+    func size(completion: @escaping (Int64) -> Void) {
+        queue.async {
+            let total = Self.directorySize(self.directory)
+            DispatchQueue.main.async {
+                completion(total)
+            }
+        }
+    }
+
+    /// 清空所有索引，回调返回释放的字节数。
+    func removeAll(completion: ((Int64) -> Void)? = nil) {
+        queue.async {
+            let fileManager = FileManager.default
+            var released: Int64 = 0
+            if let enumerator = fileManager.enumerator(
+                at: self.directory,
+                includingPropertiesForKeys: [.fileSizeKey],
+                options: [.skipsHiddenFiles]
+            ) {
+                for case let url as URL in enumerator {
+                    let size = Int64(
+                        (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+                    )
+                    if (try? fileManager.removeItem(at: url)) != nil {
+                        released += size
+                    }
+                }
+            }
+            self.pendingWrite?.cancel()
+            DispatchQueue.main.async {
+                completion?(released)
+            }
+        }
+    }
+
+    private static func directorySize(_ directory: URL) -> Int64 {
+        guard let enumerator = FileManager.default.enumerator(
+            at: directory,
+            includingPropertiesForKeys: [.fileSizeKey],
+            options: [.skipsHiddenFiles]
+        ) else { return 0 }
+        var total: Int64 = 0
+        for case let url as URL in enumerator {
+            total += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+        }
+        return total
     }
 
     /// 后台 debounce 写盘；目录条目过多时直接放弃，交给下次全量扫描。
