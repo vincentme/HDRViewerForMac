@@ -2424,11 +2424,11 @@ final class MainViewController: NSViewController {
         let performDelete = { [weak self] in
             guard let self else { return }
             let deleted = self.trash(items)
-            guard deleted > 0 else { return }
-            self.showTransientStatus(items.count == 1
+            guard !deleted.isEmpty else { return }
+            self.showTransientStatus(deleted.count == 1
                 ? L10n.t("已移到废纸篓", "Moved to Trash")
-                : L10n.t("已将 \(deleted) 张移到废纸篓", "Moved \(deleted) images to Trash"))
-            self.refresh()
+                : L10n.t("已将 \(deleted.count) 张移到废纸篓", "Moved \(deleted.count) images to Trash"))
+            self.applyDeletions(deleted)
         }
 
         if let window = view.window {
@@ -2440,15 +2440,22 @@ final class MainViewController: NSViewController {
         }
     }
 
-    /// 批量移到废纸篓；单张失败不打断其余项，返回成功数量。
-    private func trash(_ items: [ImageItem]) -> Int {
-        var deleted = 0
+    /// 批量移到废纸篓；单张失败不打断其余项，返回成功删除的条目。
+    private func trash(_ items: [ImageItem]) -> [ImageItem] {
+        var deleted: [ImageItem] = []
         for item in items {
             if moveToTrash(item, failureTitle: L10n.t("无法删除文件", "Could not delete file")) {
-                deleted += 1
+                deleted.append(item)
             }
         }
         return deleted
+    }
+
+    /// 删除后按 URL 做增量更新，避免整棵目录树全量重扫和随后的 FSEvents 二次扫描。
+    private func applyDeletions(_ items: [ImageItem]) {
+        var diff = FolderDiff()
+        diff.removals = Set(items.map(\.url))
+        apply(diff)
     }
 
     /// 移到废纸篓并清掉该图的调整记录；失败时弹窗。返回是否成功。
@@ -2477,7 +2484,7 @@ final class MainViewController: NSViewController {
             failureTitle: L10n.t("无法删除文件", "Could not delete file")
         ) else { return }
         showTransientStatus(L10n.t("已移到废纸篓", "Moved to Trash"))
-        refresh()
+        applyDeletions([item])
     }
     #endif
 
@@ -2576,13 +2583,16 @@ final class MainViewController: NSViewController {
         alert.addButton(withTitle: L10n.t("保留原图", "Keep Original"))
 
         let delete = { [weak self] in
-            guard let self else { return }
+            guard let self, let rootURL = self.rootURL else { return }
             guard self.moveToTrash(
                 item,
                 failureTitle: L10n.t("无法删除原图", "Could Not Delete Original")
             ) else { return }
             self.showTransientStatus(L10n.t("已删除原图", "Original deleted"))
-            self.refresh()
+            // 新文件与删除的原图一起走增量：保存到当前目录时立即出现，不触发全量重扫。
+            self.scanner.diff(paths: [savedURL.path, item.url.path], root: rootURL) { [weak self] diff in
+                self?.apply(diff)
+            }
         }
 
         if let window = view.window {
