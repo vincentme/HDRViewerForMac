@@ -149,6 +149,12 @@ final class ImageLoader {
             && max(width, height) > DecodePreferences.previewMaxDimension
     }
 
+    /// JXL/RAW 解码慢，适合先用 Quick Look 缩略图过渡。
+    func supportsQuickPreview(for item: ImageItem) -> Bool {
+        let probe = probe(for: item)
+        return probe.isJXL || probe.isRAW
+    }
+
     /// 同一张图的头部探测结果（宽高 / 帧数 / 格式）只读一次，候选预取与代理判定共用。
     private struct ImageProbe {
         let pixelWidth: Int?

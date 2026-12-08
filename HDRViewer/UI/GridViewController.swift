@@ -298,16 +298,22 @@ final class GridViewController: ThumbnailBrowserViewController {
         selected: ImageItem?,
         emptyHint: String
     ) {
-        currentFolderKey = folderURL?.standardizedFileURL.path ?? (folderName ?? "")
+        let newFolderKey = folderURL?.standardizedFileURL.path ?? (folderName ?? "")
+        // 同目录刷新（FSEvents 增删、文件操作后重扫）保留筛选词；
+        // 只有真正切换目录时才清空，避免后台刷新把用户正在看的筛选结果重置。
+        let folderChanged = newFolderKey != currentFolderKey
+        currentFolderKey = newFolderKey
         titleLabel.stringValue = folderName.flatMap { $0.isEmpty ? nil : $0 }
             ?? L10n.t("网格", "Grid")
 
         let hasImages = !images.isEmpty
         folderEmptyHint = emptyHint
-        filterWorkItem?.cancel()
-        filterWorkItem = nil
-        filterQuery = ""
-        filterField.stringValue = ""
+        if folderChanged {
+            filterWorkItem?.cancel()
+            filterWorkItem = nil
+            filterQuery = ""
+            filterField.stringValue = ""
+        }
         filterField.isEnabled = hasImages
         groupingControl.isEnabled = hasImages
         groupDatePopup.selectItem(at: groupDateSource.rawValue)

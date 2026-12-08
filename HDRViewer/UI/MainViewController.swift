@@ -530,7 +530,12 @@ final class MainViewController: NSViewController {
             self.slideshowDidFail(item)
         }
         decode.onLoading = { [weak self] item in
-            self?.imageViewController.showLoading(fileName: item.displayPath)
+            guard let self else { return }
+            // 幻灯片转场依赖旧纹理；普通换图清掉旧帧，避免慢解码期间一直显示上一张。
+            self.imageViewController.showLoading(
+                fileName: item.displayPath,
+                clearingStaleFrame: self.slideshowPlaylist == nil
+            )
         }
         decode.onPreview = { [weak self] image in
             self?.imageViewController.showPreview(image)

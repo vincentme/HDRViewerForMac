@@ -1076,10 +1076,16 @@ final class ImageViewController: NSViewController {
             : NSColor.white.withAlphaComponent(0.8)
     }
 
-    func showLoading(fileName: String) {
+    /// `clearingStaleFrame` 为 true 时先清掉上一张的 Metal 纹理，
+    /// 避免慢解码期间一直显示旧图；幻灯片转场需要旧纹理，调用方会关闭该参数。
+    func showLoading(fileName: String, clearingStaleFrame: Bool = false) {
         stopPlayback()
         frameProvider = nil
         setPlaybackBarVisible(false)
+        if clearingStaleFrame, previewView.isHidden {
+            renderer?.clear()
+            metalView.setNeedsDisplay(metalView.bounds)
+        }
         messageLabel.isHidden = false
         messageLabel.text = L10n.decoding(fileName)
         retryButton.isHidden = true

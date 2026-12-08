@@ -149,11 +149,14 @@ final class DecodeCoordinator {
             return
         }
 
+        // 慢格式（JXL/RAW）立即请求 Quick Look 预览，尽快替换上一张画面；
+        // 其它格式 requestPreview 是空操作。
+        requestPreview(for: item)
+
         // 小图通常 0.2 秒内解完；延迟显示加载态，避免每次切换都闪一下。
         let loadingItem = DispatchWorkItem { [weak self] in
             guard let self, self.requestToken == token else { return }
             self.onLoading?(item)
-            self.requestPreview(for: item)
         }
         loadingWorkItem = loadingItem
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: loadingItem)
@@ -252,13 +255,13 @@ final class DecodeCoordinator {
         prefetchAround(item)
     }
 
-    /// JXL 解码要 1 秒以上，先显示 Quick Look 预览，避免切换时干等。
+    /// JXL/RAW 解码慢，先显示 Quick Look 预览，避免切换时干等。
     private func requestPreview(for item: ImageItem) {
         previewToken &+= 1
         let token = previewToken
 
         onPreview?(nil)
-        guard item.url.pathExtension.lowercased() == "jxl" else { return }
+        guard loader.supportsQuickPreview(for: item) else { return }
 
         previewProvider.preview(for: item, maxPixelSize: 1600) { [weak self] image in
             guard let self, self.previewToken == token else { return }
