@@ -55,6 +55,9 @@ final class ThumbnailDiskCache {
         ioQueue.async { [weak self] in
             guard let self else { return }
             let url = self.fileURL(for: key)
+            let oldSize = Int64(
+                (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            )
             let hasAlpha = Self.hasAlpha(image)
             let type = hasAlpha ? UTType.png.identifier : UTType.jpeg.identifier
 
@@ -73,9 +76,11 @@ final class ThumbnailDiskCache {
             CGImageDestinationAddImage(destination, image, options as CFDictionary)
             guard CGImageDestinationFinalize(destination) else { return }
 
-            self.approximateBytes += Int64(
+            // 同 key 重写时只补差额，避免累计字节数被重复计数。
+            let newSize = Int64(
                 (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
             )
+            self.approximateBytes += newSize - oldSize
             if self.approximateBytes > self.totalLimit {
                 self.approximateBytes = self.trimIfNeeded()
             }

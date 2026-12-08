@@ -24,9 +24,12 @@ final class ThumbnailProvider {
     private var inFlight: [String: [(NSImage?) -> Void]] = [:]
     /// (内容身份, 尺寸, scale) → 磁盘 key；cell 复用时不再重复做 SHA-256。
     private var keyCache: [String: String] = [:]
+    /// 生成失败的 key 在 TTL 内直接返回空，滚动时不再反复解码损坏文件。
+    private var failedKeys: [String: Date] = [:]
 
     /// 缩略图固定按 2x 渲染：Retina 屏像素足够，切换显示器也不会产生新的缓存 key。
     private static let thumbnailScale: CGFloat = 2
+    private static let failureTTL: TimeInterval = 300
 
     init() {
         cache.countLimit = 600
@@ -60,6 +63,12 @@ final class ThumbnailProvider {
 
         if inFlight[key] != nil {
             inFlight[key]?.append(completion)
+            return
+        }
+
+        if let failedAt = failedKeys[key],
+           Date().timeIntervalSince(failedAt) < Self.failureTTL {
+            completion(nil)
             return
         }
         inFlight[key] = [completion]
@@ -124,6 +133,7 @@ final class ThumbnailProvider {
     func clearDiskCache(completion: @escaping (Int64) -> Void) {
         dispatchPrecondition(condition: .onQueue(.main))
         cancelPendingRequests()
+        failedKeys.removeAll()
         cache.removeAllObjects()
         diskCache.removeAll(completion: completion)
     }
@@ -157,6 +167,15 @@ final class ThumbnailProvider {
         // 清理缓存/换目录后到达的旧结果直接丢弃。必须先判 generation 再取
         // inFlight：否则旧回调会误删清理后同 key 的新请求，单元格永远停在占位图。
         guard self.generation == generation else { return }
+        if cgImage == nil {
+            failedKeys[key] = Date()
+            // 极端情况下避免失败表无限增长。
+            if failedKeys.count > 2048 {
+                failedKeys.removeAll()
+            }
+        } else {
+            failedKeys.removeValue(forKey: key)
+        }
         let callbacks = inFlight.removeValue(forKey: key) ?? []
         let image = cgImage.map { cacheImage($0, key: key as NSString) }
         callbacks.forEach { $0(image) }
