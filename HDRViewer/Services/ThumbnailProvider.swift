@@ -25,6 +25,9 @@ final class ThumbnailProvider {
     /// (内容身份, 尺寸, scale) → 磁盘 key；cell 复用时不再重复做 SHA-256。
     private var keyCache: [String: String] = [:]
 
+    /// 缩略图固定按 2x 渲染：Retina 屏像素足够，切换显示器也不会产生新的缓存 key。
+    private static let thumbnailScale: CGFloat = 2
+
     init() {
         cache.countLimit = 600
         cache.totalCostLimit = 256 * 1024 * 1024
@@ -39,7 +42,7 @@ final class ThumbnailProvider {
             return
         }
 
-        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        let scale = Self.thumbnailScale
         let key = thumbnailKey(for: item, maxPixelSize: maxPixelSize, scale: scale)
         let cacheKey = key as NSString
 
@@ -78,7 +81,11 @@ final class ThumbnailProvider {
                 return
             }
 
-            let cgImage = Self.makeImageIOThumbnail(url: item.url, maxPixelSize: maxPixelSize)
+            let cgImage = Self.makeImageIOThumbnail(
+                url: item.url,
+                maxPixelSize: maxPixelSize,
+                scale: scale
+            )
             if let cgImage {
                 self.diskCache.store(cgImage, key: key)
             }
@@ -187,7 +194,8 @@ final class ThumbnailProvider {
         }
     }
 
-    private static func makeImageIOThumbnail(url: URL, maxPixelSize: CGFloat) -> CGImage? {
+    /// 与 Quick Look 路径保持一致：生成 `maxPixelSize × scale` 像素的缩略图。
+    static func makeImageIOThumbnail(url: URL, maxPixelSize: CGFloat, scale: CGFloat) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
             return nil
         }
@@ -196,7 +204,7 @@ final class ThumbnailProvider {
             kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize * scale
         ]
 
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)

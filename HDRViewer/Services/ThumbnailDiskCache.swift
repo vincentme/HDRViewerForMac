@@ -6,7 +6,8 @@ import CryptoKit
 /// 缩略图磁盘缓存：按「文件 ID + mtime + 尺寸」取 key，跨启动复用。
 final class ThumbnailDiskCache {
     /// 文件名前缀带版本号：换 key 方案时旧文件不会命中，启动时统一清掉。
-    private static let fileNamePrefix = "v2-"
+    /// v3：缩略图固定按 2x 生成，需要让旧的 1x 条目失效。
+    private static let fileNamePrefix = "v3-"
     private static let fileExtension = "thumb"
 
     private let ioQueue = DispatchQueue(label: "com.yunlu.HDRViewer.thumbnail.disk", qos: .utility)
