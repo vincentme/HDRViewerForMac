@@ -168,7 +168,7 @@ open HDRViewer.xcodeproj
 # Debug 构建
 xcodebuild -project HDRViewer.xcodeproj -scheme HDRViewer -configuration Debug build
 
-# 测试（191 个）
+# 测试（192 个）
 xcodebuild test -project HDRViewer.xcodeproj -scheme HDRViewer -derivedDataPath build
 
 # Release 包

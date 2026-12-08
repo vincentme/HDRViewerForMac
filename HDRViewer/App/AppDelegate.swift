@@ -732,7 +732,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         memoryMenu.addItem(automaticItem)
         memoryMenu.addItem(.separator())
 
-        for gigabytes in [2, 4, 8, 16] {
+        for gigabytes in [2, 4, 8, 16, 24, 32] {
             let bytes = gigabytes * 1024 * 1024 * 1024
             let item = NSMenuItem(
                 title: MemoryCachePreferences.formatted(bytes),

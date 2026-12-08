@@ -168,7 +168,7 @@ The first run of `build-deps.sh` clones vcpkg and builds the dependencies from s
 # Debug build
 xcodebuild -project HDRViewer.xcodeproj -scheme HDRViewer -configuration Debug build
 
-# Tests (191)
+# Tests (192)
 xcodebuild test -project HDRViewer.xcodeproj -scheme HDRViewer -derivedDataPath build
 
 # Release package

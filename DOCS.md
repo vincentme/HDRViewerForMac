@@ -18,7 +18,7 @@
 - Finder：内置 Finder Sync 扩展，启用后可在文件夹/Finder 空白处右键用 HDRViewer for Mac 打开；扩展启动同一 App 包内的宿主后通过分布式通知送路径；也支持把文件夹或图片拖到主窗口。
 - SDR→HDR：Core ML GMNet + gain map + 11 档强度；原生 HDR 图自动隐藏该控件；邻图预取；内存缓存，不跨启动持久化。
 - 缓存与稳定性：已解码图像、缩略图、预览、gain map 与动画帧共享「内存缓存上限」预算，按比例分配；系统内存压力下裁剪非当前图缓存；解码失败可直接重试；缩略图固定 2x 生成并有磁盘缓存；目录扫描结果按根目录持久化索引（后台读取、增量写回、可手动清理）；调整参数持久化到 Application Support。
-- 工程：GitHub Actions 跑 macOS 15 Debug 测试和 Release 构建；191 个测试。
+- 工程：GitHub Actions 跑 macOS 15 Debug 测试和 Release 构建；192 个测试。
 
 ## 维护约定
 

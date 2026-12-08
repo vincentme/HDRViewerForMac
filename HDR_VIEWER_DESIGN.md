@@ -35,7 +35,7 @@
 - 目录记忆：每个目录最后查看的图片跨会话保存（`folder-memory.json`），按文件 ID 跟随改名。
 - SDR→HDR：Core ML GMNet、gain map、11 档强度、邻图预取、HUD 耗时；gain map 只做内存缓存；原生 HDR 图（内容 headroom > 1.01）隐藏强度控件。
 - 稳定性：系统内存压力下裁剪非当前图解码缓存；CI workflow 已加入仓库。
-- 测试：191 个（1 个真实 RAW 跳过），24 个 baseline fixtures。
+- 测试：192 个（1 个真实 RAW 跳过），24 个 baseline fixtures。
 - 当前主要缺口集中在 CI 实跑验证、性能门槛、gain map 容器导出、UltraHDR/RAW 两阶段代理、参考白/绝对亮度模式；详见 15.8。
 
 ---
@@ -1227,7 +1227,7 @@ struct BrowserState {
 
 当前实现（`ImageLoader`）：
 
-- **已解码缓存**：总预算可在「设置 → 内存缓存上限」调整，默认「自动」= 物理内存的 1/4（限制在 2–8GB），也可固定 2/4/8/16GB。总预算先按比例分给缩略图（5%，128–512MB）、预览（2%，64–256MB）、gain map（8%，256MB–1GB）和动画帧（5%，128–512MB），剩余部分给已解码图像缓存（至少 1GB）。已解码部分约 1/4 分给 `NSCache`（上限 1GB），其余分给大图 LRU 槽位；单张 ≤256MB 进 `NSCache`，更大的进大图槽位，单张上限随预算为 768MB–2GB，当前显示的图不会被淘汰。改设置立即生效并裁掉超出部分。
+- **已解码缓存**：总预算可在「设置 → 内存缓存上限」调整，默认「自动」= min(物理内存/3, 启动可用内存/2)，限制在 2–32GB；可用内存取 free + inactive + speculative 页，在首次访问时确定。也可固定 2/4/8/16/24/32GB。总预算先按比例分给缩略图（5%，128–512MB）、预览（2%，64–256MB）、gain map（8%，256MB–1GB）和动画帧（5%，128–512MB），剩余部分给已解码图像缓存（至少 1GB）。已解码部分约 1/4 分给 `NSCache`（上限 1GB），其余分给大图 LRU 槽位；单张 ≤256MB 进 `NSCache`，更大的进大图槽位，单张上限随预算为 768MB–2GB，当前显示的图不会被淘汰。改设置立即生效并裁掉超出部分。
 - **预取**：用户开始加载当前图时就预读移动方向上的 3 张，再带 1 张反方向，不再等 250ms；预取队列并发，最多 2 张同时解码，用户解码单独占一个槽位。窗口变化时取消已经跳过太远的预取。
 - **JXL 解码**：每个解码器配置 4 个 worker 线程（libjxl 默认单线程），77MP 从约 1.9 秒降到约 1.2 秒；快速浏览主要靠预取覆盖。
 - **同步命中**：命中内存缓存或大图槽位时直接出图，不显示加载态；同一张图正在预取时被用户选中，直接接管在途解码，不再重新排队。
@@ -1756,9 +1756,9 @@ LD_RUNPATH_SEARCH_PATHS = @executable_path/../Frameworks
 - Golden tests：`Tests/GainMapFusionTests.swift` 共 9 个用例全部通过，覆盖元数据解析、`recovery`/`fusedValue` 数学、gamma、offset 与负值截断、以及 2×2 内核输出和 1×1 增益图放大。
 - 浏览性能（77MP JXL 样本）：4 worker 线程下单张解码约 1.2 秒（单线程约 1.9 秒，8 线程约 0.84 秒）；预取完成后前后切换命中大图槽位，约 60–76ms 出图，日志为 `memory hit`。
 - 预取窗口：首屏后立即预读后 3 张，约 1.2 秒内完成两张、1.4 秒内完成第三张；连按 → 或 ← 时窗口按方向切换。
-- 连续快速切换（0.35 秒/张）：前进 6 张、后退 6 张全部 `memory hit`，没有重新解码；8GB 预算下可保留 10 张以上 77MP 图。
+- 连续快速切换（0.35 秒/张）：前进 6 张、后退 6 张全部 `memory hit`，没有重新解码；8GB 手动档下可保留 10 张以上 77MP 图。
 - 在途预取被用户选中时日志为 `promote prefetch`，直接接管原解码任务，不再重复解码同一张图。
-- 内存缓存上限：默认「自动」在本机（32GB+ 物理内存）取 8GB，扣除缩略图、预览、gain map、帧缓存后，日志为 `decoded image cache total=6.4 GB small=1 GB large=5.4 GB`；切到 4GB 后按比例重算，菜单勾选状态正确，选择写入 `UserDefaults`。
+- 内存缓存上限：默认「自动」在本机（96GB 物理内存）约 31GB，扣除缩略图、预览、gain map、帧缓存后，日志为 `decoded image cache total=28.96 GB small=1 GB large=27.96 GB`；切到 4GB 后按比例重算，菜单勾选状态正确，选择写入 `UserDefaults`。
 - 小图（HEIC / JPEG）二次访问命中 `NSCache`，日志为 `memory hit`，不重新解码，也不显示加载提示。
 - 连按 ←/→：过期的 JXL 解码约 100ms 内退出，冷启动的最终图像约 1.2 秒显示；命中预取时直接出图。
 - JXL/RAW 切换时 Quick Look 预览在 0.4 秒内铺满画面，同时显示「正在解码」提示；命中缓存或槽位时不显示该提示。
@@ -1833,9 +1833,9 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 - **RAW**：高光余量由 `extendedDynamicRangeAmount` 控制（Inspector 滑杆，改动需重解码）。解码器把高光上限标定在固定常数（EDR 0/1/2 → 约 1.0×/2.96×/6.40×），默认渲染通常不会用满，差值显示在 Inspector 上。已评估 LibRaw（0.22.3）并否决：解码慢 2.6–6×、画质依赖自建 profile、且样本高光多在传感器阶段已饱和，详见 6.8。`CIRAWFilter` 质量和速度依赖系统版本。
 - **增益图**：JPEG Ultra HDR 用 libultrahdr；HEIC/AVIF 的 ISO 21496-1 自融合已覆盖；拿不到元数据或内核时回退 ImageIO。gain map 自融合目前以单通道为主，多通道元数据仍可完善。
 - **依赖与分发**：libjxl / libultrahdr 以 `minos 15.0` 动态链接并嵌入 `Contents/Frameworks`；当前只编 arm64、ad-hoc 签名、不启用 App Sandbox。缩略图磁盘缓存只有全量清理，没有按文件夹清理。
-- **浏览性能**：内存缓存默认物理内存 1/4（2–8GB），在解码、缩略图、预览、gain map 与帧缓存之间按比例分配；按 `宽×高×8` 估算而非硬上限；预取前进 3 + 后退 1，最多 2 路并发；连续快速切换仍可能落到 Quick Look 预览。
+- **浏览性能**：内存缓存默认 min(物理内存/3, 启动可用内存/2)（2–32GB），在解码、缩略图、预览、gain map 与帧缓存之间按比例分配；按 `宽×高×8` 估算而非硬上限；预取前进 3 + 后退 1，最多 2 路并发；连续快速切换仍可能落到 Quick Look 预览。
 - **扫描**：首次打开和手动刷新仍是一次性全量扫描；`ScanTask` 可取消，但没有进度 UI。FSEvents 是日常增量路径。
-- **测试**：现有 191 个测试（1 个 RAW 跳过）覆盖解码、色彩、gain map、网格排序/分组、目录记忆、缓存裁剪和导出等；未覆盖 DPX/PFM、自动 4K/8K 内存峰值门槛和完整 UI 截图回归。
+- **测试**：现有 192 个测试（1 个 RAW 跳过）覆盖解码、色彩、gain map、网格排序/分组、目录记忆、缓存裁剪和导出等；未覆盖 DPX/PFM、自动 4K/8K 内存峰值门槛和完整 UI 截图回归。
 - **float TIFF**：ImageIO 解出 32-bit 浮点但 `CGImage` 不带色彩空间；当前按线性直通，严格色彩管理需要按 `ProfileName` 补 profile。
 - **SDR→HDR**：仅 SDR 单帧；gain map 只做内存缓存（32 张，容量为总预算的 8%，256MB–1GB），不跨启动持久化；保存是 PQ PNG/SDR PNG/JPEG，暂不写 ISO 21496-1/AVIF/Ultra HDR 容器。
 - **调整参数**：持久化在 Application Support，按文件身份 + 修改时间区分；解码缓存和 gain map 不持久化。
@@ -1902,7 +1902,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 
 **2. CI 与性能/UI 回归**
 
-- 现状：本地有 191 个测试和 24 个 baseline fixtures；`.github/workflows/ci.yml` 已在仓库中，但还没有远端运行结果、性能门槛和自动 UI 截图。
+- 现状：本地有 192 个测试和 24 个 baseline fixtures；`.github/workflows/ci.yml` 已在仓库中，但还没有远端运行结果、性能门槛和自动 UI 截图。
 - 下一步：
   - 先让 GitHub Actions 在 macOS 15 跑通测试和 Release，再扩到 macOS 26、TSan/ASan、baseline 解码；
   - 截图回归覆盖工具栏溢出、网格、侧栏宽度、胶片条死区等关键布局；

@@ -115,6 +115,43 @@ final class DecodedImageCacheTests: XCTestCase {
         XCTAssertNil(cache.immediateImage(for: "a"))
     }
 
+    func testRecommendedBytesUsesPhysicalAndAvailableMemory() {
+        let gb = 1024 * 1024 * 1024
+
+        // 大内存机器：物理/3 与可用/2 取小，最高 32GB。
+        XCTAssertEqual(
+            MemoryCachePreferences.recommendedBytes(
+                physicalMemory: 96 * gb,
+                availableMemory: 64 * gb
+            ),
+            32 * gb
+        )
+        // 中等内存：min(物理/3, 可用/2)。
+        XCTAssertEqual(
+            MemoryCachePreferences.recommendedBytes(
+                physicalMemory: 16 * gb,
+                availableMemory: 10 * gb
+            ),
+            5 * gb
+        )
+        // 小内存：不低于 2GB。
+        XCTAssertEqual(
+            MemoryCachePreferences.recommendedBytes(
+                physicalMemory: 4 * gb,
+                availableMemory: 1 * gb
+            ),
+            2 * gb
+        )
+        // 拿不到可用内存时退回物理内存的 1/4。
+        XCTAssertEqual(
+            MemoryCachePreferences.recommendedBytes(
+                physicalMemory: 32 * gb,
+                availableMemory: nil
+            ),
+            8 * gb
+        )
+    }
+
     func testDerivedBudgetsFollowConfiguredLimit() {
         let mb = 1024 * 1024
         let twoGB = 2 * 1024 * mb

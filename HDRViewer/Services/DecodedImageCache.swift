@@ -1,17 +1,28 @@
+import Darwin
 import Foundation
 
-/// 已解码图像的内存预算。0 表示按物理内存自动取值。
+/// 已解码图像的内存预算。0 表示按物理内存与启动可用内存自动取值。
 enum MemoryCachePreferences {
     static let key = "HDRViewer.memoryCacheLimitBytes"
 
-    static var storedValue: Int {
-        UserDefaults.standard.integer(forKey: key)
+    /// 自动值在首次访问时确定：物理内存的 1/3，且不超过启动可用内存的一半，
+    /// 限制在 2–32GB。可用内存取 free + inactive + speculative 页。
+    static let recommendedBytes: Int = recommendedBytes(
+        physicalMemory: Int(ProcessInfo.processInfo.physicalMemory),
+        availableMemory: availableMemoryBytes()
+    )
+
+    /// 纯函数，便于测试不同物理内存 / 可用内存组合。
+    static func recommendedBytes(physicalMemory: Int, availableMemory: Int?) -> Int {
+        let physical = max(physicalMemory, 0)
+        let byPhysical = physical / 3
+        let byAvailable = availableMemory.map { max($0, 0) / 2 } ?? (physical / 4)
+        let target = min(byPhysical, byAvailable)
+        return min(max(target, 2 * 1024 * 1024 * 1024), 32 * 1024 * 1024 * 1024)
     }
 
-    /// 自动值取物理内存的 1/4，限制在 2–8GB。
-    static var recommendedBytes: Int {
-        let quarter = Int(ProcessInfo.processInfo.physicalMemory / 4)
-        return min(max(quarter, 2 * 1024 * 1024 * 1024), 8 * 1024 * 1024 * 1024)
+    static var storedValue: Int {
+        UserDefaults.standard.integer(forKey: key)
     }
 
     static var configuredBytes: Int {
@@ -33,6 +44,24 @@ enum MemoryCachePreferences {
 
     static func formatted(_ bytes: Int) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .memory)
+    }
+
+    private static func availableMemoryBytes() -> Int? {
+        var stats = vm_statistics64()
+        var count = mach_msg_type_number_t(
+            MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size
+        )
+        let result = withUnsafeMutablePointer(to: &stats) { raw in
+            raw.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { pointer in
+                host_statistics64(mach_host_self(), HOST_VM_INFO64, pointer, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return nil }
+        let pageSize = Int64(vm_kernel_page_size)
+        let pages = Int64(stats.free_count)
+            + Int64(stats.inactive_count)
+            + Int64(stats.speculative_count)
+        return Int(pages * pageSize)
     }
 }
 
