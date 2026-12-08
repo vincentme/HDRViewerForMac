@@ -162,7 +162,6 @@ final class ScanIndexStore {
     func scheduleSave(root: URL, items: [ImageItem], directories: [String: DirectoryStamp]) {
         guard items.count <= Self.maxItems, directories.count <= Self.maxDirectories else { return }
 
-        let keyPath = root.standardizedFileURL.path
         queue.async { [weak self] in
             guard let self else { return }
             self.pendingWrite?.cancel()
