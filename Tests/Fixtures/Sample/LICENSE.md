@@ -1,6 +1,6 @@
 # Sample images
 
-The six photographs in this directory were taken by **Vincentme** and are licensed under the
+The eight photographs in this directory were taken by **Vincentme** and are licensed under the
 [Creative Commons Attribution 4.0 International License (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/).
 
 You may copy, distribute, modify and use them commercially, provided you give appropriate credit,

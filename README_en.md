@@ -186,7 +186,7 @@ python3 scripts/gmnet_export.py \
   --output HDRViewer/Resources/GMNet.mlpackage
 ```
 
-Test media is generated at runtime; the repository contains 24 baseline fixtures and six screenshot samples. Real RAW media can be pointed at with `HDRVIEWER_TEST_SAMPLES=~/Pictures/2025/04`. CI builds dependencies, runs tests and compiles Release on macOS 15.
+Test media is generated at runtime; the repository contains 24 baseline fixtures and eight screenshot samples. Real RAW media can be pointed at with `HDRVIEWER_TEST_SAMPLES=~/Pictures/2025/04`. CI builds dependencies, runs tests and compiles Release on macOS 15.
 
 ## Known limitations
 
@@ -215,4 +215,4 @@ Third-party dynamic libraries distributed with the app (libjxl, libultrahdr, Bro
 
 ### Sample image license
 
-The six photographs in [`Tests/Fixtures/Sample`](Tests/Fixtures/Sample) were taken by **Vincentme** and are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). You may copy, distribute, modify and use them commercially, provided you give appropriate credit, include a link to the license, and indicate whether changes were made. This license applies only to the sample photographs and does not change the Apache-2.0 license covering the source code; see [`Tests/Fixtures/Sample/LICENSE.md`](Tests/Fixtures/Sample/LICENSE.md).
+The eight photographs in [`Tests/Fixtures/Sample`](Tests/Fixtures/Sample) were taken by **Vincentme** and are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). You may copy, distribute, modify and use them commercially, provided you give appropriate credit, include a link to the license, and indicate whether changes were made. This license applies only to the sample photographs and does not change the Apache-2.0 license covering the source code; see [`Tests/Fixtures/Sample/LICENSE.md`](Tests/Fixtures/Sample/LICENSE.md).

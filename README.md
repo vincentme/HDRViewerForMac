@@ -186,7 +186,7 @@ python3 scripts/gmnet_export.py \
   --output HDRViewer/Resources/GMNet.mlpackage
 ```
 
-测试素材在运行时生成；仓库含 24 个 baseline fixtures 与 6 张界面样张。真实 RAW 可用 `HDRVIEWER_TEST_SAMPLES=~/Pictures/2025/04` 指定目录。CI 在 macOS 15 上跑依赖构建、测试和 Release 编译。
+测试素材在运行时生成；仓库含 24 个 baseline fixtures 与 8 张界面样张。真实 RAW 可用 `HDRVIEWER_TEST_SAMPLES=~/Pictures/2025/04` 指定目录。CI 在 macOS 15 上跑依赖构建、测试和 Release 编译。
 
 ## 已知限制
 
@@ -215,4 +215,4 @@ python3 scripts/gmnet_export.py \
 
 ### 样张许可
 
-[`Tests/Fixtures/Sample`](Tests/Fixtures/Sample) 中的 6 张照片由 **Vincentme** 拍摄，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可，可自由复制、分发、修改和商用，但需保留署名、附上许可链接并注明是否修改。该许可仅适用于这些样张照片，不改变源代码的 Apache-2.0 许可；详见 [`Tests/Fixtures/Sample/LICENSE.md`](Tests/Fixtures/Sample/LICENSE.md)。
+[`Tests/Fixtures/Sample`](Tests/Fixtures/Sample) 中的 8 张照片由 **Vincentme** 拍摄，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可，可自由复制、分发、修改和商用，但需保留署名、附上许可链接并注明是否修改。该许可仅适用于这些样张照片，不改变源代码的 Apache-2.0 许可；详见 [`Tests/Fixtures/Sample/LICENSE.md`](Tests/Fixtures/Sample/LICENSE.md)。

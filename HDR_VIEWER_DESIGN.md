@@ -1879,7 +1879,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 | P1 | SDR→HDR（GMNet） | 查看、基础调整与 HDR PQ PNG 保存已接入；gain map 容器导出/性能验收未做 | 15.9 |
 | P1 | 错误与可发现性 | 错误提示偏少；快捷键无速查；可访问性未系统补齐 | 10、3.3 |
 | P2 | Swift 6 并发 | 大量 GCD + token + dispatchPrecondition | 9.1 |
-| P2 | 控制器拆分 | `MainViewController` 约 1078 行，`ImageViewController`/`BrowserViewController` 各约 640 行 | 9 |
+| P2 | 控制器拆分 | `MainViewController` 约 2850 行，`ImageViewController` / `BrowserViewController` 分别约 1270 / 850 行 | 9 |
 | P2 | 格式细节 | gain map 单通道、RAW headroom 4.0、float TIFF 无 profile、JXL 动画 1GB 预算 | 4.5、6.8、15.4 |
 
 #### 15.8.1 P0：最影响实际使用
@@ -1944,7 +1944,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 
 **2. 继续拆控制器**
 
-- 当前 `MainViewController` 约 1078 行，`ImageViewController` 约 639 行，`BrowserViewController` 约 645 行。
+- 当前 `MainViewController` 约 2851 行，`ImageViewController` 约 1267 行，`BrowserViewController` 约 853 行。
 - 可拆：工具栏状态、筛选/搜索、加载/错误展示、元数据同步、目录树选择逻辑。
 - 原则：保持行为不变、每步有测试；不要为了行数做一次性大重写。
 
@@ -1961,7 +1961,7 @@ HDRViewer.app/Contents/MacOS/HDRViewer /path/to/folder
 2. P1 根据用户方向选择：参考 HDR、对比、错误提示、gain map 导出。
 3. P2 与 P1 并行小步做，不做大爆炸重构。
 
-> 基线状态：当前测试 171 个（1 个真实 RAW 跳过），fixtures 24 个（约 29MB）；CI workflow 已加入但尚未远端实跑；所有 P0/P1/P2 项在实现后都应先进入本路线图和 baseline/CI 验收，再标记完成。
+> 基线状态：当前测试 192 个（1 个真实 RAW 跳过），fixtures 24 个（约 29MB）；CI workflow 已加入但尚未远端实跑；所有 P0/P1/P2 项在实现后都应先进入本路线图和 baseline/CI 验收，再标记完成。
 
 ### 15.9 SDR→HDR（GMNet）摘要
 
