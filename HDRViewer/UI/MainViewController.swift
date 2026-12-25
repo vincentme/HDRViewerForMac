@@ -1907,7 +1907,19 @@ final class MainViewController: NSViewController {
             return
         }
         let suffix = lastSkippedCount > 0 ? L10n.skipped(lastSkippedCount) : ""
-        statusLabel.stringValue = L10n.photos(currentFolderItems.count) + suffix
+        let total = currentFolderItems.count
+        if let current = currentImage,
+           let index = currentFolderItems.firstIndex(where: { $0.isSameFile(as: current) }) {
+            statusLabel.stringValue = L10n.photoPosition(index + 1, total: total) + suffix
+        } else {
+            statusLabel.stringValue = L10n.photos(total) + suffix
+        }
+    }
+
+    /// 换图 / 排序后同步工具栏位置与胶片条副标题。
+    private func refreshPositionDisplays() {
+        updateStatus()
+        filmstripViewController.refreshPosition()
     }
 
     /// 在状态栏短暂显示提示，几秒后恢复成张数。
@@ -2131,6 +2143,7 @@ final class MainViewController: NSViewController {
                 images: slideshowPlaylist?.items ?? ordered
             )
         }
+        updateStatus()
     }
 
     /// 两批图片是否同一组文件（与顺序无关）：只建一个 Set，避免每次排序变化都建两个。
@@ -2156,6 +2169,7 @@ final class MainViewController: NSViewController {
         if let current = currentImage {
             if item.url == current.url, item.modificationDate == current.modificationDate {
                 selectInBrowsers(item)
+                refreshPositionDisplays()
                 return
             }
             if item.isSameFile(as: current), item.modificationDate == current.modificationDate {
@@ -2165,6 +2179,7 @@ final class MainViewController: NSViewController {
                 selectInBrowsers(item)
                 imageViewController.updateFileName(item.displayPath)
                 metadataPanel.updateFileName(item.displayPath, fileURL: item.url)
+                refreshPositionDisplays()
                 return
             }
         }
@@ -2191,6 +2206,7 @@ final class MainViewController: NSViewController {
         }
         updateBackdrop(for: item)
         decode.begin(item: item, images: images)
+        refreshPositionDisplays()
     }
 
     /// 同步胶片条与网格的选中；两者共用同一份图片列表和选中语义。

@@ -25,6 +25,13 @@ enum L10n {
         isChinese ? "\(count) 张" : "\(count) image\(count == 1 ? "" : "s")"
     }
 
+    /// 当前图片位置：第几张 / 总张数。
+    static func photoPosition(_ index: Int, total: Int) -> String {
+        isChinese
+            ? "第 \(index)/\(total) 张"
+            : "\(index) of \(total) image\(total == 1 ? "" : "s")"
+    }
+
     static func skipped(_ count: Int) -> String {
         isChinese ? "，跳过 \(count) 项" : ", \(count) skipped"
     }

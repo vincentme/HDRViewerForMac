@@ -17,6 +17,7 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
     private let sortDirectionButton = NSButton()
     private var sortKey: GridSortKey = ViewPreferences.gridSort
     private var sortAscending = ViewPreferences.gridSortAscending
+    private var folderName: String?
 
     private var isCollapsed = false
     /// 隐藏 / 折叠期间收到数据变化，等重新可见后再配置。
@@ -195,15 +196,17 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
         emptyHint: String = L10n.t("当前目录没有直接图片", "No direct images in this folder")
     ) {
         isDataStale = false
-        subtitleLabel.stringValue = folderName.map { "\($0) · \(L10n.photos(images.count))" } ?? ""
+        self.folderName = folderName
         setImages(images)
         setHint(images.isEmpty ? emptyHint : nil)
         setSortControlsEnabled(!images.isEmpty)
         updateCollectionFrame()
         applySelection(selected)
+        updateSubtitle()
     }
 
     func clear() {
+        folderName = nil
         subtitleLabel.stringValue = ""
         pendingRevealIndex = nil
         isDataStale = false
@@ -211,6 +214,24 @@ final class FilmstripViewController: ThumbnailBrowserViewController {
         setHint(nil)
         setSortControlsEnabled(false)
         updateCollectionFrame()
+    }
+
+    /// 当前选中变化后刷新「第几张 / 总张数」。
+    func refreshPosition() {
+        updateSubtitle()
+    }
+
+    private func updateSubtitle() {
+        guard let folderName else {
+            subtitleLabel.stringValue = ""
+            return
+        }
+        let total = images.count
+        if let index = currentFlatIndex, images.indices.contains(index) {
+            subtitleLabel.stringValue = "\(folderName) · \(L10n.photoPosition(index + 1, total: total))"
+        } else {
+            subtitleLabel.stringValue = "\(folderName) · \(L10n.photos(total))"
+        }
     }
 
     /// 隐藏/折叠时数据变化只做标记，避免不可见的 reloadData。
