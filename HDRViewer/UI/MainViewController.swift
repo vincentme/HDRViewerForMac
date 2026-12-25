@@ -14,11 +14,11 @@ final class MainViewController: NSViewController {
         thumbnailProvider: thumbnailProvider
     )
     private let scanner = FolderScanner()
-    private let scanIndexStore = ScanIndexStore()
+    private let scanIndexStore = ScanIndexStore.shared
     private let decode = DecodeCoordinator()
     private let sdrToHDR = SDRToHDRController()
     private let adjustmentStore = AdjustmentStore.shared
-    private let recentFolders = RecentFoldersStore()
+    private let recentFolders = RecentFoldersStore.shared
     private let folderWatcher = FolderWatcher()
     private var sidebarSplitItem: NSSplitViewItem?
     private var inspectorSplitItem: NSSplitViewItem?
@@ -56,10 +56,16 @@ final class MainViewController: NSViewController {
         handle.onEndDrag = { [weak self] in self?.endInspectorEdgeDrag() }
         return handle
     }()
-    private let folderMemory = FolderMemory(fileURL: FolderMemory.defaultFileURL())
+    private let folderMemory = FolderMemory.shared
     private var currentFolderURL: URL?
     private var currentFolderItems: [ImageItem] = []
-    private var currentFolderDisplayName: String?
+    private var currentFolderDisplayName: String? {
+        didSet {
+            if oldValue != currentFolderDisplayName {
+                onFolderNameChange?(currentFolderDisplayName)
+            }
+        }
+    }
     private var currentFolderEmptyHint = ""
     /// 切换目录时先让网格算好排序，暂不把中间顺序同步给胶片条。
     private var isApplyingFolderChange = false
@@ -99,6 +105,8 @@ final class MainViewController: NSViewController {
     var onSlideshowStateChange: (() -> Void)?
     /// 幻灯片设置要求进入沉浸模式时由窗口层负责全屏 + 禅模式。
     var onRequestImmersiveMode: (() -> Void)?
+    /// 当前目录名变化时通知窗口层更新标题（窗口菜单里区分多个窗口）。
+    var onFolderNameChange: ((String?) -> Void)?
     /// 开始 / 停止幻灯片时由窗口层记录、恢复播放前的窗口状态。
     var onSlideshowStarted: (() -> Void)?
     var onSlideshowStopped: (() -> Void)?
@@ -144,6 +152,7 @@ final class MainViewController: NSViewController {
     private var appliedScanFingerprint: UInt64?
     private var appliedScanRoot: URL?
     private var statusResetWorkItem: DispatchWorkItem?
+    private var memoryPressureToken: Int?
     private var rootURL: URL?
     /// 当前缩放百分比（renderer draw 时回传）；未加载图像时不上屏。
     private var zoomPercent: Int = 100
@@ -435,9 +444,8 @@ final class MainViewController: NSViewController {
                 force: self.isSlideshowActive
             )
         }
-        MemoryPressureMonitor.shared.onChange = { [weak self] level in
+        memoryPressureToken = MemoryPressureMonitor.shared.addObserver { [weak self] level in
             guard let self else { return }
-
             // 缓存裁剪不依赖“自动暂停预取”开关；先保护当前图，再处理预取策略。
             self.decode.trimMemoryCache(level: level, keeping: self.currentImage)
             // 缩略图内存缓存按需重建，压力下先整体释放；磁盘缓存保留。
@@ -559,6 +567,9 @@ final class MainViewController: NSViewController {
         slideshowReadinessTimer?.invalidate()
         folderWatcher.stop()
         folderMemory.flush()
+        if let memoryPressureToken {
+            MemoryPressureMonitor.shared.removeObserver(memoryPressureToken)
+        }
         NotificationCenter.default.removeObserver(self)
     }
 
@@ -1047,18 +1058,24 @@ final class MainViewController: NSViewController {
     }
 
     /// 菜单入口：调整所有内存缓存的上限（查看器解码、缩略图、预览、gain map、动画帧）。
-    func setMemoryCacheLimit(bytes: Int) {
+    func setMemoryCacheLimit(bytes: Int, announce: Bool = true) {
         MemoryCachePreferences.set(bytes)
-        decode.applyMemoryBudget()
-        thumbnailProvider.applyMemoryBudget()
-        sdrToHDR.applyMemoryBudget()
-        imageViewController.applyMemoryBudget()
+        applyMemoryCacheBudget()
+        guard announce else { return }
 
         let effective = MemoryCachePreferences.configuredBytes
         let text = bytes == 0
             ? L10n.t("自动（\(MemoryCachePreferences.formatted(effective))）", "Auto (\(MemoryCachePreferences.formatted(effective)))")
             : MemoryCachePreferences.formatted(effective)
         showTransientStatus(L10n.t("内存缓存上限 \(text)", "Memory cache limit \(text)"))
+    }
+
+    /// 按当前偏好重新应用所有内存缓存上限（多窗口共享同一设置）。
+    func applyMemoryCacheBudget() {
+        decode.applyMemoryBudget()
+        thumbnailProvider.applyMemoryBudget()
+        sdrToHDR.applyMemoryBudget()
+        imageViewController.applyMemoryBudget()
     }
 
     /// 菜单入口：大图解码尺寸（0 表示全尺寸）。

@@ -5,6 +5,8 @@ import Foundation
 /// 目录被删空或图片消失时按「原索引 → 第一张」的顺序兜底；
 /// 条目上限 512，避免长时间浏览后无限增长。传入 fileURL 时跨启动持久化。
 final class FolderMemory {
+    static let shared = FolderMemory(fileURL: FolderMemory.defaultFileURL())
+
     private struct Entry: Codable {
         let path: String
         let fileID: Data?

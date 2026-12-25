@@ -176,6 +176,7 @@ final class ViewCommandRouter {
 
     /// 纯字母快捷键：F 禅模式、G 网格、E 单张、P 幻灯片。
     private func handleCharacterShortcut(_ event: NSEvent) -> NSEvent? {
+        guard let window, event.windowNumber == window.windowNumber else { return event }
         guard let key = event.charactersIgnoringModifiers?.lowercased(),
               key == "f" || key == "g" || key == "e" || key == "p"
         else { return event }
@@ -183,10 +184,10 @@ final class ViewCommandRouter {
         let blocked: NSEvent.ModifierFlags = [.command, .control, .option]
         guard event.modifierFlags.intersection(blocked).isEmpty else { return event }
 
-        let responder = window?.firstResponder
+        let responder = window.firstResponder
         guard !(responder is NSText || responder is NSTextField) else { return event }
         // 弹窗 / sheet 打开时不响应视图快捷键，避免在设置面板后面启动幻灯片。
-        guard window?.attachedSheet == nil else { return event }
+        guard window.attachedSheet == nil else { return event }
 
         // 长按只触发一次。
         if event.isARepeat { return nil }

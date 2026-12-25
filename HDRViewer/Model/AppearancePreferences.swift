@@ -31,7 +31,11 @@ enum AppearancePreferences {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
     }
 
-    static func apply() {
-        NSApp.appearance = mode.appearance
+    static func apply(_ mode: Mode = AppearancePreferences.mode) {
+        let appearance = mode.appearance
+        NSApp.appearance = appearance
+        for window in NSApp.windows {
+            window.appearance = appearance
+        }
     }
 }

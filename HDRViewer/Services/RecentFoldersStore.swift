@@ -1,6 +1,8 @@
 import Foundation
 
 final class RecentFoldersStore {
+    static let shared = RecentFoldersStore()
+
     private let defaultsKey = "HDRViewer.recentFolders"
     private let maxCount = 10
     private let defaults = UserDefaults.standard

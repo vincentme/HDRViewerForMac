@@ -41,6 +41,7 @@ Every image enters a linear BT.2020 (`extendedLinearITUR_2020`) floating-point w
 - Each folder remembers its last viewed image across sessions; renames are followed by file identity.
 - **Slideshow**: order / shuffle, include subfolders, custom interval and transition, optional immersive mode (full screen + Zen). `P` starts / resumes / stops with the saved settings; the playback bar auto-hides after 3 seconds; when the next image or its AI HDR data is not ready, the switch waits briefly instead of flashing.
 - Animation playback, folder search, Finder extension context menu, drag-and-drop opening; Chinese/English and light/dark appearance follow the system, `F` enters Zen mode.
+- **Multiple windows**: one window opens by default; “File → New Window” (`Cmd+N`) creates a blank window and “Close Window” (`Cmd+W`) closes the current one. Each window browses its own folder independently, while menus and shortcuts act on the current window; the “Window” menu manages open windows.
 
 ### Editing and export
 
@@ -91,6 +92,8 @@ The archive includes `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md` and the `Lice
 | Action | How |
 |---|---|
 | Open a folder | `Cmd+O`, or menu “File → Open Folder…” |
+| New / close window | `Cmd+N` for a new window; `Cmd+W` closes the current window |
+| Switch / manage windows | The “Window” menu lists open windows and offers Minimize, Zoom and Bring All to Front |
 | Open a single image | Finder right-click → “Open With → HDRViewer for Mac”; lists the parent folder and selects the image |
 | Drag to open | Drag a folder or image onto the window or the Dock icon |
 | Command line | `open -b com.yunlu.HDRViewer ~/Pictures`, or point it at a single image |

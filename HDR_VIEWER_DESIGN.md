@@ -254,6 +254,7 @@
 - 图片画布默认跟随主题：深色炭灰 / 浅色暖灰；`ToneMapPipeline` 的清屏色改用 `MTKView.clearColor`，不再硬编码黑色。
 - 右侧 inspector 顶部固定 HDR 直方图（-8…+4 EV，标出 1× 与内容 headroom，可切换亮度 / RGB）和共用刻度的内容 / 显示 headroom 仪表：蓝条表示图像内容高光余量，绿色竖标表示当前屏幕可显示范围；仪表同时显示系统亮度档位；内容超过当前显示范围时显示「HDR 高光已压缩」，若当前显示余量为 1× 则明确标注为 SDR 显示范围；tooltip 说明亮度/参考模式/热状态会影响系统提供的有效 display headroom；直方图在 192px 缩略图上异步计算，用 token 丢弃换图后的旧结果；参数按图像 / 拍摄 / 文件分组并可折叠，文件分组放最后，显示目录、大小、修改时间、格式。
 - 潜在 headroom 是屏幕的固定能力（如 16×），不作为常驻仪表行，也不放在 Cmd+D HUD 常驻行里，只放在仪表 tooltip 中。屏幕亮度档位通过可选的 DisplayServices 只读 SPI 每秒刷新，读不到时显示“—”；它不是 SDR 白占面板峰值亮度的比例；显示 headroom 仍以 `NSScreen.maximumExtendedDynamicRangeColorComponentValue` 的当前有效值为准，不做亮度到 headroom 的自定义换算。
+- 多窗口：默认打开一个窗口，「文件 → 新建窗口（⌘N）」新建空白窗口并与参考窗口错开，「文件 → 关闭窗口（⌘W）」只关当前窗口；全部关闭后应用保留，点击 Dock 图标重新开窗。菜单项走 nil-target 响应链定位 key window 的 `MainWindowController`，快捷键监听按 `windowNumber` 过滤，「窗口」菜单由 AppKit 自动列出打开窗口；目录记忆 / 最近文件夹 / 扫描索引跨窗口共享，内存压力观察改为多播。
 - 主菜单补全标准「编辑」菜单，搜索框与可选中的参数值支持 Cmd+A / C / V。
 - 左栏顶部是目录搜索框，按名称定位并选中目录；F 通过本地 key monitor 一键收起 / 恢复左右侧栏、工具栏、胶片条和 HUD，并把预览顶边贴到窗口顶部（透明标题栏覆盖），文本输入获得焦点时放行字符；原生全屏同样隐藏工具栏并让预览铺满，退出全屏 / 禅模式时按剩余沉浸状态恢复；启动时信息面板按 `HDRViewer.MetadataHidden` 恢复，避免 split autosave 记住禅模式下的折叠状态。
 - HUD 默认关闭，`Cmd+D`、工具栏 HUD 按钮或「查看 → 显示 HUD」切换；禅模式不写入胶片条 / HUD 的用户偏好，退出时恢复进入前状态。

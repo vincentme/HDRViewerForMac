@@ -4,6 +4,9 @@ import FinderSync
 final class MainWindowController: NSWindowController {
     let mainViewController = MainViewController()
     let recentMenu = NSMenu()
+    /// 窗口即将关闭：由 AppDelegate 释放控制器并更新窗口计数。
+    var onClose: (() -> Void)?
+    private(set) var isClosed = false
     private var keyRouter: ViewCommandRouter?
     /// 标题栏双击缩放；工具栏铺满标题栏条带，系统原生行为收不到事件。
     private var titlebarDoubleClickZoom: TitlebarDoubleClickZoom?
@@ -63,7 +66,7 @@ final class MainWindowController: NSWindowController {
         return control
     }()
 
-    convenience init() {
+    convenience init(restoringFrame: Bool = true) {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1320, height: 860),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -80,6 +83,10 @@ final class MainWindowController: NSWindowController {
 
         self.init(window: window)
         window.delegate = self
+        mainViewController.onFolderNameChange = { [weak self] folderName in
+            guard let self, let window = self.window else { return }
+            window.title = folderName.map { "\($0) — HDRViewer for Mac" } ?? "HDRViewer for Mac"
+        }
         // 工具栏状态同步：缩放模式 / 胶片条可见性变化（菜单、快捷键、禅模式、
         // 目录切换都汇聚到这两条路径）实时反映到工具栏控件上。
         mainViewController.onZoomModeChange = { [weak self] mode in
@@ -115,8 +122,31 @@ final class MainWindowController: NSWindowController {
         // 设置 contentViewController 会把窗口收缩到最小尺寸，尺寸恢复必须放在其后。
         window.setContentSize(NSSize(width: 1320, height: 860))
         window.center()
-        window.setFrameUsingName("HDRViewer.MainWindow")
-        window.setFrameAutosaveName("HDRViewer.MainWindow")
+        if restoringFrame {
+            window.setFrameUsingName("HDRViewer.MainWindow")
+            window.setFrameAutosaveName("HDRViewer.MainWindow")
+        }
+    }
+
+    /// 新窗口相对参考窗口向右下错开，并限制在当前屏幕可视区内。
+    func cascade(from referenceWindow: NSWindow?) {
+        guard let window else { return }
+        let size = window.frame.size
+        var origin = window.frame.origin
+        if let referenceWindow {
+            origin = NSPoint(
+                x: referenceWindow.frame.minX + 24,
+                y: referenceWindow.frame.minY - 24
+            )
+        }
+        if let screen = referenceWindow?.screen ?? NSScreen.main ?? NSScreen.screens.first {
+            let visible = screen.visibleFrame
+            let maxX = max(visible.minX, visible.maxX - size.width)
+            let maxY = max(visible.minY, visible.maxY - size.height)
+            origin.x = min(max(origin.x, visible.minX), maxX)
+            origin.y = min(max(origin.y, visible.minY), maxY)
+        }
+        window.setFrame(NSRect(origin: origin, size: size), display: false)
     }
 
     override func windowDidLoad() {
@@ -148,6 +178,11 @@ final class MainWindowController: NSWindowController {
 
     @objc func openFolder(_ sender: Any?) {
         mainViewController.openFolder(sender)
+    }
+
+    /// 文件 → 关闭窗口（⌘W）。
+    @objc func closeWindow(_ sender: Any?) {
+        window?.performClose(sender)
     }
 
     @objc func saveImage(_ sender: Any?) {
@@ -195,8 +230,7 @@ final class MainWindowController: NSWindowController {
     /// 菜单动作持久化；`--ui-script` 的 appearance 步骤传 persist: false。
     func setAppearanceMode(_ mode: AppearancePreferences.Mode, persist: Bool = true) {
         if persist { AppearancePreferences.mode = mode }
-        AppearancePreferences.apply()
-        window?.appearance = mode.appearance
+        AppearancePreferences.apply(mode)
         window?.backgroundColor = .windowBackgroundColor
     }
 
@@ -559,7 +593,20 @@ final class MainWindowController: NSWindowController {
 
     @objc func setMemoryCacheLimit(_ sender: NSMenuItem) {
         guard let value = sender.representedObject as? NSNumber else { return }
-        mainViewController.setMemoryCacheLimit(bytes: value.intValue)
+        let bytes = value.intValue
+        let controllers = NSApp.windows
+            .compactMap { $0.windowController as? MainWindowController }
+            .filter { !$0.isClosed }
+        if controllers.contains(where: { $0 === self }) {
+            for controller in controllers {
+                controller.mainViewController.setMemoryCacheLimit(
+                    bytes: bytes,
+                    announce: controller === self
+                )
+            }
+        } else {
+            mainViewController.setMemoryCacheLimit(bytes: bytes)
+        }
     }
 
     @objc func toggleImagePrefetch(_ sender: Any?) {
@@ -581,9 +628,12 @@ final class MainWindowController: NSWindowController {
 
 extension MainWindowController: NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
+        isClosed = true
         // 关窗不需要恢复全屏 / 禅模式，避免退出过程中触发窗口动画。
         preSlideshowPresentation = nil
         mainViewController.stopSlideshow()
+        mainViewController.flushFolderMemory()
+        onClose?()
     }
 
     func windowDidEnterFullScreen(_ notification: Notification) {

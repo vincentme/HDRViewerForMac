@@ -1,9 +1,10 @@
 import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var windowController: MainWindowController?
+    private var windowControllers: [MainWindowController] = []
     /// Launch Services 可能在 applicationDidFinishLaunching 之前送来打开事件。
     private var pendingOpenURL: URL?
+    private var launchCompleted = false
 
     override init() {
         super.init()
@@ -26,10 +27,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // 外观可在「设置 → 外观」里切换，默认跟随系统。
         AppearancePreferences.apply()
-        let controller = MainWindowController()
-        windowController = controller
-        buildMenu(openFolderTarget: controller)
+        buildMenu()
+        let controller = makeWindowController(restoringFrame: true)
         controller.showWindow(nil)
+        launchCompleted = true
+        NSLog("[HDRViewer] window opened, count=\(openWindowControllers().count)")
 
         // 命令行传目录或图片文件：`HDRViewer <path>`
         // Release 版同样生效，便于脚本化冒烟与打包后验证。
@@ -71,9 +73,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let index = arguments.firstIndex(of: "--ui-script"), arguments.count > index + 1 {
             let steps = arguments[index + 1].split(separator: ",")
             scriptSteps = steps.count
+            let primaryController = controller
             for (offset, step) in steps.enumerated() {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8 + Double(offset) * 0.7) {
-                    if step.hasPrefix("folder:") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8 + Double(offset) * 0.7) { [weak self] in
+                    guard let self else { return }
+                    let controller = self.activeWindowController() ?? primaryController
+                    if step == "newwindow" {
+                        self.newWindow(nil)
+                    } else if step == "closewindow" {
+                        controller.closeWindow(nil)
+                    } else if step.hasPrefix("window:") {
+                        let index = (Int(step.dropFirst("window:".count)) ?? 1) - 1
+                        let controllers = self.openWindowControllers()
+                        if controllers.indices.contains(index) {
+                            let target = controllers[index]
+                            if target.window?.isMiniaturized == true {
+                                target.window?.deminiaturize(nil)
+                            }
+                            target.window?.makeKeyAndOrderFront(nil)
+                        }
+                    } else if step.hasPrefix("openpath:") {
+                        controller.openURL(at: URL(fileURLWithPath: String(step.dropFirst("openpath:".count))))
+                    } else if step.hasPrefix("menu:") {
+                        let selector = NSSelectorFromString(String(step.dropFirst("menu:".count)) + ":")
+                        NSApp.sendAction(selector, to: nil, from: nil)
+                    } else if step.hasPrefix("folder:") {
                         controller.selectFolder(titled: String(step.dropFirst("folder:".count)))
                     } else if step.hasPrefix("image:") {
                         controller.selectImage(named: String(step.dropFirst("image:".count)))
@@ -187,8 +211,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let index = arguments.firstIndex(of: "--snapshot"), arguments.count > index + 1 {
             let path = arguments[index + 1]
             let delay = max(2.0, 1.0 + Double(scriptSteps) * 0.7 + 1.0)
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                controller.captureSnapshot(to: path)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                (self?.activeWindowController() ?? controller).captureSnapshot(to: path)
                 NSApp.terminate(nil)
             }
         }
@@ -197,8 +221,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let index = arguments.firstIndex(of: "--window-snapshot"), arguments.count > index + 1 {
             let path = arguments[index + 1]
             let delay = max(2.0, 1.0 + Double(scriptSteps) * 0.7 + 1.0)
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                controller.captureWindowSnapshot(to: path)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                (self?.activeWindowController() ?? controller).captureWindowSnapshot(to: path)
                 NSApp.terminate(nil)
             }
         }
@@ -206,8 +230,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let index = arguments.firstIndex(of: "--backdrop-snapshot"), arguments.count > index + 1 {
             let path = arguments[index + 1]
             let delay = max(2.0, 1.0 + Double(scriptSteps) * 0.7 + 1.0)
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                controller.captureBackdropSnapshot(to: path)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                (self?.activeWindowController() ?? controller).captureBackdropSnapshot(to: path)
                 NSApp.terminate(nil)
             }
         }
@@ -217,8 +241,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let index = arguments.firstIndex(of: "--grid-snapshot"), arguments.count > index + 1 {
             let path = arguments[index + 1]
             let delay = max(2.0, 1.0 + Double(scriptSteps) * 0.7 + 1.0)
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                controller.captureGridSnapshot(to: path)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                (self?.activeWindowController() ?? controller).captureGridSnapshot(to: path)
                 NSApp.terminate(nil)
             }
         }
@@ -247,11 +271,78 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func handleOpenURLs(_ urls: [URL]) {
         guard let rawURL = urls.first else { return }
         let url = Self.resolveOpenURL(rawURL) ?? rawURL
-        guard let windowController else {
+        guard launchCompleted else {
             if pendingOpenURL == nil { pendingOpenURL = url }
             return
         }
-        windowController.openURL(at: url)
+        // 默认空窗口直接接收外部打开；已有内容则新开窗口，避免覆盖当前浏览。
+        if let controller = activeWindowController(),
+           !controller.mainViewController.hasOpenFolder {
+            controller.openURL(at: url)
+            return
+        }
+        showNewWindow(opening: url)
+    }
+
+    // MARK: - 多窗口
+
+    /// 未关闭且仍有窗口的控制器，按创建顺序排列。
+    private func openWindowControllers() -> [MainWindowController] {
+        windowControllers.filter { !$0.isClosed && $0.window != nil }
+    }
+
+    /// 当前键盘窗口对应的控制器；没有可用窗口时返回 nil。
+    private func activeWindowController() -> MainWindowController? {
+        if let key = NSApp.keyWindow?.windowController as? MainWindowController, !key.isClosed {
+            return key
+        }
+        if let main = NSApp.mainWindow?.windowController as? MainWindowController, !main.isClosed {
+            return main
+        }
+        return openWindowControllers().last
+    }
+
+    @discardableResult
+    private func makeWindowController(restoringFrame: Bool) -> MainWindowController {
+        let controller = MainWindowController(restoringFrame: restoringFrame)
+        controller.onClose = { [weak self, weak controller] in
+            guard let self, let controller else { return }
+            // 关窗回调里直接释放可能打断 AppKit 的关闭流程，延后一拍移除。
+            DispatchQueue.main.async {
+                self.windowControllers.removeAll { $0 === controller }
+                NSLog("[HDRViewer] window closed, remaining=\(self.openWindowControllers().count)")
+            }
+        }
+        windowControllers.append(controller)
+        return controller
+    }
+
+    @discardableResult
+    private func showNewWindow(opening url: URL? = nil) -> MainWindowController {
+        let referenceWindow = activeWindowController()?.window
+        // 窗口全关后的新窗口恢复上次尺寸；已有窗口时用级联位置避免完全重叠。
+        let controller = makeWindowController(restoringFrame: referenceWindow == nil)
+        if let referenceWindow {
+            controller.cascade(from: referenceWindow)
+        }
+        controller.showWindow(nil)
+        controller.window?.makeKeyAndOrderFront(nil)
+        if let url {
+            controller.openURL(at: url)
+        }
+        NSLog("[HDRViewer] window opened, count=\(openWindowControllers().count)")
+        return controller
+    }
+
+    /// 文件 → 新建窗口（⌘N）。
+    @objc func newWindow(_ sender: Any?) {
+        showNewWindow()
+    }
+
+    /// 无窗口时响应 nil-target 的「打开文件夹…」：先建窗口再弹选择面板。
+    @objc func openFolder(_ sender: Any?) {
+        let controller = activeWindowController() ?? showNewWindow()
+        controller.openFolder(sender)
     }
 
     /// Finder Sync 扩展通过自定义 URL scheme 传递路径，避免沙盒扩展直接
@@ -266,13 +357,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        true
+        false
+    }
+
+    /// 关闭全部窗口后点击 Dock 图标：复用隐藏/最小化的窗口，没有则新开一个。
+    func applicationShouldHandleReopen(
+        _ sender: NSApplication,
+        hasVisibleWindows flag: Bool
+    ) -> Bool {
+        guard !flag else { return true }
+        if let controller = openWindowControllers().first,
+           let window = controller.window {
+            if window.isMiniaturized {
+                window.deminiaturize(nil)
+            }
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            showNewWindow()
+        }
+        return true
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         AdjustmentStore.shared.flush()
         PhotoDateResolver.shared.flush()
-        windowController?.mainViewController.flushFolderMemory()
+        for controller in windowControllers where !controller.isClosed {
+            controller.mainViewController.flushFolderMemory()
+        }
     }
 
     @objc private func showAboutPanel(_ sender: Any?) {
@@ -332,12 +443,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return info
     }
 
-    private func buildMenu(openFolderTarget: MainWindowController) {
+    private func buildMenu() {
         let mainMenu = NSMenu()
 
         func modeItem(_ title: String, action: Selector, raw: Int, key: String = "") -> NSMenuItem {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
-            item.target = openFolderTarget
+            item.target = nil
             item.representedObject = NSNumber(value: raw)
             return item
         }
@@ -359,13 +470,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let fileMenuItem = NSMenuItem(title: L10n.t("文件", "File"), action: nil, keyEquivalent: "")
         mainMenu.addItem(fileMenuItem)
         let fileMenu = NSMenu(title: L10n.t("文件", "File"))
+        let newWindowItem = NSMenuItem(
+            title: L10n.t("新建窗口", "New Window"),
+            action: #selector(newWindow(_:)),
+            keyEquivalent: "n"
+        )
+        newWindowItem.target = self
+        fileMenu.addItem(newWindowItem)
         let openItem = NSMenuItem(
             title: L10n.t("打开文件夹…", "Open Folder…"),
             action: #selector(MainWindowController.openFolder(_:)),
             keyEquivalent: "o"
         )
-        openItem.target = openFolderTarget
         fileMenu.addItem(openItem)
+        fileMenu.addItem(.separator())
+
+        let closeWindowItem = NSMenuItem(
+            title: L10n.t("关闭窗口", "Close Window"),
+            action: #selector(MainWindowController.closeWindow(_:)),
+            keyEquivalent: "w"
+        )
+        fileMenu.addItem(closeWindowItem)
         fileMenu.addItem(.separator())
 
         let saveItem = NSMenuItem(
@@ -373,7 +498,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(MainWindowController.saveImage(_:)),
             keyEquivalent: "s"
         )
-        saveItem.target = openFolderTarget
+        saveItem.target = nil
         fileMenu.addItem(saveItem)
 
         let saveAndDeleteItem = NSMenuItem(
@@ -381,7 +506,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(MainWindowController.saveImageAndDeleteOriginal(_:)),
             keyEquivalent: ""
         )
-        saveAndDeleteItem.target = openFolderTarget
+        saveAndDeleteItem.target = nil
         fileMenu.addItem(saveAndDeleteItem)
         fileMenu.addItem(.separator())
 
@@ -392,7 +517,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             keyEquivalent: String(UnicodeScalar(UInt32(NSBackspaceCharacter))!)
         )
         trashItem.keyEquivalentModifierMask = [.command]
-        trashItem.target = openFolderTarget
+        trashItem.target = nil
         fileMenu.addItem(trashItem)
         fileMenuItem.submenu = fileMenu
 
@@ -414,7 +539,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(MainWindowController.focusSearch(_:)),
             keyEquivalent: "f"
         )
-        findItem.target = openFolderTarget
+        findItem.target = nil
         editMenu.addItem(findItem)
         editMenu.addItem(withTitle: L10n.t("全选", "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editMenuItem.submenu = editMenu
@@ -428,35 +553,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(MainWindowController.previousImage(_:)),
             keyEquivalent: "["
         )
-        previousItem.target = openFolderTarget
+        previousItem.target = nil
 
         let nextItem = NSMenuItem(
             title: L10n.t("下一张", "Next"),
             action: #selector(MainWindowController.nextImage(_:)),
             keyEquivalent: "]"
         )
-        nextItem.target = openFolderTarget
+        nextItem.target = nil
 
         let firstItem = NSMenuItem(
             title: L10n.t("首张（Home）", "First (Home)"),
             action: #selector(MainWindowController.firstImage(_:)),
             keyEquivalent: ""
         )
-        firstItem.target = openFolderTarget
+        firstItem.target = nil
 
         let lastItem = NSMenuItem(
             title: L10n.t("末张（End）", "Last (End)"),
             action: #selector(MainWindowController.lastImage(_:)),
             keyEquivalent: ""
         )
-        lastItem.target = openFolderTarget
+        lastItem.target = nil
 
         let refreshItem = NSMenuItem(
             title: L10n.t("刷新", "Refresh"),
             action: #selector(MainWindowController.refresh(_:)),
             keyEquivalent: "r"
         )
-        refreshItem.target = openFolderTarget
+        refreshItem.target = nil
 
         // 动画播放属于当前图的帧播放，收进子菜单；幻灯片有独立菜单。
         let rotateItem = NSMenuItem(title: L10n.t("旋转", "Rotate"), action: nil, keyEquivalent: "")
@@ -466,13 +591,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(MainWindowController.rotateImageLeft(_:)),
             keyEquivalent: ""
         )
-        rotateLeftItem.target = openFolderTarget
+        rotateLeftItem.target = nil
         let rotateRightItem = NSMenuItem(
             title: L10n.t("向右旋转", "Rotate Right"),
             action: #selector(MainWindowController.rotateImageRight(_:)),
             keyEquivalent: ""
         )
-        rotateRightItem.target = openFolderTarget
+        rotateRightItem.target = nil
         rotateMenu.addItem(rotateLeftItem)
         rotateMenu.addItem(rotateRightItem)
         rotateItem.submenu = rotateMenu
@@ -484,19 +609,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(MainWindowController.toggleAnimationPlayback(_:)),
             keyEquivalent: ""
         )
-        playItem.target = openFolderTarget
+        playItem.target = nil
         let previousFrameItem = NSMenuItem(
             title: L10n.t("上一帧", "Previous Frame"),
             action: #selector(MainWindowController.previousFrame(_:)),
             keyEquivalent: ","
         )
-        previousFrameItem.target = openFolderTarget
+        previousFrameItem.target = nil
         let nextFrameItem = NSMenuItem(
             title: L10n.t("下一帧", "Next Frame"),
             action: #selector(MainWindowController.nextFrame(_:)),
             keyEquivalent: "."
         )
-        nextFrameItem.target = openFolderTarget
+        nextFrameItem.target = nil
         animationMenu.addItem(playItem)
         animationMenu.addItem(.separator())
         animationMenu.addItem(previousFrameItem)
@@ -526,7 +651,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(MainWindowController.toggleSlideshow(_:)),
             keyEquivalent: ""
         )
-        slideshowStartItem.target = openFolderTarget
+        slideshowStartItem.target = nil
         slideshowMenu.addItem(slideshowStartItem)
         slideshowMenu.addItem(.separator())
 
@@ -535,19 +660,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(MainWindowController.toggleSlideshowShuffle(_:)),
             keyEquivalent: ""
         )
-        shuffleItem.target = openFolderTarget
+        shuffleItem.target = nil
         let subfoldersItem = NSMenuItem(
             title: L10n.t("包含子文件夹", "Include Subfolders"),
             action: #selector(MainWindowController.toggleSlideshowSubfolders(_:)),
             keyEquivalent: ""
         )
-        subfoldersItem.target = openFolderTarget
+        subfoldersItem.target = nil
         let immersiveItem = NSMenuItem(
             title: L10n.t("沉浸模式（禅模式 + 全屏）", "Immersive (Zen + Full Screen)"),
             action: #selector(MainWindowController.toggleSlideshowImmersive(_:)),
             keyEquivalent: ""
         )
-        immersiveItem.target = openFolderTarget
+        immersiveItem.target = nil
         slideshowMenu.addItem(shuffleItem)
         slideshowMenu.addItem(subfoldersItem)
         slideshowMenu.addItem(immersiveItem)
@@ -568,7 +693,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(MainWindowController.customSlideshowInterval(_:)),
             keyEquivalent: ""
         )
-        customIntervalItem.target = openFolderTarget
+        customIntervalItem.target = nil
         intervalMenu.addItem(customIntervalItem)
         intervalItem.submenu = intervalMenu
         slideshowMenu.addItem(intervalItem)
@@ -616,24 +741,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             title: L10n.t("显示目录栏", "Show Sidebar"), action: #selector(MainWindowController.toggleSidebar(_:)),
             keyEquivalent: "s")
         toggleSidebarItem.keyEquivalentModifierMask = [.command, .control]
-        toggleSidebarItem.target = openFolderTarget
+        toggleSidebarItem.target = nil
         let showMetadataItem = NSMenuItem(
             title: L10n.t("显示信息面板", "Show Info Panel"), action: #selector(MainWindowController.toggleMetadata(_:)),
             keyEquivalent: "")
-        showMetadataItem.target = openFolderTarget
+        showMetadataItem.target = nil
         let showFilmstripItem = NSMenuItem(
             title: L10n.t("显示胶片条", "Show Filmstrip"), action: #selector(MainWindowController.toggleFilmstripVisibility(_:)),
             keyEquivalent: "")
-        showFilmstripItem.target = openFolderTarget
+        showFilmstripItem.target = nil
         let showHUDItem = NSMenuItem(
             title: L10n.t("显示 HUD", "Show HUD"), action: #selector(MainWindowController.toggleDebugInfo(_:)),
             keyEquivalent: "d")
-        showHUDItem.target = openFolderTarget
+        showHUDItem.target = nil
 
         let zenItem = NSMenuItem(
             title: L10n.t("禅模式（F）", "Zen Mode (F)"), action: #selector(MainWindowController.toggleZenMode(_:)),
             keyEquivalent: "")
-        zenItem.target = openFolderTarget
+        zenItem.target = nil
 
         inspectMenu.addItem(toggleSidebarItem)
         inspectMenu.addItem(showMetadataItem)
@@ -655,13 +780,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(MainWindowController.zoomInAction(_:)),
             keyEquivalent: "+"
         )
-        zoomInItem.target = openFolderTarget
+        zoomInItem.target = nil
         let zoomOutItem = NSMenuItem(
             title: L10n.t("缩小", "Zoom Out"),
             action: #selector(MainWindowController.zoomOutAction(_:)),
             keyEquivalent: "-"
         )
-        zoomOutItem.target = openFolderTarget
+        zoomOutItem.target = nil
         zoomMenu.addItem(zoomInItem)
         zoomMenu.addItem(zoomOutItem)
         zoomMenuItem.submenu = zoomMenu
@@ -689,6 +814,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         inspectMenu.addItem(thumbMenuItem)
 
         inspectMenuItem.submenu = inspectMenu
+
+        // 窗口：原生 AppKit 会在菜单尾部自动维护打开窗口列表。
+        let windowMenuItem = NSMenuItem(title: L10n.t("窗口", "Window"), action: nil, keyEquivalent: "")
+        mainMenu.addItem(windowMenuItem)
+        let windowMenu = NSMenu(title: L10n.t("窗口", "Window"))
+        windowMenu.addItem(NSMenuItem(
+            title: L10n.t("最小化", "Minimize"),
+            action: #selector(NSWindow.performMiniaturize(_:)),
+            keyEquivalent: "m"
+        ))
+        windowMenu.addItem(NSMenuItem(
+            title: L10n.t("缩放", "Zoom"),
+            action: #selector(NSWindow.performZoom(_:)),
+            keyEquivalent: ""
+        ))
+        windowMenu.addItem(.separator())
+        windowMenu.addItem(NSMenuItem(
+            title: L10n.t("前置全部窗口", "Bring All to Front"),
+            action: #selector(NSApplication.arrangeInFront(_:)),
+            keyEquivalent: ""
+        ))
+        windowMenuItem.submenu = windowMenu
+        NSApp.windowsMenu = windowMenu
 
         let settingsMenuItem = NSMenuItem(title: L10n.t("设置", "Settings"), action: nil, keyEquivalent: "")
         mainMenu.addItem(settingsMenuItem)
@@ -726,7 +874,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(MainWindowController.setMemoryCacheLimit(_:)),
             keyEquivalent: ""
         )
-        automaticItem.target = openFolderTarget
+        automaticItem.target = nil
         automaticItem.representedObject = NSNumber(value: 0)
         automaticItem.state = MemoryCachePreferences.storedValue == 0 ? .on : .off
         memoryMenu.addItem(automaticItem)
@@ -739,7 +887,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 action: #selector(MainWindowController.setMemoryCacheLimit(_:)),
                 keyEquivalent: ""
             )
-            item.target = openFolderTarget
+            item.target = nil
             item.representedObject = NSNumber(value: bytes)
             item.state = MemoryCachePreferences.storedValue == bytes ? .on : .off
             memoryMenu.addItem(item)
@@ -762,7 +910,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 action: #selector(MainWindowController.setDecodeDimension(_:)),
                 keyEquivalent: ""
             )
-            item.target = openFolderTarget
+            item.target = nil
             item.representedObject = NSNumber(value: value)
             item.state = value == DecodePreferences.maxDecodeDimension ? .on : .off
             decodeMenu.addItem(item)
@@ -773,7 +921,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(MainWindowController.toggleSelfFusion(_:)),
             keyEquivalent: ""
         )
-        selfFusionItem.target = openFolderTarget
+        selfFusionItem.target = nil
         decodeMenu.addItem(selfFusionItem)
         decodeItem.submenu = decodeMenu
         settingsMenu.addItem(decodeItem)
@@ -787,7 +935,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(MainWindowController.toggleImagePrefetch(_:)),
             keyEquivalent: ""
         )
-        imagePrefetchItem.target = openFolderTarget
+        imagePrefetchItem.target = nil
         imagePrefetchItem.state = PrefetchPreferences.imagePrefetchEnabled ? .on : .off
         prefetchMenu.addItem(imagePrefetchItem)
 
@@ -796,7 +944,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(MainWindowController.toggleSDRToHDRPrefetch(_:)),
             keyEquivalent: ""
         )
-        sdrPrefetchItem.target = openFolderTarget
+        sdrPrefetchItem.target = nil
         sdrPrefetchItem.state = PrefetchPreferences.sdrToHDRPrefetchEnabled ? .on : .off
         prefetchMenu.addItem(sdrPrefetchItem)
 
@@ -805,7 +953,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(MainWindowController.toggleAutoPausePrefetch(_:)),
             keyEquivalent: ""
         )
-        autoPauseItem.target = openFolderTarget
+        autoPauseItem.target = nil
         autoPauseItem.state = PrefetchPreferences.autoPauseOnMemoryPressure ? .on : .off
         prefetchMenu.addItem(autoPauseItem)
 
@@ -815,7 +963,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(MainWindowController.clearSDRToHDRCache(_:)),
             keyEquivalent: ""
         )
-        clearSDRCacheItem.target = openFolderTarget
+        clearSDRCacheItem.target = nil
         prefetchMenu.addItem(clearSDRCacheItem)
 
         let clearThumbnailCacheItem = NSMenuItem(
@@ -823,7 +971,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(MainWindowController.clearThumbnailCache(_:)),
             keyEquivalent: ""
         )
-        clearThumbnailCacheItem.target = openFolderTarget
+        clearThumbnailCacheItem.target = nil
         prefetchMenu.addItem(clearThumbnailCacheItem)
 
         let clearScanIndexItem = NSMenuItem(
@@ -831,7 +979,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(MainWindowController.clearScanIndex(_:)),
             keyEquivalent: ""
         )
-        clearScanIndexItem.target = openFolderTarget
+        clearScanIndexItem.target = nil
         prefetchMenu.addItem(clearScanIndexItem)
 
         prefetchItem.submenu = prefetchMenu
@@ -843,7 +991,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             action: #selector(MainWindowController.showFinderExtensionSettings(_:)),
             keyEquivalent: ""
         )
-        finderExtensionItem.target = openFolderTarget
+        finderExtensionItem.target = nil
         settingsMenu.addItem(finderExtensionItem)
         settingsMenuItem.submenu = settingsMenu
 

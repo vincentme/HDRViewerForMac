@@ -7,6 +7,8 @@ import Foundation
 /// 结果指纹一致时上层不会重建目录树与网格。索引只是加速提示，任何解码
 /// 失败、版本不符或根目录不匹配都安全回退到全量扫描。
 final class ScanIndexStore {
+    static let shared = ScanIndexStore()
+
     struct Snapshot {
         let root: URL
         let items: [ImageItem]
